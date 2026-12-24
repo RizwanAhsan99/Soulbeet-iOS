@@ -1,0 +1,58 @@
+# The Xcode project of the app. Run `xcodegen` in this folder to write it.
+name: Soulbeet
+options:
+  deploymentTarget:
+    iOS: "18.0"
+configFiles:
+  Debug: App.xcconfig
+  Release: App.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: 0.2.0
+    CURRENT_PROJECT_VERSION: 1 # Raise it with every build for the phone.
+    TARGETED_DEVICE_FAMILY: "1"
+packages:
+  SoulbeetCore:
+    path: ../SoulbeetCore
+targets:
+  Soulbeet:
+    type: application
+    platform: iOS
+    sources: Sources
+    dependencies:
+      - package: SoulbeetCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.rizwanahsan99.soulbeet
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Soulbeet
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UIBackgroundModes: [audio]
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        # Plain HTTP is a fallback for servers at home. The app warns before a public address without encryption.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        NSLocalNetworkUsageDescription: Soulbeet connects to your music server at home.
+        NSCameraUsageDescription: Scan the code shown on the Soulbeet website to sign in.
+  SoulbeetTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: Tests
+    dependencies:
+      - target: Soulbeet
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Soulbeet:
+    build:
+      targets:
+        Soulbeet: all
+        SoulbeetTests: [test]
+    test:
+      targets: [SoulbeetTests]

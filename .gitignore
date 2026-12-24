@@ -8,9 +8,11 @@
 
 # Written by XcodeGen and Xcode
 *.xcodeproj
+/App/Info.plist
 /Probe/Info.plist
 xcuserdata/
 *.ipa
 
 # Your Apple team ID
+/App/Local.xcconfig
 /Probe/Local.xcconfig
