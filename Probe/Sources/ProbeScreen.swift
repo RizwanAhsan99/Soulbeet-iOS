@@ -10,12 +10,17 @@ final class ProbeModel {
     private(set) var songs: [FfiTrack] = []
     var selectedSong: String?
     private let store = SessionStore()
+    private var isOnScreen = false
+    private var isPlaying = false
+    private var isLive = false
+    private var liveChange: Task<Void, Never>?
 
     func start() async {
         guard session == nil, !isBusy else { return }
         await run("Start") {
             guard let saved = try store.load() else { return }
             session = try await CoreSession.open(saved, log: log)
+            updateLive()
             try await loadSongs()
         }
     }
@@ -33,6 +38,7 @@ final class ProbeModel {
             }
             try store.save(saved)
             session = opened
+            updateLive()
             log.pass("Sign-in")
         }
     }
@@ -58,9 +64,40 @@ final class ProbeModel {
         }
     }
 
+    func checkLiveUpdates() async {
+        await run("Live updates") { try await session?.checkLiveUpdates() }
+    }
+
+    func screenChanged(isOnScreen: Bool) {
+        self.isOnScreen = isOnScreen
+        updateLive()
+    }
+
+    /// Changes run one after the other, so a quick trip to the Home Screen cannot leave the wrong one last.
+    private func updateLive() {
+        guard let session else { return }
+        let wanted = wantsLiveUpdates(onScreen: isOnScreen, playing: isPlaying)
+        guard wanted != isLive else { return }
+        isLive = wanted
+        liveChange = Task { [liveChange, log] in
+            await liveChange?.value
+            guard wanted else { return await session.stopLiveUpdates() }
+            do {
+                try await session.startLiveUpdates()
+            } catch {
+                log.note("Live updates did not connect yet: \(plainText(error))")
+            }
+        }
+    }
+
     func check(_ name: String, _ work: (ProbePlayer, [FfiTrack]) async throws -> Void) async {
         await run(name) {
             guard let session else { return }
+            isPlaying = true
+            defer {
+                isPlaying = false
+                updateLive()
+            }
             try await work(ProbePlayer(session: session, log: log), songs)
         }
     }
@@ -88,6 +125,7 @@ struct ProbeScreen: View {
     @State private var address = ""
     @State private var username = ""
     @State private var password = ""
+    @Environment(\.scenePhase) private var phase
 
     var body: some View {
         NavigationStack {
@@ -107,6 +145,10 @@ struct ProbeScreen: View {
             .overlay { if model.isBusy { ProgressView().controlSize(.large) } }
         }
         .task { await model.start() }
+        .onChange(of: phase, initial: true) {
+            // Inactive is only a moment in between, such as Control Center.
+            if phase != .inactive { model.screenChanged(isOnScreen: phase == .active) }
+        }
     }
 
     private var signIn: some View {
@@ -133,6 +175,7 @@ struct ProbeScreen: View {
     private var checks: some View {
         Section("Checks") {
             Button("Sync") { Task { await model.sync() } }
+            Button("Live updates") { Task { await model.checkLiveUpdates() } }
             if !model.songs.isEmpty {
                 Picker("Song", selection: $model.selectedSong) {
                     ForEach(model.songs, id: \.id) { song in

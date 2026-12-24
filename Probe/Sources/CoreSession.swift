@@ -8,10 +8,14 @@ final class CoreSession {
     let storage: DownloadStorage
     /// Why the server could not be used at the start. Downloads still work then.
     private(set) var connectionError: (any Error)?
+    /// Hearts from other devices, oldest first.
+    private var hearts: [Heart] = []
+    private let log: ProbeLog
 
-    private init(core: SoulbeetCoreHandle, storage: DownloadStorage) {
+    private init(core: SoulbeetCoreHandle, storage: DownloadStorage, log: ProbeLog) {
         self.core = core
         self.storage = storage
+        self.log = log
     }
 
     static func open(_ session: Session, log: ProbeLog) async throws -> CoreSession {
@@ -39,7 +43,7 @@ final class CoreSession {
                     autoPinDriveMix: false)))
         let storage = DownloadStorage(folder: folder.appending(path: "Audio", directoryHint: .isDirectory))
         core.setSharedAudioStorage(storage: storage)
-        let opened = CoreSession(core: core, storage: storage)
+        let opened = CoreSession(core: core, storage: storage, log: log)
         do {
             _ = try await core.enforceCacheBudget()
             try await opened.checkDownloads(log: log)
@@ -97,6 +101,46 @@ final class CoreSession {
         let lost = record.lost(from: try await core.listOfflineTracks())
         let check = "Downloads kept, app folder \(moved ? "moved" : "not moved") (\(record.sizes.count) songs)"
         if lost == 0 { log.pass(check) } else { log.fail(check, "\(lost) missing") }
+    }
+
+    /// After this the core reconnects by itself until `stopLiveUpdates`.
+    func startLiveUpdates() async throws {
+        core.setTransferListener(listener: LiveUpdateListener { [weak self] in self?.received($0) })
+        try await core.connectTransfersWs()
+    }
+
+    func stopLiveUpdates() async {
+        try? await core.disconnectTransfersWs()
+        log.note("Live updates stopped.")
+    }
+
+    /// Passes when another device's heart arrives by itself and a normal sync then stores it.
+    func checkLiveUpdates() async throws {
+        let seen = hearts.count
+        log.note("Add or remove a heart on the website now. Waiting 60 s.")
+        let end = ContinuousClock.now + .seconds(60)
+        while hearts.count == seen {
+            guard ContinuousClock.now < end else { throw ProbeFailure(text: "No heart arrived within 60 seconds.") }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        let songID = hearts[seen].songID
+        let before = try await core.getTrack(trackId: songID)?.starred
+        _ = try await sync()
+        let after = try await core.getTrack(trackId: songID)?.starred
+        log.note("Heart in the library: \(text(before)) before the sync, \(text(after)) after it.")
+        guard let after, after == hearts.last(where: { $0.songID == songID })?.isOn else {
+            throw ProbeFailure(text: "The heart arrived, but the sync did not store it.")
+        }
+        log.pass("Live updates")
+    }
+
+    private func received(_ update: LiveUpdate) {
+        log.note(update.text)
+        if let heart = update.heart { hearts.append(heart) }
+    }
+
+    private func text(_ heart: Bool?) -> String {
+        heart.map { $0 ? "on" : "off" } ?? "song not found"
     }
 
     func close() async {
