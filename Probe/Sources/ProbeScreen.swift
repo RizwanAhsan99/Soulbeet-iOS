@@ -7,6 +7,8 @@ final class ProbeModel {
     private(set) var session: CoreSession?
     private(set) var isBusy = false
     private(set) var message: String?
+    private(set) var songs: [FfiTrack] = []
+    var selectedSong: String?
     private let store = SessionStore()
 
     func start() async {
@@ -14,6 +16,7 @@ final class ProbeModel {
         await run("Start") {
             guard let saved = try store.load() else { return }
             session = try await CoreSession.open(saved, log: log)
+            try await loadSongs()
         }
     }
 
@@ -43,7 +46,21 @@ final class ProbeModel {
                 "Library: \(stats.albumCount) albums, \(stats.trackCount) songs, "
                     + "\(stats.playlistCount) playlists. Warnings: \(report.warnings.count).")
             log.pass("Sync")
+            try await loadSongs()
         }
+    }
+
+    func download() async {
+        await run("Download") {
+            guard let session, let selectedSong else { return }
+            try await session.download(selectedSong, log: log)
+            log.pass("Download")
+        }
+    }
+
+    private func loadSongs() async throws {
+        songs = try await session?.songs() ?? []
+        if !songs.contains(where: { $0.id == selectedSong }) { selectedSong = songs.first?.id }
     }
 
     private func run(_ check: String, _ work: () async throws -> Void) async {
@@ -109,6 +126,14 @@ struct ProbeScreen: View {
     private var checks: some View {
         Section("Checks") {
             Button("Sync") { Task { await model.sync() } }
+            if !model.songs.isEmpty {
+                Picker("Song", selection: $model.selectedSong) {
+                    ForEach(model.songs, id: \.id) { song in
+                        Text("\(song.title) (\(song.suffix ?? "?"))").tag(Optional(song.id))
+                    }
+                }
+                Button("Download") { Task { await model.download() } }
+            }
         }
         .disabled(model.isBusy)
     }
