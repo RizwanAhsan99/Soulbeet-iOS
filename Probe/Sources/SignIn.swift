@@ -62,6 +62,8 @@ enum SignIn {
 /// What went wrong, without the core's own text: it can hold a stream address with credentials.
 func plainText(_ error: any Error) -> String {
     switch error {
+    case let error as ProbeFailure:
+        error.text
     case let error as SignInError:
         switch error {
         case .badAddress: "This is not a usable server address."

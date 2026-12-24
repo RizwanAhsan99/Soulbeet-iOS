@@ -58,6 +58,13 @@ final class ProbeModel {
         }
     }
 
+    func check(_ name: String, _ work: (ProbePlayer, [FfiTrack]) async throws -> Void) async {
+        await run(name) {
+            guard let session else { return }
+            try await work(ProbePlayer(session: session, log: log), songs)
+        }
+    }
+
     private func loadSongs() async throws {
         songs = try await session?.songs() ?? []
         if !songs.contains(where: { $0.id == selectedSong }) { selectedSong = songs.first?.id }
@@ -133,6 +140,15 @@ struct ProbeScreen: View {
                     }
                 }
                 Button("Download") { Task { await model.download() } }
+                Button("Play the download offline") {
+                    Task { await model.check("Offline download") { player, _ in try await player.playDownloadOffline() } }
+                }
+                Button("Stream as MP3") {
+                    Task { await model.check("MP3 conversion") { try await $0.streamAsMP3($1) } }
+                }
+                Button("Stream while locked") {
+                    Task { await model.check("Stream while locked") { try await $0.streamLocked($1) } }
+                }
             }
         }
         .disabled(model.isBusy)
