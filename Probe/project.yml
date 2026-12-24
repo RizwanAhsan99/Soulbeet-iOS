@@ -10,7 +10,7 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     MARKETING_VERSION: 0.1.0
-    CURRENT_PROJECT_VERSION: 1 # Raise it with every build for the phone.
+    CURRENT_PROJECT_VERSION: 3 # Raise it with every build for the phone.
     TARGETED_DEVICE_FAMILY: "1"
 packages:
   SoulbeetCore:
