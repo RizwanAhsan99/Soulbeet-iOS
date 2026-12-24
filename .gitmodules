@@ -1,0 +1,3 @@
+[submodule "vendor/soulbeet"]
+	path = vendor/soulbeet
+	url = https://github.com/terry90/soulbeet.git
