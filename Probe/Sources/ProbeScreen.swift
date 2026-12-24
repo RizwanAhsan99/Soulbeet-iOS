@@ -1,0 +1,115 @@
+import SwiftUI
+import SoulbeetCore
+
+@MainActor @Observable
+final class ProbeModel {
+    let log = ProbeLog()
+    private(set) var session: CoreSession?
+    private(set) var isBusy = false
+    private(set) var message: String?
+    private let store = SessionStore()
+
+    func start() async {
+        guard session == nil, !isBusy else { return }
+        await run("Start") {
+            guard let saved = try store.load() else { return }
+            session = try await CoreSession.open(saved, log: log)
+        }
+    }
+
+    func signIn(address: String, username: String, password: String) async {
+        await run("Sign-in") {
+            let server = try SignIn.normalize(address)
+            let token = try await SignIn.login(
+                server: server, username: username.trimmingCharacters(in: .whitespaces), password: password)
+            let saved = Session(server: server, token: token)
+            let opened = try await CoreSession.open(saved, log: log)
+            if let error = opened.connectionError {
+                await opened.close()
+                throw error
+            }
+            try store.save(saved)
+            session = opened
+            log.pass("Sign-in")
+        }
+    }
+
+    func sync() async {
+        await run("Sync") {
+            guard let session else { return }
+            let report = try await session.sync()
+            let stats = try await session.core.libraryStats()
+            log.note(
+                "Library: \(stats.albumCount) albums, \(stats.trackCount) songs, "
+                    + "\(stats.playlistCount) playlists. Warnings: \(report.warnings.count).")
+            log.pass("Sync")
+        }
+    }
+
+    private func run(_ check: String, _ work: () async throws -> Void) async {
+        isBusy = true
+        message = nil
+        defer { isBusy = false }
+        do {
+            try await work()
+        } catch {
+            message = plainText(error)
+            log.fail(check, plainText(error))
+        }
+    }
+}
+
+struct ProbeScreen: View {
+    @State private var model = ProbeModel()
+    @State private var address = ""
+    @State private var username = ""
+    @State private var password = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if model.session == nil { signIn } else { checks }
+                if let message = model.message {
+                    Section { Text(message).foregroundStyle(.red) }
+                }
+                Section("Log") {
+                    ForEach(Array(model.log.lines.suffix(30).reversed().enumerated()), id: \.offset) { _, line in
+                        Text(line).font(.caption.monospaced())
+                    }
+                    Button("Copy report") { UIPasteboard.general.string = model.log.report }
+                }
+            }
+            .navigationTitle("Soulbeet Probe")
+            .overlay { if model.isBusy { ProgressView().controlSize(.large) } }
+        }
+        .task { await model.start() }
+    }
+
+    private var signIn: some View {
+        Section("Test account") {
+            TextField("Server address", text: $address)
+                .keyboardType(.URL)
+                .textContentType(.URL)
+            TextField("Username", text: $username)
+                .textContentType(.username)
+            SecureField("Password", text: $password)
+                .textContentType(.password)
+            Button("Sign in") {
+                Task {
+                    await model.signIn(address: address, username: username, password: password)
+                    password = ""
+                }
+            }
+            .disabled(model.isBusy || address.isEmpty || username.isEmpty || password.isEmpty)
+        }
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+    }
+
+    private var checks: some View {
+        Section("Checks") {
+            Button("Sync") { Task { await model.sync() } }
+        }
+        .disabled(model.isBusy)
+    }
+}

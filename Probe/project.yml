@@ -1,0 +1,53 @@
+# The Xcode project of the milestone 1 test app. Run `xcodegen` in this folder to write it.
+name: SoulbeetProbe
+options:
+  deploymentTarget:
+    iOS: "18.0"
+configFiles:
+  Debug: Probe.xcconfig
+  Release: Probe.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: 0.1.0
+    CURRENT_PROJECT_VERSION: 1 # Raise it with every build for the phone.
+    TARGETED_DEVICE_FAMILY: "1"
+packages:
+  SoulbeetCore:
+    path: ../SoulbeetCore
+targets:
+  SoulbeetProbe:
+    type: application
+    platform: iOS
+    sources: Sources
+    dependencies:
+      - package: SoulbeetCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.rizwanahsan99.soulbeet.probe
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Soulbeet Probe
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UIBackgroundModes: [audio]
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+  SoulbeetProbeTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: Tests
+    dependencies:
+      - target: SoulbeetProbe
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  SoulbeetProbe:
+    build:
+      targets:
+        SoulbeetProbe: all
+        SoulbeetProbeTests: [test]
+    test:
+      targets: [SoulbeetProbeTests]

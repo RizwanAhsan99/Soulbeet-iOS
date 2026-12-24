@@ -8,6 +8,7 @@
 
 # Written by XcodeGen and Xcode
 *.xcodeproj
+/Probe/Info.plist
 xcuserdata/
 *.ipa
 
