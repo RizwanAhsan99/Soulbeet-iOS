@@ -18,12 +18,12 @@ enum ActivitySection: String, MenuSection {
 }
 
 struct ActivityScreen: View {
-    @State var section = ActivitySection.transfers
+    @Environment(AppServices.self) private var services
     @Environment(Navigator.self) private var navigator
 
     var body: some View {
         Group {
-            switch section {
+            switch navigator.activity {
             case .downloads: DownloadsList()
             case .transfers: TransferList()
             case .imports: ImportsList()
@@ -31,8 +31,16 @@ struct ActivityScreen: View {
             case .history: HistoryList()
             }
         }
-        .pinnedAtTop { SectionMenu(section: $section) }
+        .pinnedAtTop { SectionMenu(section: Bindable(navigator).activity, note: note) }
         .pageTop("Activity", .first)
-        .onChange(of: navigator.transfersAsked) { section = .transfers }
+    }
+
+    /// Tells the parts of the number on the tab apart.
+    private func note(_ section: ActivitySection) -> String? {
+        switch section {
+        case .downloads: services.downloads.remaining > 0 ? "\(services.downloads.remaining) on the way" : nil
+        case .transfers: services.transfers.note
+        case .imports, .upgrades, .history: nil
+        }
     }
 }

@@ -128,6 +128,9 @@ extension AppServices {
         return devices.devices.first { $0.deviceId == id && $0.snapshot?.isPlaying == true }
     }
 
+    /// The number on the Activity tab: songs on their way to this iPhone, and what the server is busy with.
+    var activityCount: Int { downloads.remaining + transfers.badge }
+
     /// Also without a song, so that Devices can be reached.
     var showsPlayer: Bool { shown.queue.current != nil || remote.device != nil || playingElsewhere != nil }
 

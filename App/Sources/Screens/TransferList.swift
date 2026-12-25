@@ -216,15 +216,3 @@ private struct TransferRow<Action: View>: View {
         }
     }
 }
-
-/// Over Home.
-struct TransfersSheet: View {
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            TransferList().pageTop("Transfers", .sheet) { Button("Close", systemImage: "xmark") { dismiss() } }
-        }
-        .sourceSheet(isInFront: true)
-    }
-}

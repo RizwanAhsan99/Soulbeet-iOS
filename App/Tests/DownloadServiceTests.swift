@@ -219,6 +219,29 @@ final class DownloadServiceTests {
         core.answers.holdsDownloads = false
     }
 
+    /// A song in two downloads is one song. A song that failed is not on its way.
+    @Test func countsTheSongsOnTheirWay() async throws {
+        let playlist = FfiPinTarget.playlist(id: "p")
+        core.answers.songs = ["a", "b", "c", "d"].map { .fake($0) }
+        core.answers.members = [album: ["a", "b", "c"], playlist: ["b", "d"]]
+        core.answers.pins = [playlist, album]
+        core.answers.paused = ["c"]
+        core.answers.holdsDownloads = true
+        await downloads.refresh()
+        try await eventually { loading.count == 1 && downloads.remaining == 3 }
+        core.answers.holdsDownloads = false
+        try await eventually { loading.isEmpty && downloads.remaining == 0 }
+    }
+
+    @Test func countsNothingOfAClosedLibrary() async throws {
+        core.answers.holdsDownloads = true
+        try await downloads.download(album)
+        try await eventually { downloads.remaining == 2 }
+        downloads.stop()
+        #expect(downloads.remaining == 0)
+        core.answers.holdsDownloads = false
+    }
+
     @Test func knowsTheSizeOfWhatLoads() async throws {
         core.answers.songs = [.fake("a", suffix: "flac", isLossless: true), .fake("b", suffix: "opus")]
         core.answers.songs[0].sizeBytes = 30_000_000

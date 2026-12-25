@@ -267,6 +267,31 @@ struct ScreenPictures {
         try stage.save("activity-home-\(look)-\(size)")
     }
 
+    /// The tab counts what comes to this iPhone and what the server does, and opens where something happens.
+    @Test(arguments: Look.allCases)
+    func phoneDownloadsOnTheTab(look: Look) async throws {
+        let songs = FfiPinTarget.playlist(id: "Songs")
+        let stage = try await Stage(look: look) {
+            $0.members[songs] = $0.songs.prefix(4).map(\.id)
+            $0.pins = [songs]
+            $0.holdsDownloads = true
+        }
+        let services = stage.services
+        await services.downloads.refresh()
+        for _ in 0..<200 where services.downloads.remaining < 4 { try await Task.sleep(for: .milliseconds(10)) }
+        let navigator = Navigator()
+        try await stage.show(MainScreen(account: stage.account, navigator: navigator))
+        #expect(services.activityCount == services.transfers.badge + 4)
+        try stage.save("tab-count-\(look)")
+        navigator.select(.activity)
+        try await stage.settle()
+        #expect(navigator.activity == (services.transfers.badge > 0 ? .transfers : .downloads))
+        try stage.save("tab-count-open-\(look)")
+        stage.core.answers.pins = []
+        stage.core.answers.holdsDownloads = false
+        for _ in 0..<200 where !services.downloads.loading.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    }
+
     @Test(arguments: Look.allCases)
     func collections(look: Look) async throws {
         let stage = try await Stage(look: look) {
@@ -598,6 +623,12 @@ struct ScreenPictures {
 @MainActor
 @Suite(.timeLimit(.minutes(2)))
 struct SheetPictures {
+    private func activityPage(_ section: ActivitySection) -> some View {
+        let navigator = Navigator()
+        navigator.activity = section
+        return NavigationStack { ActivityScreen() }.environment(navigator)
+    }
+
     /// Songs with long titles in the library, new, in Japanese and in Arabic, and a new song on its last day.
     @Test(arguments: [1, 7, 6, 13, 19], [DynamicTypeSize.large, .accessibility5])
     func nowPlaying(song: Int, size: DynamicTypeSize) async throws {
@@ -634,13 +665,13 @@ struct SheetPictures {
             ])
         for section in [ActivitySection.imports, .upgrades, .history] {
             await stage.services.activity.load(section)
-            try await stage.show(NavigationStack { ActivityScreen(section: section) }, size: size)
+            try await stage.show(activityPage(section), size: size)
             #expect(try stage.overflow().width <= 0.5, "\(section)")
             try stage.save("server-\(section)-\(look)-\(size)")
         }
         let failed = try await Stage(look: look)
         await failed.services.activity.load(.imports)
-        try await failed.show(NavigationStack { ActivityScreen(section: .imports) }, size: size)
+        try await failed.show(activityPage(.imports), size: size)
         try failed.save("server-failed-\(look)-\(size)")
     }
 
@@ -657,7 +688,7 @@ struct SheetPictures {
         await downloads.refresh()
         for _ in 0..<200 where downloads.loading.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
         #expect(downloads.loading.count == 2)
-        try await stage.show(NavigationStack { ActivityScreen(section: .downloads) }, size: size)
+        try await stage.show(activityPage(.downloads), size: size)
         #expect(try stage.overflow().width <= 0.5)
         try stage.save("downloads-\(look)-\(size)")
         stage.core.answers.pins = []

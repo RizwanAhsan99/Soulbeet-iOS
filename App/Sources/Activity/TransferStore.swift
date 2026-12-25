@@ -23,6 +23,12 @@ final class TransferStore {
         return Int(snapshot.needsAttentionCount > 0 ? snapshot.needsAttentionCount : snapshot.activeCount)
     }
 
+    var note: String? {
+        guard badge > 0, let snapshot else { return nil }
+        if snapshot.needsAttentionCount > 0 { return badge == 1 ? "1 needs attention" : "\(badge) need attention" }
+        return "\(badge) in progress"
+    }
+
     func groups(in section: FfiTransferSection) -> [FfiTransferGroup] {
         snapshot?.groups.filter { $0.section == section } ?? []
     }

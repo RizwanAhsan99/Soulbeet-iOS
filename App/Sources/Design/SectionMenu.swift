@@ -8,6 +8,8 @@ protocol MenuSection: CaseIterable, Hashable where AllCases: RandomAccessCollect
 /// Chooses which part of a page is shown.
 struct SectionMenu<Section: MenuSection>: View {
     @Binding var section: Section
+    /// What is going on in a part, in a few words.
+    var note: (Section) -> String? = { _ in nil }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -20,13 +22,14 @@ struct SectionMenu<Section: MenuSection>: View {
         .frame(minHeight: 56)
         .card()
         .accessibilityHidden(true)
-        .overlay { SectionButton(section: $section) }
+        .overlay { SectionButton(section: $section, note: note) }
     }
 }
 
 /// The part that is touched. SwiftUI opens the menu of a wide button in its middle, this one below the arrow.
 private struct SectionButton<Section: MenuSection>: UIViewRepresentable {
     @Binding var section: Section
+    let note: (Section) -> String?
 
     func makeUIView(context: Context) -> TrailingMenuButton {
         let button = TrailingMenuButton(type: .custom)
@@ -42,9 +45,10 @@ private struct SectionButton<Section: MenuSection>: UIViewRepresentable {
         button.menu = UIMenu(
             options: .singleSelection,
             children: Section.allCases.map { item in
-                UIAction(title: item.title, image: UIImage(systemName: item.icon), state: item == section ? .on : .off) { _ in
-                    section = item
-                }
+                UIAction(
+                    title: item.title, subtitle: note(item), image: UIImage(systemName: item.icon),
+                    state: item == section ? .on : .off
+                ) { _ in section = item }
             })
     }
 }

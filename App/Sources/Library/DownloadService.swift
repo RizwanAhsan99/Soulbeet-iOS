@@ -39,6 +39,8 @@ final class DownloadService {
     private(set) var songIDs: Set<String> = []
     private(set) var stats: FfiCacheStats?
     private(set) var loading: [LoadingSong] = []
+    /// How many songs are still on their way. A song that failed is not.
+    private(set) var remaining = 0
     /// After each song that was saved.
     @ObservationIgnored var onSaved: (FfiTrack) -> Void = { _ in }
     /// Whether favorites download by themselves.
@@ -136,6 +138,7 @@ final class DownloadService {
         collections = [:]
         songIDs = []
         loading = []
+        remaining = 0
         stats = nil
         pause = nil
     }
@@ -393,19 +396,26 @@ final class DownloadService {
             let files = try? await core.listOfflineTracks(), let stats = try? await core.cacheStats()
         else { return }
         var collections: [FfiPinTarget: Progress] = [:]
+        // A song can be in several downloads.
+        var due: Set<String> = []
         for target in targets {
-            collections[target] = await progress(of: target, core) ?? self.collections[target]
+            guard let pending = try? await core.pendingManualPinTracks(target: target) else {
+                collections[target] = self.collections[target]
+                continue
+            }
+            due.formUnion(pending.due)
+            collections[target] = await progress(of: target, pending)
         }
         // A newer one, or another account.
         guard mine == reads, library(isOpenFor: core) != nil else { return }
         self.collections = collections
         self.stats = stats
+        remaining = due.union(loading.map(\.id)).count
         let songIDs = Set(files.map(\.trackId))
         if self.songIDs != songIDs { self.songIDs = songIDs }
     }
 
-    private func progress(of target: FfiPinTarget, _ core: any SessionCore) async -> Progress? {
-        guard let pending = try? await core.pendingManualPinTracks(target: target) else { return nil }
+    private func progress(of target: FfiPinTarget, _ pending: FfiPendingPin) async -> Progress {
         let missing = pending.missing.count
         if missing == 0 { return .complete }
         if loading.contains(where: { $0.target == target }) {
