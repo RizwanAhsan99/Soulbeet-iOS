@@ -31,13 +31,3 @@ struct CountedIcon: View {
             .frame(minWidth: 44, minHeight: 44).contentShape(.rect)
     }
 }
-
-/// Icons at the top of a page. In Liquid Glass, iOS would put a wide gap between them.
-struct IconRow<Icons: View>: View {
-    @ViewBuilder let icons: () -> Icons
-    @Environment(AppServices.self) private var services
-
-    var body: some View {
-        if services.connection.settings.look == .classic { icons() } else { HStack(spacing: 0) { icons() } }
-    }
-}

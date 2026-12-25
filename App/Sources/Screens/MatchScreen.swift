@@ -113,16 +113,15 @@ extension View {
     }
 
     /// The page for choosing a source. Only what is in front can show it.
-    func sourceSheet(isInFront: Bool) -> some View { modifier(SourceSheet(isInFront: isInFront)) }
+    func sourceSheet() -> some View { modifier(SourceSheet()) }
 }
 
 private struct SourceSheet: ViewModifier {
-    let isInFront: Bool
     @Environment(AppServices.self) private var services
 
     func body(content: Content) -> some View {
         let picks = services.picks
-        content.sheet(isPresented: Binding { isInFront && picks.view != nil } set: { if !$0, isInFront { picks.hide() } }) {
+        content.sheet(isPresented: Binding { picks.view != nil } set: { if !$0 { picks.hide() } }) {
             DownloadOptionsSheet(picks: picks)
         }
     }

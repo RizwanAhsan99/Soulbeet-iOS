@@ -9,6 +9,7 @@ import Testing
 final class Stage {
     let core = FakeCore()
     let engine = FakeEngine()
+    let speaker = FakeCastChannel()
     let services: AppServices
     let account: Account
     private let folder = URL.temporaryDirectory.appending(path: "Stage-\(UUID().uuidString)")
@@ -33,7 +34,8 @@ final class Stage {
                 store: store, cores: FakeCores(core),
                 client: { _ in SignInClient(server: website.url, configuration: StubServer.configuration) },
                 stepLimit: .milliseconds(200)), settings: settings, choices: nil,
-            engine: engine)
+            engine: engine, finder: CastFinder(looks: false),
+            speaker: { [speaker] _ in speaker })
         await services.session.start()
         // A sync that is held never ends.
         if answers.holdsSync { Task { [services] in await services.sync.syncNow() } } else { await services.sync.syncNow() }
@@ -267,6 +269,31 @@ struct ScreenPictures {
         try stage.save("activity-home-\(look)-\(size)")
     }
 
+    /// The tab counts what comes to this iPhone and what the server does, and opens where something happens.
+    @Test(arguments: Look.allCases)
+    func phoneDownloadsOnTheTab(look: Look) async throws {
+        let songs = FfiPinTarget.playlist(id: "Songs")
+        let stage = try await Stage(look: look) {
+            $0.members[songs] = $0.songs.prefix(4).map(\.id)
+            $0.pins = [songs]
+            $0.holdsDownloads = true
+        }
+        let services = stage.services
+        await services.downloads.refresh()
+        for _ in 0..<200 where services.downloads.remaining < 4 { try await Task.sleep(for: .milliseconds(10)) }
+        let navigator = Navigator()
+        try await stage.show(MainScreen(account: stage.account, navigator: navigator))
+        #expect(services.activityCount == services.transfers.badge + 4)
+        try stage.save("tab-count-\(look)")
+        navigator.select(.activity)
+        try await stage.settle()
+        #expect(navigator.activity == (services.transfers.badge > 0 ? .transfers : .downloads))
+        try stage.save("tab-count-open-\(look)")
+        stage.core.answers.pins = []
+        stage.core.answers.holdsDownloads = false
+        for _ in 0..<200 where !services.downloads.loading.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    }
+
     @Test(arguments: Look.allCases)
     func collections(look: Look) async throws {
         let stage = try await Stage(look: look) {
@@ -360,6 +387,44 @@ struct ScreenPictures {
         try await page("empty-bar", MainScreen(account: stage.account))
         services.remote.stopControlling()
         #expect(services.shown.queue.current != nil && services.otherDeviceName == nil)
+    }
+
+    /// Google Cast speakers on the Devices page, and the player while one of them plays.
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func speakers(look: Look, size: DynamicTypeSize) async throws {
+        let stage = try await Stage(look: look)
+        let (services, channel) = (stage.services, stage.speaker)
+        func page(_ name: String, _ view: some View = DevicesScreen()) async throws {
+            try await stage.show(view, size: size, most: 8)
+            #expect(try stage.overflow().width <= 0.5, "\(name)")
+            try stage.save("speakers-\(name)-\(look)-\(size)")
+        }
+        let kitchen = CastSpeaker.fake("Kitchen")
+        stage.load(song: 0)
+        services.cast.finder.changed(.waiting(.dns(-65570)))
+        try await page("denied")
+        services.cast.finder.changed(.ready)
+        services.cast.finder.show([kitchen, .fake("The Speaker in the Very Large Living Room Upstairs")])
+        try await page("list")
+        services.cast.move(to: kitchen)
+        try await page("connecting")
+        try await page("connecting-bar", MainScreen(account: stage.account))
+        for _ in 0..<100 where channel.last("LAUNCH") == nil { try await Task.sleep(for: .milliseconds(10)) }
+        channel.status(try #require(channel.last("LAUNCH")).request, level: 0.4)
+        for _ in 0..<100 where services.cast.state != .on(kitchen) { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(services.otherDeviceName == "Kitchen" && services.cast.volume == 0.4)
+        services.player.resume()
+        for _ in 0..<100 where channel.last("QUEUE_LOAD") == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let load = try #require(channel.last("QUEUE_LOAD")), media = try #require(load.items.first?["media"])
+        channel.media(load.request, ["playerState": "PLAYING", "currentTime": 20, "currentItemId": 1, "media": media])
+        for _ in 0..<100 where services.player.state != .playing { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(services.place.line == "Playing on Kitchen")
+        try await page("on")
+        try await page("bar", MainScreen(account: stage.account))
+        try await page("player", NowPlayingScreen(tint: RGB(0x30B0C7)) { _ in }.padding(.top, 12))
+        services.connection.settings.isOfflineOnly = true
+        for _ in 0..<100 where services.cast.state != .none { try await Task.sleep(for: .milliseconds(10)) }
+        try await page("offline")
     }
 
     /// The library, the catalog with every kind of button, and every way to find nothing.
@@ -598,6 +663,12 @@ struct ScreenPictures {
 @MainActor
 @Suite(.timeLimit(.minutes(2)))
 struct SheetPictures {
+    private func activityPage(_ section: ActivitySection) -> some View {
+        let navigator = Navigator()
+        navigator.activity = section
+        return NavigationStack { ActivityScreen() }.environment(navigator)
+    }
+
     /// Songs with long titles in the library, new, in Japanese and in Arabic, and a new song on its last day.
     @Test(arguments: [1, 7, 6, 13, 19], [DynamicTypeSize.large, .accessibility5])
     func nowPlaying(song: Int, size: DynamicTypeSize) async throws {
@@ -634,13 +705,13 @@ struct SheetPictures {
             ])
         for section in [ActivitySection.imports, .upgrades, .history] {
             await stage.services.activity.load(section)
-            try await stage.show(NavigationStack { ActivityScreen(section: section) }, size: size)
+            try await stage.show(activityPage(section), size: size)
             #expect(try stage.overflow().width <= 0.5, "\(section)")
             try stage.save("server-\(section)-\(look)-\(size)")
         }
         let failed = try await Stage(look: look)
         await failed.services.activity.load(.imports)
-        try await failed.show(NavigationStack { ActivityScreen(section: .imports) }, size: size)
+        try await failed.show(activityPage(.imports), size: size)
         try failed.save("server-failed-\(look)-\(size)")
     }
 
@@ -657,7 +728,7 @@ struct SheetPictures {
         await downloads.refresh()
         for _ in 0..<200 where downloads.loading.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
         #expect(downloads.loading.count == 2)
-        try await stage.show(NavigationStack { ActivityScreen(section: .downloads) }, size: size)
+        try await stage.show(activityPage(.downloads), size: size)
         #expect(try stage.overflow().width <= 0.5)
         try stage.save("downloads-\(look)-\(size)")
         stage.core.answers.pins = []

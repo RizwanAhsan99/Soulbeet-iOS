@@ -1,4 +1,5 @@
 import AVFoundation
+import SoulbeetCore
 
 @testable import Soulbeet
 
@@ -14,27 +15,33 @@ final class FakeEngine: AudioEngine {
     private(set) var starts: [Double] = []
     private(set) var seeks: [Double] = []
     private(set) var currentID: UUID?
-    private(set) var next: (name: String, id: UUID)?
+    private(set) var upcoming: [(name: String, id: UUID)] = []
+    var next: (name: String, id: UUID)? { upcoming.first }
+    var ahead = 1
+    private(set) var places: [Int] = []
     /// Whether a song plays as soon as it is loaded.
     var playsAtOnce = true
 
-    private func name(_ asset: AVURLAsset) -> String { asset.url.pathComponents.suffix(2).joined(separator: "/") }
-
-    func load(_ asset: AVURLAsset, id: UUID, at seconds: Double) {
-        loaded.append(name(asset))
-        starts.append(seconds)
-        currentID = id
-        position = seconds
-        next = nil
+    private func name(_ song: EngineSong) throws -> String {
+        try makeAsset(song.source, storage: CoreStore().storage).url.pathComponents.suffix(2).joined(separator: "/")
     }
 
-    func setNext(_ asset: AVURLAsset?, id: UUID?) {
-        next = if let asset, let id { (name(asset), id) } else { nil }
+    func load(_ song: EngineSong, at seconds: Double) throws {
+        loaded.append(try name(song))
+        starts.append(seconds)
+        currentID = song.id
+        position = seconds
+        upcoming = []
+    }
+
+    func setUpcoming(_ songs: [EngineSong]) throws {
+        upcoming = try songs.map { (try name($0), $0.id) }
+        places = songs.map(\.place)
     }
 
     func skipToNext() {
         currentID = next?.id
-        next = nil
+        if !upcoming.isEmpty { upcoming.removeFirst() }
         position = 0
     }
 
@@ -51,7 +58,7 @@ final class FakeEngine: AudioEngine {
     func stop() {
         isPlaying = false
         currentID = nil
-        next = nil
+        upcoming = []
     }
 
     // MARK: What happens
@@ -61,6 +68,13 @@ final class FakeEngine: AudioEngine {
     func move(to seconds: Double) {
         position = seconds
         onEvent?(.moved)
+    }
+
+    /// Several songs went by while nobody looked.
+    func pass(_ count: Int) {
+        for _ in 0..<count { skipToNext() }
+        if let currentID { onEvent?(.started(currentID)) }
+        onEvent?(.playing)
     }
 
     /// The song ends by itself.

@@ -43,6 +43,15 @@ struct DeviceWordsTests {
                 == ["Reconnecting to Kitchen…", "Soulbeet keeps trying."])
     }
 
+    @Test func onASpeaker() {
+        let there = MusicPlace.There(name: "Kitchen", isSpeaker: true)
+        #expect(words(there: there, isPlaying: true) == ["Playing on Kitchen", "Over Google Cast"])
+        let away = MusicPlace.There(name: "Kitchen", isAway: true, isSpeaker: true)
+        #expect(words(there: away, isPlaying: true) == ["Reconnecting to Kitchen…", "It may still be playing."])
+        #expect(connecting(to: "Kitchen").line == "Connecting to Kitchen…")
+        #expect(connecting(to: "The Very Large Living Room Upstairs").line.count <= 38)
+    }
+
     @Test func onTheWay() {
         #expect(words(move(to: kitchen)) == ["Moving to Kitchen…", "Paused here for a moment"])
         #expect(words(move(to: kitchen, isPlaying: false)) == ["Moving to Kitchen…", "It stays paused"])

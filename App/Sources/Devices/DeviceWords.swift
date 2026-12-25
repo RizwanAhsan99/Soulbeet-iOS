@@ -8,6 +8,8 @@ struct MusicPlace: Equatable {
         var id = ""
         var name: String
         var isAway = false
+        /// Over Google Cast. Then `id` is empty.
+        var isSpeaker = false
     }
 
     enum Tone { case quiet, playing, warning }
@@ -17,6 +19,7 @@ struct MusicPlace: Equatable {
     var tone = Tone.quiet
     /// The device to draw, nil for this iPhone.
     var device: String?
+    var isSpeaker = false
     var isMoving = false
     /// For the player, when the music is not simply here.
     var alone: String?
@@ -34,12 +37,18 @@ func musicPlace(
     let name = shortName(there.name)
     if there.isAway {
         let line = withDotsOnce("Reconnecting to \(name)…")
-        return MusicPlace(line: line, detail: "Soulbeet keeps trying.", device: there.id, alone: line)
+        let detail = there.isSpeaker ? "It may still be playing." : "Soulbeet keeps trying."
+        return MusicPlace(line: line, detail: detail, device: there.id, isSpeaker: there.isSpeaker, alone: line)
     }
     let line = "\(!hasMusic ? "Nothing playing" : isPlaying ? "Playing" : "Paused") on \(name)"
     return MusicPlace(
-        line: line, detail: "You control it from here", tone: hasMusic && isPlaying ? .playing : .quiet, device: there.id,
-        alone: line)
+        line: line, detail: there.isSpeaker ? "Over Google Cast" : "You control it from here",
+        tone: hasMusic && isPlaying ? .playing : .quiet, device: there.id, isSpeaker: there.isSpeaker, alone: line)
+}
+
+func connecting(to speaker: String) -> MusicPlace {
+    let line = withDotsOnce("Connecting to \(shortName(speaker))…")
+    return MusicPlace(line: line, detail: "The music follows when it answers", isSpeaker: true, isMoving: true)
 }
 
 private func onTheWay(_ move: FfiDeviceMove) -> MusicPlace {
@@ -116,10 +125,15 @@ func deviceIcon(_ platform: FfiDevicePlatform?) -> String {
 extension AppServices {
     /// Where the music on the screen is.
     var place: MusicPlace {
-        musicPlace(
+        if case .connecting(let speaker) = cast.state, mover.open == nil { return connecting(to: speaker.name) }
+        return musicPlace(
             move: mover.open,
-            there: remote.device.map { .init(id: $0.deviceId, name: $0.name, isAway: remote.isAway) },
+            there: remote.device.map { .init(id: $0.deviceId, name: $0.name, isAway: remote.isAway) } ?? castPlace,
             ownName: devices.ownName, hasMusic: shown.queue.current != nil, isPlaying: shown.isActive)
+    }
+
+    private var castPlace: MusicPlace.There? {
+        cast.speaker.map { .init(name: $0.name, isAway: cast.state == .reconnecting($0), isSpeaker: true) }
     }
 
     /// Another device plays, and the iPhone does not control it.
@@ -128,12 +142,16 @@ extension AppServices {
         return devices.devices.first { $0.deviceId == id && $0.snapshot?.isPlaying == true }
     }
 
+    /// The number on the Activity tab: songs on their way to this iPhone, and what the server is busy with.
+    var activityCount: Int { downloads.remaining + transfers.badge }
+
     /// Also without a song, so that Devices can be reached.
     var showsPlayer: Bool { shown.queue.current != nil || remote.device != nil || playingElsewhere != nil }
 
     /// The device where music plays that is not this iPhone.
     var otherDeviceName: String? {
         if let device = remote.device { return shortName(device.name) }
+        if let speaker = cast.speaker { return shortName(speaker.name) }
         return playingElsewhere.map { shortName(devices.name(of: $0.deviceId)) }
     }
 }

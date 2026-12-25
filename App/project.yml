@@ -9,8 +9,8 @@ configFiles:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: 0.6.6
-    CURRENT_PROJECT_VERSION: 14 # Raise it with every build for the phone.
+    MARKETING_VERSION: 0.6.7
+    CURRENT_PROJECT_VERSION: 15 # Raise it with every build for the phone.
     TARGETED_DEVICE_FAMILY: "1"
 packages:
   SoulbeetCore:
@@ -48,13 +48,15 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UIBackgroundModes: [audio]
+        AVInitialRouteSharingPolicy: LongFormAudio
         UILaunchScreen: {UIColorName: Canvas}
         UIUserInterfaceStyle: Dark
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         # Plain HTTP is a fallback for servers at home. The app warns before a public address without encryption.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
-        NSLocalNetworkUsageDescription: Soulbeet connects to your music server at home.
+        NSLocalNetworkUsageDescription: Soulbeet connects to your music server at home and finds speakers on your Wi-Fi.
+        NSBonjourServices: [_googlecast._tcp]
         NSCameraUsageDescription: Scan the code shown on the Soulbeet website to sign in.
   SoulbeetTests:
     type: bundle.unit-test

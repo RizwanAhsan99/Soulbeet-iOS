@@ -38,20 +38,24 @@ final class Navigator {
 
     /// The open tab goes back to its first page.
     func select(_ area: Area) {
-        if area == self.area { paths[area] = [] }
+        if area == self.area { paths[area] = [] } else if area == .activity { openBusySection() }
         self.area = area
     }
 
-    /// Counts how often Transfers was asked for.
-    private(set) var transfersAsked = 0
+    /// What Activity shows.
+    var activity = ActivitySection.transfers
+    /// The songs on their way to this iPhone, and those on their way to the server.
+    @ObservationIgnored var activityCounts: () -> (phone: Int, server: Int) = { (0, 0) }
 
-    /// Over Home.
-    var isShowingTransfers = false
+    /// The number on the tab must not lead to an empty page.
+    private func openBusySection() {
+        let (phone, server) = activityCounts()
+        if activity == .transfers, server == 0, phone > 0 { activity = .downloads }
+        if activity == .downloads, phone == 0, server > 0 { activity = .transfers }
+    }
 
     func showTransfers() {
-        // They are behind the page that asks.
-        if isShowingTransfers { return }
-        transfersAsked += 1
+        activity = .transfers
         show(.activity)
     }
 
@@ -89,12 +93,12 @@ struct MainScreen: View {
                     }
                     .aboveTabs(tint: tint, open: openPlayer)
                 }
-                .badge(area == .activity ? countText(services.transfers.badge).map { Text($0) } : nil)
+                .badge(area == .activity ? countText(services.activityCount).map { Text($0) } : nil)
             }
         }
         .shrinkingBar(look == .glass)
         .miniPlayer(isShown: services.showsPlayer && look == .glass, open: openPlayer)
-        .sourceSheet(isInFront: !navigator.isShowingTransfers)
+        .sourceSheet()
         .sheet(isPresented: $isShowingDevices) { DevicesScreen() }
         .sheet(isPresented: $isShowingPlayer) {
             NowPlayingScreen(tint: tint) { route in
@@ -112,7 +116,10 @@ struct MainScreen: View {
         }
         .editQuestions(isInFront: !isShowingPlayer)
         .environment(navigator)
-        .onAppear { services.requests.openTransfers = { [weak navigator] in navigator?.showTransfers() } }
+        .onAppear {
+            services.requests.openTransfers = { [weak navigator] in navigator?.showTransfers() }
+            navigator.activityCounts = { [weak services] in (services?.downloads.remaining ?? 0, services?.transfers.badge ?? 0) }
+        }
         .task { await services.libraryOpened() }
         .task(id: services.shown.currentSong?.coverArtId) {
             tint = await services.artwork.tint(id: services.shown.currentSong?.coverArtId)

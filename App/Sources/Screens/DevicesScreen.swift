@@ -17,10 +17,9 @@ struct DevicesScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     card(place)
-                    Text(services.shown.queue.current == nil ? "Control another device" : "Move the music to")
-                        .role(.small, weight: .semibold).foregroundStyle(Palette.textSecondary)
-                        .padding(.horizontal, 16).padding(.top, 24).padding(.bottom, 8)
-                        .accessibilityAddTraits(.isHeader)
+                    SpeakerRows()
+                    DevicesHeading(services.shown.queue.current == nil ? "Control another device" : "Move the music to")
+                        .padding(.bottom, 8)
                     VStack(spacing: 0) {
                         ownRow
                         ForEach(seen, id: \.deviceId) { device in
@@ -39,7 +38,11 @@ struct DevicesScreen: View {
         .overlay(alignment: .bottom) { NoticeView() }
         .onChange(of: services.devices.devices, initial: true) { meet() }
         .onChange(of: place.line) { AccessibilityNotification.Announcement("\(place.line). \(place.detail)").post() }
-        .onDisappear { services.mover.closeQuestion() }
+        .onAppear { services.cast.finder.start() }
+        .onDisappear {
+            services.mover.closeQuestion()
+            services.cast.finder.stop()
+        }
         .alert("Rename This iPhone", isPresented: $isRenaming) {
             TextField("Name", text: $newName)
             Button("Save") { rename() }
@@ -82,7 +85,7 @@ struct DevicesScreen: View {
                 Rectangle().fill(Palette.border).frame(height: 1)
             }
             HStack(spacing: 12) {
-                tile(icon(place), color: place.tone == .playing ? Palette.green : place.tone == .warning ? Palette.gold : Palette.textSecondary)
+                DeviceTile(icon: icon(place), color: place.tone == .playing ? Palette.green : place.tone == .warning ? Palette.gold : Palette.textSecondary)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(place.line).role(.body, weight: .semibold)
                         .foregroundStyle(place.tone == .playing ? Palette.green : Palette.text)
@@ -108,6 +111,7 @@ struct DevicesScreen: View {
 
     private func icon(_ place: MusicPlace) -> String {
         if place.tone == .warning { return "exclamationmark.triangle" }
+        if place.isSpeaker { return "hifispeaker" }
         return deviceIcon(place.device.flatMap { id in seen.first { $0.deviceId == id }?.platform ?? .web })
     }
 
@@ -117,12 +121,6 @@ struct DevicesScreen: View {
         }
         .buttonStyle(QuietButton())
         Button { services.mover.moveAgain() } label: { Text("Try Again").frame(maxWidth: .infinity) }.buttonStyle(FilledButton())
-    }
-
-    private func tile(_ icon: String, color: Color) -> some View {
-        Image(systemName: icon).font(.system(size: 19, weight: .medium)).foregroundStyle(color)
-            .frame(width: 44, height: 44).background(Palette.surfaceHigh, in: .rect(cornerRadius: Corner.sm))
-            .accessibilityHidden(true)
     }
 
     // MARK: Rows
@@ -135,15 +133,16 @@ struct DevicesScreen: View {
 
     private var ownRow: some View {
         let id = services.devices.ownID
-        let isHere = services.remote.device == nil
+        let isControlling = services.remote.device != nil
+        let isHere = !isControlling && services.cast.speaker == nil
         var own = services.devices.ownMusic()
         own.movedAway = isMovedAway(own: own, listed: services.devices.ownListed)
-        let line = isHere ? services.devices.ownName : deviceLine(musicThere(held: own, movingSong: nil), song: nil)
+        let line = !isControlling ? services.devices.ownName : deviceLine(musicThere(held: own, movingSong: nil), song: nil)
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
                 rowButton(id: id, name: "This iPhone", line: line, icon: "iphone", isChosen: isHere) {
                     // Without control, the other music comes with the menu of its device.
-                    if !isHere { services.mover.move(to: id) }
+                    if isControlling { services.mover.move(to: id) } else if !isHere { services.cast.moveBack() }
                 }
                 menu("This iPhone") {
                     Button("Rename This iPhone", systemImage: "pencil") {
@@ -198,12 +197,8 @@ struct DevicesScreen: View {
     ) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                tile(icon, color: isChosen ? Palette.green : Palette.textSecondary)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(name).role(.body, weight: .semibold).foregroundStyle(Palette.text).lineLimit(2)
-                    Text(line).role(.small).foregroundStyle(Palette.textSecondary).lineLimit(2)
-                }
-                Spacer(minLength: 0)
+                DeviceTile(icon: icon, color: isChosen ? Palette.green : Palette.textSecondary)
+                DeviceText(name: name, line: line)
                 if target == id {
                     ProgressView()
                 } else if isChosen {

@@ -65,7 +65,7 @@ private struct TabRow: View {
         HStack(spacing: 0) {
             ForEach(Navigator.Area.order(in: .classic), id: \.self) { area in
                 let isOpen = area == navigator.area
-                let count = area == .activity ? services.transfers.badge : 0
+                let count = area == .activity ? services.activityCount : 0
                 Button { navigator.select(area) } label: {
                     VStack(spacing: 3) {
                         Image(decorative: "Tabs/\(area)\(isOpen ? "-open" : "")").resizable().frame(width: 22, height: 22)

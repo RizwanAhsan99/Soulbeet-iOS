@@ -48,6 +48,8 @@ final class FakeCore: SessionCore {
         var members: [FfiPinTarget: [String]] = [:]
         var pins: [FfiPinTarget] = []
         var files: Set<String> = []
+        /// The music server knows the listener only by a cookie.
+        var hasNoKey = false
         /// Used up one by one.
         var downloadErrors: [String: [FfiError]] = [:]
         /// Songs that failed a moment ago.
@@ -499,7 +501,8 @@ final class FakeCore: SessionCore {
         }
         if let error { throw error }
         let format = Self.name(profile)
-        return .streamUrl(url: "https://example.com/\(id)/\(format)", format: format, bitRate: nil, headers: [])
+        return .streamUrl(
+            url: "https://example.com/\(id)/\(format)?u=alice&t=\(answers.hasNoKey ? "" : "key")", format: format, bitRate: nil, headers: [])
     }
 
     func savePlaybackSession(session: FfiPersistedPlaybackSession) async throws {

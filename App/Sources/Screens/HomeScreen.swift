@@ -54,16 +54,14 @@ struct HomeScreen: View {
             }
         }
         .pageTop("Home", .first) {
-            IconRow {
-                Button { navigator.isShowingTransfers = true } label: {
-                    CountedIcon(icon: "arrow.down.circle", count: services.transfers.badge)
-                }
-                .accessibilityLabel("Transfers").accessibilityValue(countText(services.transfers.badge) ?? "")
+            HStack(spacing: 4) {
                 Button { isShowingNotifications = true } label: { CountedIcon(icon: "bell", count: services.inbox.unread) }
                     .accessibilityLabel("Notifications")
                     .accessibilityValue(services.inbox.unread > 0 ? "\(services.inbox.unread) unread" : "")
                 Button { isShowingSettings = true } label: { CountedIcon(icon: "gearshape") }.accessibilityLabel("Settings")
             }
+            // iOS would put more room around them in Classic than in Liquid Glass.
+            .buttonStyle(.plain)
         }
         .refreshable { await services.sync.syncNow() }
         .task(id: Request(moment: services.moment, places: services.recorder.version)) {
@@ -77,7 +75,6 @@ struct HomeScreen: View {
             }
         }
         .sheet(isPresented: $isShowingSettings) { SettingsScreen(account: account) }
-        .sheet(isPresented: Bindable(navigator).isShowingTransfers) { TransfersSheet() }
         .sheet(isPresented: $isShowingNotifications) { NotificationsScreen() }
         .signInAgain(isPresented: $isSigningIn, account: account)
     }

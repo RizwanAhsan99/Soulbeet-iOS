@@ -16,11 +16,11 @@ struct TransferStoreTests {
 
     @Test func showsWhatNeedsAttentionFirst() async {
         let store = await open(.fake(active: 5, attention: 2))
-        #expect(store.badge == 2)
+        #expect(store.badge == 2 && store.note == "2 need attention")
         store.received(.fake(active: 5))
-        #expect(store.badge == 5)
+        #expect(store.badge == 5 && store.note == "5 in progress")
         store.received(.fake())
-        #expect(store.badge == 0)
+        #expect(store.badge == 0 && store.note == nil)
     }
 
     @Test func stopsOnlyWhatCanBeStopped() async {

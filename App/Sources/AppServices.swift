@@ -30,6 +30,8 @@ final class AppServices {
     let picks: SourcePicks
     let direct: DirectSearch
     let remote: RemotePlayer
+    let route = AudioRoute()
+    let cast: CastService
     private let arriving: ArrivingMusic
     private let keeper: QueueKeeper
     private let controls: SystemControls
@@ -38,7 +40,8 @@ final class AppServices {
 
     init(
         session: SessionService = SessionService(), settings: AppSettings = AppSettings(defaults: .standard),
-        choices defaults: UserDefaults? = .standard, engine: any AudioEngine = QueueEngine()
+        choices defaults: UserDefaults? = .standard, engine: any AudioEngine = QueueEngine(),
+        finder: CastFinder = CastFinder(), speaker: @escaping (CastSpeaker) -> any CastChannel = { $0.open() }
     ) {
         self.session = session
         let connection = Connection(settings: settings)
@@ -82,6 +85,8 @@ final class AppServices {
         let reporter = PlayReporter(player: player) { session.core }
         keeper = QueueKeeper(player: player, reporter: reporter, library: library) { session.core }
         controls = SystemControls(player: player, artwork: artwork)
+        let cast = CastService(player: player, connection: connection, memory: CastMemory(defaults: defaults), finder: finder, open: speaker)
+        self.cast = cast
         let devices = DeviceService(
             session: session, sync: sync, player: player, reporter: reporter, connection: connection)
         self.devices = devices
@@ -91,6 +96,7 @@ final class AppServices {
         self.mover = mover
         let remote = RemotePlayer(devices: devices, arriving: arriving, mover: mover, player: player, library: library)
         self.remote = remote
+        follow({ remote.device != nil }) { isThere in if isThere { cast.release() } }
         let requests = MusicRequests(
             server: CatalogServer(session: session, connection: connection), connection: connection, owned: { catalog.owned },
             choices: { arriving.turn + remote.starts }
@@ -130,6 +136,7 @@ final class AppServices {
         player.isDownloaded = { downloads.songIDs.contains($0) }
         follow({ connection.isOnline }) { isOnline in if isOnline { sync.syncSoon() } }
         session.beforeClosing = { [keeper, edits, recorder] in
+            cast.close()
             remote.close()
             await devices.close()
             arriving.close()
@@ -272,6 +279,7 @@ final class AppServices {
     func screenChanged(isOnScreen: Bool) {
         sync.screenChanged(isOnScreen: isOnScreen)
         downloads.screenChanged(isOnScreen: isOnScreen)
+        cast.screenChanged(isOnScreen: isOnScreen)
         devices.screenChanged(isOnScreen: isOnScreen)
         edits.isOnScreen = isOnScreen
         guard !isOnScreen else { return }
@@ -283,6 +291,7 @@ final class AppServices {
     /// Call when a library was opened.
     func libraryOpened() async {
         await keeper.restore()
+        cast.resume()
         await transfers.refresh()
         await inbox.refresh()
     }
