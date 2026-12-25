@@ -10,6 +10,8 @@ struct PlayQueue: Equatable {
 
     enum RepeatMode: String { case off, all, one }
 
+    init() {}
+
     /// In playing order.
     private(set) var entries: [Entry] = []
     private(set) var currentIndex: Int?
@@ -49,6 +51,24 @@ struct PlayQueue: Equatable {
         if isOrder { queue.original = songIDs.indices.filter(isLeft).map { all[$0].id } }
         queue.currentIndex = queue.entries.firstIndex { $0.id == all[playing].id }
         return (queue, playing == current)
+    }
+
+    // MARK: Other devices
+
+    /// A queue from another device, in the order it plays there. Shuffled or not, that order is the only one known.
+    init(arriving songIDs: [String], at index: Int, shuffled: Bool, repeatMode: RepeatMode) {
+        start(songIDs, at: index, shuffled: false)
+        if shuffled { original = entries.map(\.id) }
+        self.repeatMode = repeatMode
+    }
+
+    /// Keeps the song that plays and the ones before it.
+    mutating func replaceUpcoming(_ songIDs: [String]) {
+        guard let currentIndex else { return append(songIDs) }
+        entries.removeSubrange((currentIndex + 1)...)
+        let left = Set(entries.map(\.id))
+        original?.removeAll { !left.contains($0) }
+        append(songIDs)
     }
 
     // MARK: Changes

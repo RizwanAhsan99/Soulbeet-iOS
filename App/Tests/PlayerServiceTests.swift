@@ -517,4 +517,43 @@ final class PlayerServiceTests {
         await player.play([.fake("big", suffix: "flac", bitRate: 900, isLossless: true)], at: 0, shuffled: false)
         #expect(engine.loaded == ["big/mp3192", "big/original"])
     }
+
+    private func arriving(at index: Int) -> PlayQueue {
+        PlayQueue(arriving: ["c", "d", "e"], at: index, shuffled: false, repeatMode: .all)
+    }
+
+    @Test func loadsPausedMusicOverTheOwnQueue() async throws {
+        await player.play(songs, at: 0, shuffled: false)
+        player.load(arriving(at: 1), songs: songs, position: 73, isPlaying: false)
+        #expect(player.currentSong?.id == "d" && player.state == .paused && player.position == 73)
+        #expect(!engine.isPlaying && player.queue.repeatMode == .all && player.source == nil)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(engine.loaded == ["a/original"])
+        player.resume()
+        try await eventually { engine.loaded.last == "d/original" && engine.starts.last == 73 && player.state == .playing }
+    }
+
+    @Test func loadsPlayingMusicAtItsPlace() async throws {
+        player.load(arriving(at: 1), songs: songs, position: 73, isPlaying: true)
+        #expect(player.state == .loading)
+        try await eventually { player.state == .playing }
+        #expect(engine.loaded == ["d/original"] && engine.starts == [73] && player.position == 73)
+    }
+
+    @Test func pausingWhileItLoadsKeepsItSilent() async throws {
+        player.load(arriving(at: 0), songs: songs, position: 5, isPlaying: true)
+        player.pause()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(player.state == .paused && !engine.isPlaying && player.position == 5)
+    }
+
+    @Test func replacingWhatFollowsPreparesTheNewNext() async throws {
+        await player.play(songs, at: 0, shuffled: false)
+        try await eventually { engine.next?.name == "b/original" }
+        player.replaceUpcoming([songs[3]])
+        try await eventually { engine.next?.name == "d/original" }
+        #expect(player.queue.entries.map(\.songID) == ["a", "d"] && player.state == .playing)
+        player.replaceUpcoming([])
+        #expect(player.queue.entries.map(\.songID) == ["a"] && engine.next == nil && player.state == .playing)
+    }
 }

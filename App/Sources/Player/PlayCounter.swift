@@ -116,6 +116,14 @@ final class PlayReporter {
         player.observe { [weak self] in self?.received($0) }
     }
 
+    /// The song goes on elsewhere and counts there. Heard here again, it is a new play.
+    func startFresh() {
+        resuming = nil
+        guard let id = counter.songID else { return }
+        let isDiscovery = counter.isDiscovery
+        counter.start(songID: id, isDiscovery: isDiscovery)
+    }
+
     private func received(_ change: PlayerService.Change) {
         switch change {
         case .song:
