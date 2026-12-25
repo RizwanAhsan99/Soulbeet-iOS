@@ -15,7 +15,7 @@ echo "## What's Changed"
 # Merges and version numbers are not changes of their own.
 gh api --paginate "repos/$repo/compare/$(git rev-parse "$previous^{commit}")...$commit?per_page=100" --jq '
     .commits[] | select(.parents | length == 1)
-    | (.commit.message | split("\n")[0]) as $title | select($title | startswith("Raise the version to ") | not)
+    | (.commit.message | split("\n")[0]) as $title | select($title | test("^(chore(\\([^)]*\\))?: )?raise the version to "; "i") | not)
     | "* \($title)\(if .author.login then " by @\(.author.login)" else "" end) in \(.html_url)"'
 echo
 echo "**Full Changelog**: $site/compare/$previous...$tag"
