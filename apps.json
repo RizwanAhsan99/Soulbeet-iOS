@@ -1,0 +1,54 @@
+{
+  "name": "Soulbeet",
+  "identifier": "dev.rizwanahsan99.soulbeet.source",
+  "subtitle": "Your Soulbeet music on iPhone.",
+  "iconURL": "https://raw.githubusercontent.com/RizwanAhsan99/Soulbeet-iOS/main/App/Sources/Assets.xcassets/AppIcon.appiconset/icon.png",
+  "website": "https://github.com/RizwanAhsan99/Soulbeet-iOS",
+  "tintColor": "#33FFB0",
+  "apps": [
+    {
+      "name": "Soulbeet",
+      "bundleIdentifier": "dev.rizwanahsan99.soulbeet",
+      "developerName": "Rizwan Ahsan",
+      "subtitle": "Your Soulbeet music on iPhone.",
+      "localizedDescription": "Plays the music on your own Soulbeet server, also without internet once it is downloaded. You need a Soulbeet server and an account on it.",
+      "iconURL": "https://raw.githubusercontent.com/RizwanAhsan99/Soulbeet-iOS/main/App/Sources/Assets.xcassets/AppIcon.appiconset/icon.png",
+      "tintColor": "#33FFB0",
+      "category": "entertainment",
+      "versions": [
+        {
+          "version": "0.6.5",
+          "buildVersion": "13",
+          "date": "2026-12-25T13:45:30Z",
+          "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.5/soulbeet-v0.6.5.ipa",
+          "size": 11613313,
+          "sha256": "43289819a89ca9dfe5f0f702e93cb5263af4b9a5686b781f8e581d54edd6a362",
+          "minOSVersion": "18.0",
+          "localizedDescription": "• Remember pins and sorting for each account\n• Sort songs, favorites and downloads\n• Sort the songs inside playlists\n• Pin playlists to the top\n• Move sorting to the menu at the top right\n• Rearrange pinned playlists by hand\n• Remove -ios from the name of the app file\n• Run the test groups side by side on GitHub\n• Add a source for signing apps to every release"
+        },
+        {
+          "version": "0.6.4",
+          "buildVersion": "12",
+          "date": "2026-12-25T12:14:18Z",
+          "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.4/soulbeet-v0.6.4-ios.ipa",
+          "size": 11551570,
+          "sha256": "71f8ed265a50c8a45ec08015e5db55d2a348285ae39d5660d5c812c385e18016",
+          "minOSVersion": "18.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSCameraUsageDescription": "Scan the code shown on the Soulbeet website to sign in.",
+          "NSLocalNetworkUsageDescription": "Soulbeet connects to your music server at home."
+        }
+      },
+      "version": "0.6.5",
+      "versionDate": "2026-12-25T13:45:30Z",
+      "versionDescription": "• Remember pins and sorting for each account\n• Sort songs, favorites and downloads\n• Sort the songs inside playlists\n• Pin playlists to the top\n• Move sorting to the menu at the top right\n• Rearrange pinned playlists by hand\n• Remove -ios from the name of the app file\n• Run the test groups side by side on GitHub\n• Add a source for signing apps to every release",
+      "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.5/soulbeet-v0.6.5.ipa",
+      "size": 11613313
+    }
+  ],
+  "news": []
+}
