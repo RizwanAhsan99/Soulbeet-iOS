@@ -55,7 +55,8 @@ targets:
         # Plain HTTP is a fallback for servers at home. The app warns before a public address without encryption.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
-        NSLocalNetworkUsageDescription: Soulbeet connects to your music server at home.
+        NSLocalNetworkUsageDescription: Soulbeet connects to your music server at home and finds speakers on your Wi-Fi.
+        NSBonjourServices: [_googlecast._tcp]
         NSCameraUsageDescription: Scan the code shown on the Soulbeet website to sign in.
   SoulbeetTests:
     type: bundle.unit-test
