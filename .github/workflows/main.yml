@@ -1,0 +1,132 @@
+# Tests main and pull requests. A new version on main becomes a release.
+name: Main check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: main-check-${{ github.ref }}
+  # Never in the middle of a release.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  test:
+    name: Test and build
+    runs-on: xcode-27
+    timeout-minutes: 90
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      is-new: ${{ steps.version.outputs.is-new }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+          persist-credentials: false
+
+      - name: Read the version
+        id: version
+        run: |
+          version="$(sed -nE 's/^ *MARKETING_VERSION: ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' App/project.yml)"
+          build="$(sed -nE 's/^ *CURRENT_PROJECT_VERSION: ([0-9]+).*/\1/p' App/project.yml)"
+          [ -n "$version" ] && [ -n "$build" ]
+          released="$(git ls-remote --tags "https://github.com/$GITHUB_REPOSITORY" "refs/tags/v$version")"
+          {
+            echo "tag=v$version"
+            echo "build=$build"
+            echo "is-new=$([ -z "$released" ] && echo true || echo false)"
+          } | tee -a "$GITHUB_OUTPUT"
+
+      # The script names Soulbeet's commit, so a new one gets a new core.
+      - name: Look for the finished core
+        id: core
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            SoulbeetCore/client_coreFFI.xcframework
+            SoulbeetCore/Sources/SoulbeetCore/Generated
+          key: core-xcode-27.3-${{ hashFiles('scripts/build-core.sh') }}
+
+      - name: Build Soulbeet's core
+        if: steps.core.outputs.cache-hit != 'true'
+        run: |
+          rustup toolchain install 1.91 --profile minimal --target aarch64-apple-ios,aarch64-apple-ios-sim
+          scripts/build-core.sh
+
+      # At once: a failed test must not cost the core.
+      - name: Keep the core
+        if: steps.core.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            SoulbeetCore/client_coreFFI.xcframework
+            SoulbeetCore/Sources/SoulbeetCore/Generated
+          key: ${{ steps.core.outputs.cache-primary-key }}
+
+      - name: Install XcodeGen
+        run: brew install --quiet xcodegen
+
+      - name: Run every test
+        run: scripts/test.sh
+
+      - name: Build the app file
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          BUILD: ${{ steps.version.outputs.build }}
+        run: |
+          scripts/build-ipa.sh "$BUILD"
+          mkdir release
+          mv "build/Soulbeet-${TAG#v}-$BUILD.ipa" "release/soulbeet-$TAG-ios.ipa"
+          cd release
+          shasum -a 256 *.ipa | tee SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v7
+        if: github.ref == 'refs/heads/main'
+        with:
+          name: release
+          path: release/
+          if-no-files-found: error
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: logs
+          path: build/*.log
+          retention-days: 7
+
+  release:
+    name: Release
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.test.outputs.is-new == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: release
+
+      # GitHub adds the source as zip and tar.gz.
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.test.outputs.tag }}
+        run: |
+          (cd release && sha256sum --check SHA256SUMS.txt)
+          scripts/release-notes.sh "$TAG" "$GITHUB_SHA" | tee notes.md
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --notes-file notes.md release/*

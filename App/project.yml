@@ -9,8 +9,8 @@ configFiles:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: 0.6.3
-    CURRENT_PROJECT_VERSION: 11 # Raise it with every build for the phone.
+    MARKETING_VERSION: 0.6.4
+    CURRENT_PROJECT_VERSION: 12 # Raise it with every build for the phone.
     TARGETED_DEVICE_FAMILY: "1"
 packages:
   SoulbeetCore:
@@ -22,7 +22,9 @@ targets:
     sources:
       - Sources
       # Shown in Settings.
-      - path: ../vendor/soulbeet/LICENSE
+      - path: ../LICENSE
+        buildPhase: resources
+      - path: ../NOTICE
         buildPhase: resources
       # Design/Typeface.swift reads these by file: inside, all weights have the same name.
       - path: ../vendor/soulbeet/android/app/src/main/res/font

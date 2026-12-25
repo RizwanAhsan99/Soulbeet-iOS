@@ -1,0 +1,26 @@
+# The app is built on one release of Soulbeet. This opens an issue when there is a newer one.
+name: Soulbeet update check
+
+on:
+  schedule:
+    - cron: "17 8 * * 1" # Mondays
+  workflow_dispatch:
+  push:
+    paths: [.github/workflows/soulbeet-update.yml, scripts/check-soulbeet.sh]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    name: Look for a new release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: scripts/check-soulbeet.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
