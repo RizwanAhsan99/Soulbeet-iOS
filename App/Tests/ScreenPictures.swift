@@ -389,6 +389,23 @@ struct SheetPictures {
         try failed.save("server-failed-\(look)-\(size)")
     }
 
+    @Test(arguments: Look.allCases)
+    func license(look: Look) async throws {
+        let parts = LicenseScreen.parts
+        #expect(parts.allSatisfy { $0.text.count > 500 }, "A file is missing.")
+        #expect(
+            parts.map(\.title) == [
+                "Soulbeet for iPhone by Rizwan Ahsan", "Built on Soulbeet by Terry Raimondo", "Icons: Lucide", "Font: Space Grotesk",
+                "Font: Commit Mono",
+            ])
+        let mine = try #require(parts.first).text
+        #expect(mine.components(separatedBy: "\n\n").contains("Copyright (c) 2026 Rizwan Ahsan") && !mine.contains("Raimondo"))
+        #expect(parts[1].text.contains("Copyright (c) 2025 Terry Raimondo"))
+        let stage = try await Stage(look: look)
+        try await stage.show(NavigationStack { LicenseScreen() })
+        try stage.save("license-\(look)")
+    }
+
     /// A line that wraps needs the same room above and below as a short one.
     @Test(arguments: [DynamicTypeSize.large, .accessibility3])
     func lyricsLinesAreEvenlyApart(size: DynamicTypeSize) {

@@ -22,7 +22,9 @@ targets:
     sources:
       - Sources
       # Shown in Settings.
-      - path: ../vendor/soulbeet/LICENSE
+      - path: ../LICENSE
+        buildPhase: resources
+      - path: ../NOTICE
         buildPhase: resources
       # Design/Typeface.swift reads these by file: inside, all weights have the same name.
       - path: ../vendor/soulbeet/android/app/src/main/res/font
