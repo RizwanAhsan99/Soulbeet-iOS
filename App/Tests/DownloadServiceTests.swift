@@ -165,23 +165,25 @@ final class DownloadServiceTests {
         try await eventually { downloads.collections[album] == .complete }
     }
 
-    @Test func stopsWhenTheLimitIsReached() async throws {
-        core.answers.members = [album: ["a", "b", "c"]]
-        core.answers.downloadErrors = ["b": [.AudioStorageFull]]
-        try await downloads.download(album)
-        try await eventually { downloads.pause == .limitReached }
-        await downloads.refresh()
-        try await eventually { downloads.collections[album] == .incomplete(missing: 2) }
-        try await aMoment()
-        #expect(asked == ["download a original false", "download b original false"])
-        #expect(downloads.songIDs == ["a"] && downloads.pause == .limitReached)
-    }
-
     @Test func stopsWhenThePhoneIsFull() async throws {
         space = 900_000_000
         try await downloads.download(album)
         try await eventually { downloads.pause == .phoneFull }
         #expect(asked.isEmpty)
+    }
+
+    @Test func tellsHowMuchRoomThePhoneHas() {
+        #expect(downloads.available == 50_000_000_000)
+        space = .max  // iOS did not say.
+        #expect(downloads.available == nil)
+        space = -1
+        #expect(downloads.available == 0)
+    }
+
+    @Test func tellsWhatIsUsedAndWhatIsLeft() {
+        #expect(storageText(used: 25_600_000, available: 38_200_000_000) == "25.6 MB used. 38.2 GB Available")
+        #expect(storageText(used: 0, available: 0) == "0 MB used. 0 MB Available")
+        #expect(storageText(used: 3_000_000_000, available: nil) == "3 GB used")
     }
 
     @Test func aSongThatFailsDoesNotStopTheOthers() async throws {
@@ -233,27 +235,6 @@ final class DownloadServiceTests {
         try await eventually { downloads.collections == [album: .complete, playlist: .complete] }
         try await downloads.remove(album)
         #expect(downloads.songIDs == ["b", "c"])
-    }
-
-    @Test func changesTheLimit() async throws {
-        try await downloads.setLimit(8_589_934_592)
-        #expect(core.answers.maxBytes == 8_589_934_592 && downloads.stats?.maxAudioBytes == 8_589_934_592)
-        #expect(CoreStore.limit(in: defaults) == 8_589_934_592)
-    }
-
-    @Test func aLowerLimitThatDoesNotFitChangesNothing() async throws {
-        core.answers.limitErrors = [.AudioStorageFull]
-        await #expect(throws: FfiError.self) { try await downloads.setLimit(2_147_483_648) }
-        #expect(CoreStore.limit(in: defaults) == 4_294_967_296)
-    }
-
-    @Test func aHigherLimitGoesOn() async throws {
-        core.answers.downloadErrors = ["a": [.AudioStorageFull]]
-        try await downloads.download(album)
-        try await eventually { downloads.pause == .limitReached }
-        core.answers.paused = []  // As the core does.
-        try await downloads.setLimit(8_589_934_592)
-        try await eventually { downloads.collections[album] == .complete && downloads.pause == nil }
     }
 
     @Test func stopsForAnotherAccount() async throws {
@@ -329,18 +310,6 @@ final class DownloadServiceTests {
         #expect(downloads.songIDs == ["a"] && core.journal.all.suffix(2) == ["pin starred", "clear unpinned"])
         await downloads.refresh(afterSync: true)
         #expect(core.journal.all.count { $0 == "clear unpinned" } == 1)
-    }
-
-    @Test func favoritesBeyondTheLimitStop() async throws {
-        try await downloads.download(album)
-        try await eventually { downloads.collections[album] == .complete }
-        core.answers.members[.starred] = ["c"]
-        core.answers.downloadErrors = ["c": [.AudioStorageFull]]
-        try await downloads.setKeepsFavorites(true)
-        try await eventually { downloads.pause == .limitReached }
-        await downloads.refresh()
-        try await aMoment()
-        #expect(asked.count == 3 && downloads.collections[album] == .complete && downloads.songIDs == ["a", "b"])
     }
 
     @Test func turningItOffDeletesOnlyWhatNothingElseNeeds() async throws {

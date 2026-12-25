@@ -70,7 +70,7 @@ struct LibraryStoreTests {
         #expect(kept.albums.map(\.id) == ["x"] && kept.playlists.map(\.id) == ["p"] && kept.songs.map(\.id) == ["b", "a"])
     }
 
-    @Test(arguments: [(0, "0 bytes"), (1_288_490_189, "1.2 GB"), (4_294_967_296, "4 GB"), (52_428_800, "50 MB")] as [(UInt64, String)])
+    @Test(arguments: [(0, "0 MB"), (1_200_000_000, "1.2 GB"), (4_000_000_000, "4 GB"), (50_000_000, "50 MB")] as [(UInt64, String)])
     func sizesAreShort(bytes: UInt64, text: String) { #expect(sizeText(bytes) == text) }
 
     /// Navidrome has pages only for the artists of albums. A guest's name leads to the album's artist.

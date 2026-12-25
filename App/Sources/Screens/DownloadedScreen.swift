@@ -14,7 +14,7 @@ struct DownloadedList: View {
         let downloads = services.downloads
         CardList {
             Section {
-                StorageRows()
+                StorageRow()
             } footer: {
                 Text("Downloads continue while Soulbeet is open or playing music.").role(.small).foregroundStyle(Palette.textSecondary)
             }
@@ -75,8 +75,6 @@ struct DownloadedList: View {
         case .needsWiFi:
             Label("Downloads wait for Wi-Fi.", systemImage: "wifi")
             Button("Use Mobile Data") { services.downloads.usesMobileData = true }
-        case .limitReached:
-            Label("The storage limit is reached. Raise it, or remove a download.", systemImage: "externaldrive.badge.xmark")
         case .phoneFull:
             Label("Your iPhone is almost full. Free up some space, then try again.", systemImage: "iphone.slash")
             Button("Try Again") { Task { await services.downloads.refresh() } }

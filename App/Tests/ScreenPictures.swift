@@ -389,6 +389,18 @@ struct SheetPictures {
         try failed.save("server-failed-\(look)-\(size)")
     }
 
+    /// A line that wraps needs the same room above and below as a short one.
+    @Test(arguments: [DynamicTypeSize.large, .accessibility3])
+    func lyricsLinesAreEvenlyApart(size: DynamicTypeSize) {
+        func height(_ view: some View) -> CGFloat {
+            let page = UIHostingController(rootView: view.environment(\.dynamicTypeSize, size))
+            return page.sizeThatFits(in: CGSize(width: 340, height: CGFloat.infinity)).height
+        }
+        let texts = ["Low tide", "and a very long line that does not fit into one row of the page"]
+        let rooms = texts.map { height(LyricsLine(text: $0, isCurrent: false)) - height(Text($0).role(.title)) }
+        #expect(abs(rooms[0] - rooms[1]) < 0.5 && rooms[0] >= 20, "\(rooms)")
+    }
+
     @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
     func lyrics(look: Look, size: DynamicTypeSize) async throws {
         let words = ["Lanterns on the water", "and a very long line that does not fit into one row of the page", "", "Low tide, slow light"]
