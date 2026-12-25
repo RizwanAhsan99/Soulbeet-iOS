@@ -54,7 +54,7 @@ struct SongRow: View {
     var body: some View {
         let isDimmed = services.isOutOfReach(song)
         let isCurrent = isCurrent ?? (services.player.currentSong?.id == song.id)
-        HStack(spacing: 4) {
+        HStack(spacing: 0) {
             Button(action: play) { content }
                 .buttonStyle(.plain)
                 .foregroundStyle(isCurrent ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
@@ -74,7 +74,7 @@ struct SongRow: View {
                     }
                     downloadAction
                 } label: {
-                    Image(systemName: "ellipsis").font(.system(size: 17)).foregroundStyle(.secondary).frame(width: 36, height: 44)
+                    Image(systemName: "ellipsis").font(.system(size: 17)).foregroundStyle(.secondary).frame(width: 44, height: 44)
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)

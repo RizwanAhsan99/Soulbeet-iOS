@@ -68,6 +68,15 @@ final class DownloadServiceTests {
         #expect(downloads.songIDs == ["a", "b"] && downloads.stats?.totalAudioBytes == 2 && downloads.pause == nil)
     }
 
+    @Test func tellsWhichSongsWereSaved() async throws {
+        core.answers.downloadErrors = ["a": [.Http(detail: "")]]
+        var saved: [String] = []
+        downloads.onSaved = { saved.append($0.id) }
+        try await downloads.download(album)
+        try await eventually { downloads.collections[album] == .incomplete(missing: 1) }
+        #expect(saved == ["b"])
+    }
+
     @Test func asksForMP3WhenIOSDoesNotPlayTheFile() async throws {
         core.answers.songs = [.fake("a", suffix: "opus"), .fake("b", suffix: "flac", isLossless: true)]
         connection.update(isOnline: true, isLimited: true)
@@ -265,5 +274,80 @@ final class DownloadServiceTests {
         await downloads.refresh()
         try await eventually { downloads.collections[album] == .waiting(missing: 1) }
         #expect(downloads.songIDs == ["a"] && asked.isEmpty)
+    }
+
+    // MARK: Favorites
+
+    private func keepFavorites(_ ids: [String]) async throws {
+        core.answers.members[.starred] = ids
+        try await downloads.setKeepsFavorites(true)
+        try await eventually { downloads.collections[.starred] == .complete }
+    }
+
+    @Test func favoritesFollowTheHearts() async throws {
+        #expect(!downloads.keepsFavorites)
+        try await keepFavorites(["a"])
+        #expect(downloads.keepsFavorites && downloads.songIDs == ["a"])
+        core.answers.members[.starred] = ["b", "a"]
+        await downloads.refresh()
+        try await eventually { downloads.songIDs == ["a", "b"] }
+    }
+
+    @Test func favoritesComeLast() async throws {
+        core.answers.members[.starred] = ["c"]
+        connection.update(isOnline: false, isLimited: false)
+        try await downloads.setKeepsFavorites(true)
+        try await downloads.download(album)
+        connection.update(isOnline: true, isLimited: false)
+        try await eventually { downloads.collections == [album: .complete, .starred: .complete] }
+        #expect(asked == ["a", "b", "c"].map { "download \($0) original false" })
+    }
+
+    @Test func favoritesNeverUseMobileData() async throws {
+        core.answers.members[.starred] = ["c"]
+        connection.update(isOnline: true, isLimited: true)
+        downloads.usesMobileData = true
+        try await downloads.setKeepsFavorites(true)
+        try await downloads.download(album)
+        try await eventually { downloads.collections[album] == .complete }
+        try await aMoment()
+        #expect(downloads.collections[.starred] == .waiting(missing: 1) && downloads.pause == nil)
+        #expect(downloads.songIDs == ["a", "b"])
+        connection.update(isOnline: true, isLimited: false)
+        try await eventually { downloads.collections[.starred] == .complete }
+    }
+
+    @Test func aRemovedHeartFreesTheFile() async throws {
+        try await keepFavorites(["a", "b"])
+        await downloads.refresh(afterSync: true)
+        #expect(!core.journal.all.contains("clear unpinned"))
+        core.answers.members[.starred] = ["a"]
+        // The server may still refuse the change.
+        await downloads.refresh()
+        #expect(downloads.songIDs == ["a", "b"])
+        await downloads.refresh(afterSync: true)
+        #expect(downloads.songIDs == ["a"] && core.journal.all.suffix(2) == ["pin starred", "clear unpinned"])
+        await downloads.refresh(afterSync: true)
+        #expect(core.journal.all.count { $0 == "clear unpinned" } == 1)
+    }
+
+    @Test func favoritesBeyondTheLimitStop() async throws {
+        try await downloads.download(album)
+        try await eventually { downloads.collections[album] == .complete }
+        core.answers.members[.starred] = ["c"]
+        core.answers.downloadErrors = ["c": [.AudioStorageFull]]
+        try await downloads.setKeepsFavorites(true)
+        try await eventually { downloads.pause == .limitReached }
+        await downloads.refresh()
+        try await aMoment()
+        #expect(asked.count == 3 && downloads.collections[album] == .complete && downloads.songIDs == ["a", "b"])
+    }
+
+    @Test func turningItOffDeletesOnlyWhatNothingElseNeeds() async throws {
+        try await downloads.download(album)
+        try await keepFavorites(["b", "c"])
+        try await eventually { downloads.songIDs == ["a", "b", "c"] }
+        try await downloads.setKeepsFavorites(false)
+        #expect(!downloads.keepsFavorites && downloads.songIDs == ["a", "b"])
     }
 }

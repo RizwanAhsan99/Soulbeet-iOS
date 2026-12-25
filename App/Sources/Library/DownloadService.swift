@@ -28,10 +28,16 @@ final class DownloadService {
     /// Every song on this phone.
     private(set) var songIDs: Set<String> = []
     private(set) var stats: FfiCacheStats?
-    /// Until the app is closed.
+    /// After each song that was saved.
+    @ObservationIgnored var onSaved: (FfiTrack) -> Void = { _ in }
+    /// Whether favorites download by themselves.
+    var keepsFavorites: Bool { collections[.starred] != nil }
+    /// Until the app is closed. Favorites wait for Wi-Fi anyway.
     var usesMobileData = false { didSet { start() } }
 
     private var loading: FfiPinTarget?
+    /// As of the last look after a sync, to see which hearts are gone.
+    private var favorites: Set<String>?
     private var running: Task<Void, Never>?
     private var runAgain = false
     private var retry: Task<Void, Never>?
@@ -82,6 +88,10 @@ final class DownloadService {
         await refresh()
     }
 
+    func setKeepsFavorites(_ on: Bool) async throws {
+        if on { try await download(.starred) } else { try await remove(.starred) }
+    }
+
     /// Throws `AudioStorageFull` when the downloads need more. Then the old limit stays.
     func setLimit(_ bytes: UInt64) async throws {
         guard let core = library(isOpenFor: nil) else { return }
@@ -94,15 +104,33 @@ final class DownloadService {
     }
 
     /// Reads everything again, then goes on. Call at the start and after every sync.
-    func refresh() async {
+    func refresh(afterSync: Bool = false) async {
         await read()
+        await followHearts(afterSync: afterSync)
         start()
+    }
+
+    /// Deletes the songs whose heart is gone. Only a sync makes that final: the server may refuse the change.
+    private func followHearts(afterSync: Bool) async {
+        guard keepsFavorites, let core = library(isOpenFor: nil) else { return favorites = nil }
+        guard let now = try? await Set(library.songs(in: .starred).map(\.id)), library(isOpenFor: core) != nil else {
+            return
+        }
+        let gone = favorites?.subtracting(now) ?? []
+        if afterSync || favorites == nil { favorites = now }
+        guard afterSync, !gone.isEmpty, await isKept(.starred, core) else { return }
+        // The core notices only when something is pinned again.
+        _ = try? await core.pin(target: .starred)
+        _ = try? await core.clearUnpinnedCache()
+        if pause == .limitReached { pause = nil }
+        await read()
     }
 
     /// Before the library closes. The core finishes the song it is loading, and `DownloadStorage` refuses it.
     func stop() {
         reads += 1
         retry?.cancel()
+        favorites = nil
         collections = [:]
         songIDs = []
         stats = nil
@@ -142,12 +170,13 @@ final class DownloadService {
         guard let core = library(isOpenFor: nil), case .signedIn = session.state else { return }
         let targets = (try? await core.listPinnedTargets().map(\.target)) ?? []
         var isComplete = true
-        // The core lists the newest first.
-        for target in targets.reversed() {
+        // The core lists the newest first. Favorites come after everything the user chose.
+        for target in targets.reversed().filter({ $0 != .starred }) + targets.filter({ $0 == .starred }) {
             guard let pending = try? await core.pendingManualPinTracks(target: target) else {
                 isComplete = false
                 continue
             }
+            if target == .starred, connection.isOnline, connection.isLimited { continue }
             if !pending.missing.isEmpty { isComplete = false }
             for id in pending.due {
                 let next = await load(id, for: target, core: core)
@@ -172,7 +201,7 @@ final class DownloadService {
         // The library can have lost the song since.
         guard let song = try? await library.songs(ids: [id]).first else { return .nextSong }
         let profile: FfiAudioQualityProfile =
-            playsDirectly(suffix: song.suffix) ? .losslessFlac : mp3Fallback(isLimited: false)
+            playsDirectly(suffix: song.suffix) ? .losslessFlac : mp3Fallback(isLimited: false, mobile: .original)
 
         loading = target
         mayBreakOff = !isOnScreen
@@ -190,6 +219,7 @@ final class DownloadService {
         }
         guard library(isOpenFor: core) != nil else { return .stop }
         pause = nil
+        onSaved(song)
         if await isKept(target, core) { return .nextSong }
         // Removed in the meantime.
         _ = try? await core.clearUnpinnedCache()

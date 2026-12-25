@@ -1,0 +1,166 @@
+import SwiftUI
+
+struct SettingsScreen: View {
+    let account: Account
+    @Environment(AppServices.self) private var services
+    @Environment(\.dismiss) private var dismiss
+    @State private var changes: [WaitingChange] = []
+    @State private var favorites = 0
+    @State private var playsError: String?
+    @State private var isLeaving = false
+    @State private var loss: Loss?
+    @State private var isAskingToLeave = false
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Account") {
+                    LabeledContent("User", value: account.username)
+                    LabeledContent("Server", value: account.server.host() ?? "")
+                }
+                downloads
+                playback
+                discovery
+                if !changes.isEmpty {
+                    Section {
+                        NavigationLink {
+                            WaitingChangesScreen(changes: changes, reload: loadChanges)
+                        } label: {
+                            LabeledContent("Waiting Changes", value: changes.count.formatted())
+                        }
+                    }
+                }
+                Section("About") {
+                    LabeledContent("Version", value: version)
+                    NavigationLink("License") { LicenseScreen() }
+                }
+                Section {
+                    Button("Sign Out", role: .destructive) { Task { await askToLeave() } }.disabled(isLeaving)
+                }
+            }
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .task(id: services.moment) {
+            await loadChanges()
+            favorites = (try? await services.library.favorites().count) ?? 0
+        }
+        .alert("Sign Out?", isPresented: $isAskingToLeave) {
+            Button("Cancel", role: .cancel) {}
+            Button("Sign Out", role: .destructive) { Task { await leave() } }
+        } message: {
+            Text(lossText(loss))
+        }
+        .alert("Could Not Sign Out", isPresented: Binding { error != nil } set: { if !$0 { error = nil } }) {
+        } message: {
+            Text(error ?? "")
+        }
+    }
+
+    private var downloads: some View {
+        Section {
+            StorageRows()
+            Toggle(
+                "Download Favorites",
+                isOn: Binding { services.downloads.keepsFavorites } set: { services.setKeepsFavorites($0) })
+        } header: {
+            Text("Downloads")
+        } footer: {
+            Text(
+                favorites == 0
+                    ? "Downloads songs as you add them to your favorites. On Wi-Fi only."
+                    : "Downloads your \(favorites == 1 ? "favorite" : "\(favorites) favorites") now, and new ones as you add them. On Wi-Fi only.")
+        }
+    }
+
+    private var playback: some View {
+        Section {
+            Picker(
+                "Mobile Data Quality",
+                selection: Binding { services.connection.settings.mobileQuality } set: {
+                    services.connection.settings.mobileQuality = $0
+                }
+            ) {
+                ForEach(MobileQuality.allCases, id: \.self) { Text($0.name).tag($0) }
+            }
+            Toggle(
+                "Offline Only",
+                isOn: Binding { services.connection.settings.isOfflineOnly } set: { services.sync.setOfflineOnly($0) })
+        } header: {
+            Text("Playback")
+        } footer: {
+            Text("Offline Only plays only what is on your iPhone. Changes wait until you turn this off.")
+        }
+    }
+
+    private var discovery: some View {
+        let plays = services.discoveryPlays
+        return Section {
+            Toggle("Count Plays", isOn: Binding { plays.isOn ?? false } set: { countPlays($0) })
+                .disabled(plays.isOn == nil || plays.isSaving || !services.connection.isOnline)
+            if let playsError { Text(playsError).font(.subheadline).foregroundStyle(.secondary) }
+        } header: {
+            Text("Discovery")
+        } footer: {
+            Text("For your whole account, on every device.")
+        }
+        .task(id: services.connection.isOnline) { await plays.load() }
+    }
+
+    private var version: String {
+        let info = Bundle.main.infoDictionary
+        return "\(info?["CFBundleShortVersionString"] as? String ?? "") (\(info?["CFBundleVersion"] as? String ?? ""))"
+    }
+
+    private func countPlays(_ on: Bool) {
+        playsError = nil
+        Task {
+            do {
+                try await services.discoveryPlays.set(on)
+            } catch {
+                playsError = "Not changed. \(plainText(error))"
+            }
+        }
+    }
+
+    private func loadChanges() async { changes = await services.waitingChanges() }
+
+    private func askToLeave() async {
+        isLeaving = true
+        defer { isLeaving = false }
+        // A drop that can still be undone counts too.
+        await services.edits.sendDrop()
+        loss = await services.session.whatWouldBeLost()
+        if loss?.isNothing == true { await leave() } else { isAskingToLeave = true }
+    }
+
+    private func leave() async {
+        do { try await services.session.signOut() } catch { self.error = plainText(error) }
+    }
+}
+
+extension MobileQuality {
+    fileprivate var name: String { bitRate.map { "MP3, \($0) kbps" } ?? "Original" }
+}
+
+private struct LicenseScreen: View {
+    private let text = Bundle.main.url(forResource: "LICENSE", withExtension: nil)
+        .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+        // The file breaks its lines for a wide screen. Only empty lines separate paragraphs.
+        .map { $0.components(separatedBy: "\n\n").map { $0.replacing("\n", with: " ") }.joined(separator: "\n\n") }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Built on Soulbeet by Terry Raimondo").font(.headline)
+                Text(text ?? "")
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding()
+        }
+        .navigationTitle("License")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}

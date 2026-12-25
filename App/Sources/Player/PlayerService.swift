@@ -38,6 +38,8 @@ final class PlayerService {
     var isOffline: Bool { !connection.isOnline || sync.isServerAway }
     /// The songs of the queue.
     private(set) var songs: [String: FfiTrack] = [:]
+    /// Nil for albums and other lists.
+    private(set) var source: PlaylistSource?
 
     /// One try to play a song.
     private struct Attempt {
@@ -79,6 +81,7 @@ final class PlayerService {
         self.stallLimit = stallLimit
         engine.onEvent = { [weak self] in self?.received($0) }
         follow({ [weak self] in self?.isOffline }) { [weak self] _ in self?.prepareNext() }
+        follow({ connection.settings.isOfflineOnly }) { [weak self] isOn in if isOn { self?.leaveStream() } }
         follow({ [weak self] in self?.library.hidden }) { [weak self] _ in self?.passOverHidden() }
         follow({ [weak self] in self?.library.version }) { [weak self] _ in Task { await self?.refreshSongs() } }
     }
@@ -106,7 +109,10 @@ final class PlayerService {
 
     // MARK: Controls
 
-    func play(_ new: [FfiTrack], at index: Int, shuffled: Bool) async {
+    /// Begins at `seconds`, unless that song cannot play and another one takes its place.
+    func play(
+        _ new: [FfiTrack], at index: Int, shuffled: Bool, source: PlaylistSource? = nil, from seconds: Double = 0
+    ) async {
         guard !new.isEmpty else { return }
         songs = Dictionary(new.map { ($0.id, $0) }) { first, _ in first }
         let repeatMode = queue.repeatMode
@@ -114,17 +120,19 @@ final class PlayerService {
         queue.repeatMode = repeatMode
         failuresInARow = 0
         wantsToPlay = true
+        self.source = source
         newPlay()
-        await start()
+        await start(at: queue.current?.songID == new[index].id ? seconds : 0)
     }
 
     /// Brings back a saved queue, unless something plays already.
-    func restore(_ saved: PlayQueue, songs: [FfiTrack], position: Double) {
+    func restore(_ saved: PlayQueue, songs: [FfiTrack], position: Double, source: PlaylistSource? = nil) {
         guard queue.current == nil else { return }
         let repeatMode = queue.repeatMode
         queue = saved
         queue.repeatMode = repeatMode
         self.songs = Dictionary(songs.map { ($0.id, $0) }) { first, _ in first }
+        self.source = source
         newPlay()
         self.position = position
         state = .paused
@@ -284,6 +292,7 @@ final class PlayerService {
         queue = PlayQueue()
         queue.repeatMode = repeatMode
         songs = [:]
+        source = nil
         tell(nil)
         newPlay()
         state = .stopped
@@ -357,11 +366,12 @@ final class PlayerService {
     private func find(_ entry: PlayQueue.Entry, isFallback: Bool) async throws -> AVURLAsset {
         guard let core = session.core, let song = songs[entry.songID] else { throw PlaybackError.unusableAddress }
         let isLimited = connection.isLimited
+        let mobile = connection.settings.mobileQuality
         let source =
             isFallback
-            ? try await core.resolveStreamSource(trackId: song.id, profile: mp3Fallback(isLimited: isLimited))
+            ? try await core.resolveStreamSource(trackId: song.id, profile: mp3Fallback(isLimited: isLimited, mobile: mobile))
             : try await core.resolvePlaybackSourceWithOffline(
-                trackId: song.id, profile: songFormat(for: song, isLimited: isLimited),
+                trackId: song.id, profile: songFormat(for: song, isLimited: isLimited, mobile: mobile),
                 offlineOnly: isOffline && isDownloaded(song.id))
         return try makeAsset(source, storage: storage)
     }
@@ -456,6 +466,18 @@ final class PlayerService {
         await skip(attempt)
     }
 
+    /// The network works, so a stream would go on using it. With a stop, it loads nothing more.
+    private func leaveStream() {
+        guard let attempt = current, !attempt.isFile else { return }
+        let place = position
+        engine.stop()
+        current = nil
+        upcoming = nil
+        position = place
+        guard wantsToPlay else { return stopPlaying() }
+        Task { await continueOffline(after: attempt) }
+    }
+
     /// With the songs that are on this phone, if there are any.
     private func continueOffline(after attempt: Attempt) async {
         guard wantsToPlay else { return giveUp("Your server cannot be reached.") }
@@ -464,7 +486,9 @@ final class PlayerService {
         // Downloaded while it played from the server.
         if isDownloaded(failed) { return await start(at: position) }
         guard queue.advance(isAutomatic: false, where: isHere) != nil else {
-            return giveUp("Your server cannot be reached.")
+            return giveUp(
+                connection.settings.isOfflineOnly
+                    ? "Offline Only is on, and this music is not on your iPhone." : "Your server cannot be reached.")
         }
         tell("Offline. Playing what is on your iPhone.")
         newPlay()

@@ -92,4 +92,44 @@ struct LibraryStoreTests {
         #expect(guest?.artist.id == "logic" && guest?.albums.count == 1)
         #expect(unknown == nil)
     }
+
+    // MARK: Home
+
+    private func tile(_ song: String, at index: UInt32 = 2, finishing: Bool = false, playlist: Bool = false) -> FfiResumeTile {
+        FfiResumeTile(
+            playlist: playlist, collectionId: "x", title: "X", subtitle: "", coverArtId: nil, slug: nil, kind: nil,
+            songId: song, index: index, positionMs: 42_500, durationMs: 120_000, finishing: finishing)
+    }
+
+    @Test func homeShowsTheNewestAlbums() async throws {
+        core.answers.albums =
+            [.fake("undated")] + (10...24).map { .fake("\($0)", created: "2026-12-\($0)T00:00:00Z") }
+        core.answers.tiles = (0..<8).map { tile("\($0)") }
+        let home = try await library.home()
+        #expect(home.albums.map(\.id) == (13...24).reversed().map(String.init))
+        #expect(home.tiles.map(\.songId) == (0..<6).map(String.init))
+        core.answers.albums = [.fake("undated"), .fake("old", created: "2020-01-01T00:00:00Z")]
+        #expect(try await library.home().albums.map(\.id) == ["old", "undated"])
+    }
+
+    /// The same cases as in Soulbeet's own test.
+    @Test func resumesAtTheSongAndNeverAtTheWrongPlace() {
+        func place(_ tile: FfiResumeTile, _ ids: [String]) -> [Double] {
+            let start = start(of: tile, in: ids)
+            return [Double(start.index), start.seconds]
+        }
+        #expect(place(tile("song"), ["song", "b", "song"]) == [2, 42.5])
+        #expect(place(tile("song"), ["b", "song"]) == [1, 42.5])
+        #expect(place(tile("song"), ["a", "b", "c"]) == [0, 0])
+        #expect(place(tile("song", finishing: true), ["a", "song", "c"]) == [2, 0])
+        #expect(place(tile("song", finishing: true), ["a", "song"]) == [0, 0])
+        #expect(place(tile("song"), []) == [0, 0])
+    }
+
+    @Test func aTileOpensItsSongs() async throws {
+        core.answers.songs = [.fake("a", album: "x"), .fake("b", album: "y")]
+        core.answers.members[.playlist(id: "x")] = ["b"]
+        #expect(try await library.songs(of: tile("a")).map(\.id) == ["a"])
+        #expect(try await library.songs(of: tile("b", playlist: true)).map(\.id) == ["b"])
+    }
 }

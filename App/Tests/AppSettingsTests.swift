@@ -1,0 +1,34 @@
+import Foundation
+import Testing
+
+@testable import Soulbeet
+
+@MainActor
+struct AppSettingsTests {
+    @Test func remembersEveryChoice() throws {
+        let name = "AppSettingsTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let settings = AppSettings(defaults: defaults)
+        #expect(settings.mobileQuality == .medium && !settings.isOfflineOnly)
+        #expect(!AppSettings.isOfflineOnly(in: defaults))
+        settings.mobileQuality = .low
+        settings.isOfflineOnly = true
+        let next = AppSettings(defaults: defaults)
+        #expect(next.mobileQuality == .low && next.isOfflineOnly)
+        #expect(AppSettings.isOfflineOnly(in: defaults))
+    }
+
+    @Test func offlineOnlyLooksLikeNoNetwork() {
+        let connection = Connection()
+        connection.update(isOnline: true, isLimited: false)
+        #expect(connection.isOnline)
+        connection.settings.isOfflineOnly = true
+        #expect(!connection.isOnline)
+        // iOS reports a change of the network meanwhile.
+        connection.update(isOnline: true, isLimited: true)
+        #expect(!connection.isOnline)
+        connection.settings.isOfflineOnly = false
+        #expect(connection.isOnline)
+    }
+}

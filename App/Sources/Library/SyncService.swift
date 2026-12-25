@@ -31,14 +31,22 @@ final class SyncService {
     private var waiting: Task<Void, Never>?
     private var running: Task<Void, Never>?
     private var syncAgain = false
-    private var connection: Task<Void, Never>?
+    private var connecting: Task<Void, Never>?
+    private var regular: Task<Void, Never>?
 
     private let session: SessionService
+    private let connection: Connection
     private let delay: Duration
+    private let interval: Duration
 
-    init(session: SessionService, delay: Duration = .milliseconds(350)) {
+    init(
+        session: SessionService, connection: Connection = Connection(), delay: Duration = .milliseconds(350),
+        interval: Duration = .seconds(300)
+    ) {
         self.session = session
+        self.connection = connection
         self.delay = delay
+        self.interval = interval
     }
 
     // MARK: Syncing
@@ -55,6 +63,7 @@ final class SyncService {
                 await syncOnce()
             } while syncAgain
             running = nil
+            planRegularSync()
         }
         running = task
         await task.value
@@ -74,6 +83,7 @@ final class SyncService {
     private func syncOnce() async {
         follow()
         guard let core = session.core, case .signedIn = session.state else { return }
+        guard !connection.settings.isOfflineOnly else { return status = .offline }
         status = .syncing
         let result: Status
         do {
@@ -91,6 +101,7 @@ final class SyncService {
         }
         // Signing out may have come first.
         guard session.core === core else { return }
+        guard !connection.settings.isOfflineOnly else { return status = .offline }
         status = result
         isServerAway = result == .offline
         guard result == .idle, case .signedIn = session.state else { return }
@@ -98,6 +109,30 @@ final class SyncService {
         _ = try? await core.drainOutbox()
         _ = try? await core.drainDiscoveryPlays()
         await onSent()
+    }
+
+    /// Navidrome's own website tells Soulbeet nothing about its changes, so the app looks now and then.
+    private func planRegularSync() {
+        regular?.cancel()
+        regular = nil
+        guard isOnScreen, connection.isOnline, case .signedIn = session.state else { return }
+        regular = Task { [weak self, interval] in
+            do { try await Task.sleep(for: interval) } catch { return }
+            guard let self, connection.isOnline else { return }
+            // From here on, planning the next one must not cancel this one.
+            regular = nil
+            await syncNow()
+        }
+    }
+
+    // MARK: Offline only
+
+    /// While it is on, nothing leaves the phone. Turning it off sends what waited.
+    func setOfflineOnly(_ on: Bool) {
+        connection.settings.isOfflineOnly = on
+        session.core?.setOfflineOnly(offlineOnly: on)
+        if !on { needsRefresh = true }
+        updateConnection()
     }
 
     private func connect() async throws {
@@ -153,14 +188,18 @@ final class SyncService {
     }
 
     private var wanted: (any SessionCore)? {
-        guard isOnScreen || isPlaying, case .signedIn = session.state else { return nil }
+        guard isOnScreen || isPlaying, !connection.settings.isOfflineOnly, case .signedIn = session.state else {
+            return nil
+        }
         return session.core
     }
 
     /// One step after the other, and every step looks at what is wanted by then. So the last change wins.
     private func updateConnection() {
-        let previous = connection
-        connection = Task {
+        if connection.settings.isOfflineOnly, case .signedIn = session.state { status = .offline }
+        planRegularSync()
+        let previous = connecting
+        connecting = Task {
             await previous?.value
             await connectOrDisconnect()
         }

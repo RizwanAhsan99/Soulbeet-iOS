@@ -144,6 +144,14 @@ final class SignInModelTests {
         guard case .signedIn = session.state else { return #expect(Bool(false), "\(session.state)") }
     }
 
+    /// A code or the browser sends no password.
+    @Test func theWarningNamesWhatIsSent() throws {
+        let server = try ServerAddress(typed: "http://music.example.com")
+        func text(_ way: SignInModel.Way) -> String { SignInModel.Question.exposed(server, way).message }
+        #expect(text(.password(username: "a", password: "b")).contains("your password"))
+        #expect(text(.code("K7P4M9X2")).contains("your sign-in") && text(.browser).contains("your sign-in"))
+    }
+
     @Test func asksBeforeUsingAScannedCode() async throws {
         await session.start()
         let server = soulbeet()

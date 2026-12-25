@@ -12,6 +12,17 @@ protocol SessionCore: AnyObject, Sendable {
     func libraryStats() async throws -> FfiLibraryStats
     func syncNow(forceFull: Bool) async throws -> FfiSyncReport
     func drainOutbox() async throws -> FfiDrainReport
+    func setOfflineOnly(offlineOnly: Bool)
+    /// How far an album or playlist was heard.
+    func recordListen(listen: FfiListen) async throws
+    func resumeTiles() async throws -> [FfiResumeTile]
+    /// Exchanges the places with the server.
+    func syncResumePoints() async throws
+    func pendingOutbox() async throws -> [FfiOutboxRow]
+    /// Changes the core gave up on.
+    func deadLetterOutbox() async throws -> [FfiOutboxRow]
+    /// Leaves out a Drop that would delete files.
+    func retryDeadLetters() async throws -> UInt64
     func setTransferListener(listener: any TransferEventListener)
     func connectTransfersWs() async throws
     func disconnectTransfersWs() async throws
@@ -42,6 +53,9 @@ protocol SessionCore: AnyObject, Sendable {
     /// Asks the server only when the phone does not know.
     func classifyDiscovery(trackId: String) async throws -> Bool?
     func discoveryHistorySync() -> FfiDiscoveryHistory?
+    func refreshDiscoveryHistory() async throws -> FfiDiscoveryHistory?
+    /// For the whole account, on every device.
+    func setDiscoveryHistory(expected: FfiDiscoveryHistory, enabled: Bool) async throws -> FfiDiscoveryHistory
     func enqueueMutation(mutation: FfiOutboxMutation) async throws -> Int64
     func enqueueDiscoveryPlay(play: FfiDiscoveryPlay) async throws -> Bool
     func drainDiscoveryPlays() async throws -> Int64?
@@ -82,7 +96,13 @@ protocol CoreOpening: Sendable {
 
 struct CoreStore: CoreOpening {
     var data = URL.applicationSupportDirectory.appending(path: "Soulbeet", directoryHint: .isDirectory)
-    var artwork = URL.cachesDirectory.appending(path: "Artwork", directoryHint: .isDirectory)
+    /// Relative, because the core remembers the path of every cover and iOS moves the app's folder with every update.
+    var artwork = URL(filePath: "Artwork", directoryHint: .isDirectory, relativeTo: .cachesDirectory)
+
+    /// Call once, before a library is opened: the path of `artwork` starts here.
+    static func enterCachesFolder() {
+        FileManager.default.changeCurrentDirectoryPath(URL.cachesDirectory.path)
+    }
 
     /// The name of the settings to use, or nil for the app's own.
     var settings: String?
@@ -97,20 +117,21 @@ struct CoreStore: CoreOpening {
 
     func open(_ session: SavedSession) async throws -> any SessionCore {
         try prepareFolder()
+        let defaults = settings.flatMap(UserDefaults.init(suiteName:)) ?? .standard
         let core = try await SoulbeetCoreHandle.open(
             config: FfiClientConfig(
                 dbPath: data.appending(path: "library.sqlite").path,
                 cacheDir: data.appending(path: "Cache").path,
-                coverArtDir: artwork.path,
+                coverArtDir: artwork.relativePath,
                 soulbeetBaseUrl: session.account.server.absoluteString,
                 soulbeetAuth: .sessionCookie(token: session.token),
                 navidrome: nil,
                 deviceId: Self.deviceID(),
                 deviceName: "iPhone",
                 platform: .android,  // The core has no iOS type.
-                offlineOnly: Connection.isSwitchedOff,
+                offlineOnly: AppSettings.isOfflineOnly(in: defaults),
                 cachePolicy: FfiCachePolicy(
-                    maxBytes: Self.limit(in: settings.flatMap(UserDefaults.init(suiteName:)) ?? .standard),
+                    maxBytes: Self.limit(in: defaults),
                     coverArtMaxBytes: 268_435_456,
                     wifiOnlyAutoCache: true,
                     prefetchQueueCount: 0,

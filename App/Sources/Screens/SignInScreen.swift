@@ -185,9 +185,6 @@ extension View {
 }
 
 extension SignInModel.Question {
-    private static let warning =
-        "Others on the network can read your password. Use an https address if you can."
-
     fileprivate var title: String {
         switch self {
         case .exposed: "Not Encrypted"
@@ -196,9 +193,12 @@ extension SignInModel.Question {
         }
     }
 
-    fileprivate var message: String {
+    var message: String {
         switch self {
-        case .exposed: Self.warning
+        case .exposed(_, .password):
+            "Others on the network can read your password. Use an https address if you can."
+        case .exposed:
+            "Others on the network can read your sign-in. Use an https address if you can."
         case .scanned(let link):
             link.server.isExposed
                 ? "This server is not encrypted. Others on the network can read what you send."

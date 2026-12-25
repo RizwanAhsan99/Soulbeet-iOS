@@ -1,0 +1,36 @@
+import Foundation
+import Observation
+
+/// How streams arrive on mobile data. Downloads are not affected.
+enum MobileQuality: String, CaseIterable {
+    case original, high, medium, low
+
+    /// In kbps. Nil for the original file.
+    var bitRate: UInt32? {
+        switch self {
+        case .original: nil
+        case .high: 320
+        case .medium: 192
+        case .low: 128
+        }
+    }
+}
+
+/// What the user chose for this phone. Settings of the account are on the server.
+@MainActor
+@Observable
+final class AppSettings {
+    var mobileQuality: MobileQuality { didSet { defaults?.set(mobileQuality.rawValue, forKey: "mobileQuality") } }
+    /// Nothing leaves the phone. For checks, the launch argument "-offlineOnly YES" does the same until the next start.
+    var isOfflineOnly: Bool { didSet { defaults?.set(isOfflineOnly, forKey: "offlineOnly") } }
+    @ObservationIgnored private let defaults: UserDefaults?
+
+    /// Without defaults, the choices last as long as this object.
+    init(defaults: UserDefaults? = nil) {
+        self.defaults = defaults
+        mobileQuality = defaults?.string(forKey: "mobileQuality").flatMap(MobileQuality.init) ?? .medium
+        isOfflineOnly = defaults.map(Self.isOfflineOnly) ?? false
+    }
+
+    nonisolated static func isOfflineOnly(in defaults: UserDefaults) -> Bool { defaults.bool(forKey: "offlineOnly") }
+}

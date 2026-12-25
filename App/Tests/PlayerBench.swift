@@ -16,6 +16,9 @@ final class PlayerBench {
     let player: PlayerService
     let reporter: PlayReporter
     let keeper: QueueKeeper
+    let recorder: ListenRecorder
+    /// Seconds since the test began.
+    var time = 1000.0
     let songs: [FfiTrack]
     let defaults: UserDefaults
     private let folder = URL.temporaryDirectory.appending(path: "PlayerBench-\(UUID().uuidString)")
@@ -39,6 +42,11 @@ final class PlayerBench {
         player = PlayerService(session: session, sync: sync, library: library, connection: connection, engine: engine)
         reporter = PlayReporter(player: player) { session.core }
         keeper = QueueKeeper(player: player, reporter: reporter, library: library, defaults: defaults) { session.core }
+        weak var owner: PlayerBench?
+        recorder = ListenRecorder(
+            player: player, library: library, now: { Date(timeIntervalSince1970: owner?.time ?? 0) }
+        ) { session.core }
+        owner = self
         await session.start()
     }
 

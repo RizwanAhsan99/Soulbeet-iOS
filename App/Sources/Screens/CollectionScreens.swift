@@ -16,19 +16,7 @@ struct AlbumGrid: View {
                     spacing: 20
                 ) {
                     ForEach(albums, id: \.id) { album in
-                        NavigationLink(value: Route.album(id: album.id)) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                CoverView(id: album.coverArtId, side: side, icon: "square.stack")
-                                    .padding(.bottom, 4)
-                                Text(album.name).font(.subheadline.weight(.medium)).lineLimit(2)
-                                Text(album.artistName).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                            }
-                            .multilineTextAlignment(.leading)
-                            .frame(width: side, alignment: .leading)
-                            .contentShape(.rect)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityElement(children: .combine)
+                        AlbumCard(album: album, side: side)
                     }
                 }
                 .padding(16)
@@ -169,12 +157,13 @@ struct SongRows: View {
     /// When this is a part of a longer list: that list, and where this part begins.
     var whole: [FfiTrack]?
     var start = 0
+    var playlist: String?
     @Environment(AppServices.self) private var services
 
     var body: some View {
         ForEach(Array(songs.enumerated()), id: \.offset) { index, song in
             SongRow(song: song, lead: showsNumbers ? .number(song.trackNumber) : .cover) {
-                services.play(whole ?? songs, at: start + index)
+                services.play(whole ?? songs, at: start + index, playlist: playlist)
             }
         }
     }
@@ -182,6 +171,7 @@ struct SongRows: View {
 
 struct PlayButtons: View {
     let songs: [FfiTrack]
+    var playlist: String?
     @Environment(AppServices.self) private var services
     @Environment(\.dynamicTypeSize) private var textSize
 
@@ -189,10 +179,10 @@ struct PlayButtons: View {
         let layout =
             textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
         layout {
-            Button { services.play(songs) } label: {
+            Button { services.play(songs, playlist: playlist) } label: {
                 Label("Play", systemImage: "play.fill").frame(maxWidth: .infinity)
             }
-            Button { services.play(songs, shuffled: true) } label: {
+            Button { services.play(songs, shuffled: true, playlist: playlist) } label: {
                 Label("Shuffle", systemImage: "shuffle").frame(maxWidth: .infinity)
             }
         }
@@ -301,8 +291,8 @@ struct PlaylistScreen: View {
             load: { try await services.library.songs(ofPlaylist: id) }, isEmpty: \.isEmpty
         ) { songs in
             List {
-                PlayButtons(songs: songs)
-                SongRows(songs: songs)
+                PlayButtons(songs: songs, playlist: id)
+                SongRows(songs: songs, playlist: id)
             }
             .listStyle(.plain)
             .collectionActions(.playlist(id: id), name: name, songs: songs)

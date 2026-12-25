@@ -37,6 +37,16 @@ final class ArtworkStore {
         return image
     }
 
+    /// For a song that was downloaded, so that its covers are there without a connection too.
+    func keepCovers(of song: FfiTrack, from library: LibraryStore) async {
+        let album = song.albumId == nil ? nil : try? await library.album(id: song.albumId ?? "")?.album
+        guard let core = core() else { return }
+        if followed !== core { reset(for: core) }
+        for id in [song.coverArtId, album?.coverArtId].compactMap(\.self) where !id.isEmpty && !missing.contains(id) {
+            _ = await file(id, from: core)
+        }
+    }
+
     func librarySynced() { missing = [] }
 
     private func reset(for core: any SessionCore) {

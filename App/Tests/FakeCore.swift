@@ -37,6 +37,9 @@ final class FakeCore: SessionCore {
         var saved: FfiPersistedPlaybackSession?
         var isDiscovery: Bool? = false
         var history: FfiDiscoveryHistory?
+        var historyError: FfiError?
+        var waiting: [FfiOutboxRow] = []
+        var tiles: [FfiResumeTile] = []
 
         // Downloads
         var members: [FfiPinTarget: [String]] = [:]
@@ -215,6 +218,30 @@ final class FakeCore: SessionCore {
         return FfiDrainReport(replayed: 0, failed: 0, remaining: 0, nextRetryAt: nil)
     }
 
+    func setOfflineOnly(offlineOnly: Bool) { journal.add("offline only \(offlineOnly)") }
+    func pendingOutbox() async throws -> [FfiOutboxRow] { answers.waiting.filter { !$0.deadLetter } }
+    func deadLetterOutbox() async throws -> [FfiOutboxRow] { answers.waiting.filter(\.deadLetter) }
+
+    func retryDeadLetters() async throws -> UInt64 {
+        journal.add("retry")
+        return 0
+    }
+
+    func refreshDiscoveryHistory() async throws -> FfiDiscoveryHistory? {
+        journal.add("ask history")
+        return answers.history
+    }
+
+    func setDiscoveryHistory(expected: FfiDiscoveryHistory, enabled: Bool) async throws -> FfiDiscoveryHistory {
+        journal.add("count discovery \(enabled)")
+        if let error = answers.historyError { throw error }
+        var new = expected
+        new.enabled = enabled
+        new.generation += 1
+        state.withLock { [new] in $0.history = new }
+        return new
+    }
+
     func setTransferListener(listener: any TransferEventListener) { listening.withLock { $0 = listener } }
 
     func connectTransfersWs() async throws {
@@ -233,7 +260,11 @@ final class FakeCore: SessionCore {
     }
     func listArtists() async throws -> [FfiArtist] { [] }
     func listPlaylists() async throws -> [FfiPlaylist] { answers.playlists }
-    func listStarredTracks() async throws -> [FfiTrack] { answers.songs.filter(\.starred) }
+    func listStarredTracks() async throws -> [FfiTrack] {
+        let answers = answers
+        guard let members = answers.members[.starred] else { return answers.songs.filter(\.starred) }
+        return answers.songs.filter { members.contains($0.id) }
+    }
     func getAlbum(albumId: String) async throws -> FfiAlbum? { answers.albums.first { $0.id == albumId } }
     func getArtist(artistId: String) async throws -> FfiArtist? { answers.artists.first { $0.id == artistId } }
     func listTracksByAlbum(albumId: String) async throws -> [FfiTrack] {
@@ -303,6 +334,14 @@ final class FakeCore: SessionCore {
         journal.add("save \(session.queueTrackIds.joined()) \(session.currentIndex) \(session.positionMs)")
         state.withLock { $0.saved = session }
     }
+
+    func recordListen(listen: FfiListen) async throws {
+        let place = listen.playlistId.map { "playlist:\($0)" } ?? "album"
+        journal.add("heard \(listen.songId) \(place) #\(listen.index) \(listen.positionMs)")
+    }
+
+    func resumeTiles() async throws -> [FfiResumeTile] { answers.tiles }
+    func syncResumePoints() async throws { journal.add("send places") }
 
     func loadPlaybackSession() async throws -> FfiPersistedPlaybackSession? { answers.saved }
     func classifyDiscovery(trackId: String) async throws -> Bool? { answers.isDiscovery }
@@ -413,6 +452,14 @@ extension FfiTrack {
             userRating: 0, playCount: 0, lastPlayedAt: nil, musicbrainzId: nil, isDiscovery: isDiscovery,
             rgTrackGain: nil, rgAlbumGain: nil, rgTrackPeak: nil, rgAlbumPeak: nil, updatedAt: 0,
             isLossless: isLossless)
+    }
+}
+
+extension FfiAlbum {
+    static func fake(_ id: String, artist: String? = nil, cover: String? = nil, created: String? = nil) -> FfiAlbum {
+        FfiAlbum(
+            id: id, name: "Album \(id)", artistId: artist, artistName: "Artist", year: nil, genre: nil, songCount: 1,
+            durationSecs: 200, coverArtId: cover, starred: false, createdAt: created, updatedAt: 0, libraryKey: nil)
     }
 }
 

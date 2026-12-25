@@ -61,14 +61,16 @@ struct NowPlayingScreen: View {
     }
 
     private func links(_ song: FfiTrack) -> some View {
+        // High enough to tap, with the two texts close together.
         VStack(spacing: 4) {
             Button { song.albumId.map { open(.album(id: $0)) } } label: {
-                Text(song.title).font(.title2.bold())
+                Text(song.title).font(.title2.bold()).frame(minHeight: 44, alignment: .bottom).contentShape(.rect)
             }
             .disabled(song.albumId == nil)
             .accessibilityHint("Opens the album")
             Button { song.artistId.map { open(.artist(id: $0, albumID: song.albumId)) } } label: {
                 Text(song.artistName).font(.title3).foregroundStyle(.secondary)
+                    .frame(minHeight: 44, alignment: .top).contentShape(.rect)
             }
             .disabled(song.artistId == nil)
             .accessibilityHint("Opens the artist")

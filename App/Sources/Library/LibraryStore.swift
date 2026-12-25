@@ -52,12 +52,29 @@ final class LibraryStore {
         shown(try await core()?.listTracksByPlaylist(playlistId: id) ?? [])
     }
 
+    // MARK: Home
+
+    func home() async throws -> HomeContent {
+        guard let core = core() else { return HomeContent() }
+        let albums = try await core.listAlbums(artistId: nil)
+        // The dates are written so that their text sorts by time. Without one, an album comes last.
+        let newest = albums.sorted { ($0.createdAt ?? "") > ($1.createdAt ?? "") }
+        return HomeContent(
+            tiles: Array(try await core.resumeTiles().prefix(6)), albums: Array(newest.prefix(12)),
+            playlists: Array(try await core.listPlaylists().prefix(12)))
+    }
+
+    func songs(of tile: FfiResumeTile) async throws -> [FfiTrack] {
+        shown(try await songs(in: tile.playlist ? .playlist(id: tile.collectionId) : .album(id: tile.collectionId)))
+    }
+
     /// Also the hidden ones, because they may come back.
     func songs(in target: FfiPinTarget) async throws -> [FfiTrack] {
         switch target {
         case .track(let id): try await songs(ids: [id])
         case .album(let id): try await core()?.listTracksByAlbum(albumId: id) ?? []
         case .playlist(let id): try await core()?.listTracksByPlaylist(playlistId: id) ?? []
+        case .starred: try await core()?.listStarredTracks() ?? []
         default: []
         }
     }
@@ -107,9 +124,27 @@ final class LibraryStore {
 }
 
 extension FfiSearchResults {
+    var isEmpty: Bool { localTracks.isEmpty && localAlbums.isEmpty && localArtists.isEmpty }
+
     static func empty(_ query: String) -> FfiSearchResults {
         FfiSearchResults(
             query: query, offlineOnly: false, elapsedMs: 0, localTracks: [], localAlbums: [], localArtists: [],
             onlineTracks: [], onlineAlbums: [], onlineArtists: [], remoteProvider: nil, remoteFallbackUsed: false)
     }
+}
+
+struct HomeContent {
+    var tiles: [FfiResumeTile] = []
+    var albums: [FfiAlbum] = []
+    var playlists: [FfiPlaylist] = []
+    var isEmpty: Bool { tiles.isEmpty && albums.isEmpty && playlists.isEmpty }
+}
+
+/// Where a Jump Back In tile goes on. The list may have changed since, so the place counts only for the same song.
+func start(of tile: FfiResumeTile, in ids: [String]) -> (index: Int, seconds: Double) {
+    let index = Int(tile.index)
+    let isSamePlace = ids.indices.contains(index) && ids[index] == tile.songId
+    guard let found = isSamePlace ? index : ids.firstIndex(of: tile.songId) else { return (0, 0) }
+    if tile.finishing { return (found + 1 < ids.count ? found + 1 : 0, 0) }
+    return (found, Double(tile.positionMs) / 1000)
 }

@@ -3,28 +3,22 @@ import SwiftUI
 struct LibraryScreen: View {
     let account: Account
     @Environment(AppServices.self) private var services
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var isSigningIn = false
-    @State private var isShowingAccount = false
-
-    private var hasEnded: Bool { if case .ended = services.session.state { true } else { false } }
 
     var body: some View {
         List {
-            if hasEnded {
-                Section {
-                    Label("Your session has ended. Your library stays on this iPhone.", systemImage: "person.badge.key")
-                    Button("Sign In Again") { isSigningIn = true }
-                }
-            } else if let note {
-                Section { Label(note.text, systemImage: note.icon).foregroundStyle(.secondary) }
-            }
+            if StatusNotes.isNeeded(services) { Section { StatusNotes(isSigningIn: $isSigningIn) } }
             Section {
-                NavigationLink(value: Route.albums) { Label("Albums", systemImage: "square.stack") }
-                NavigationLink(value: Route.artists) { Label("Artists", systemImage: "music.mic") }
-                NavigationLink(value: Route.songs) { Label("Songs", systemImage: "music.note") }
-                NavigationLink(value: Route.playlists) { Label("Playlists", systemImage: "music.note.list") }
-                NavigationLink(value: Route.favorites) { Label("Favorites", systemImage: "heart") }
-                NavigationLink(value: Route.downloaded) { Label("Downloaded", systemImage: "arrow.down.circle") }
+                Group {
+                    NavigationLink(value: Route.albums) { Label("Albums", systemImage: "square.stack") }
+                    NavigationLink(value: Route.artists) { Label("Artists", systemImage: "music.mic") }
+                    NavigationLink(value: Route.songs) { Label("Songs", systemImage: "music.note") }
+                    NavigationLink(value: Route.playlists) { Label("Playlists", systemImage: "music.note.list") }
+                    NavigationLink(value: Route.favorites) { Label("Favorites", systemImage: "heart") }
+                    NavigationLink(value: Route.downloaded) { Label("Downloaded", systemImage: "arrow.down.circle") }
+                }
+                .labelStyle(PageLabel(hasIcon: !textSize.isAccessibilitySize))
             } footer: {
                 if let last = services.sync.lastSync {
                     Text("Last synced at \(last, format: .dateTime.hour().minute())")
@@ -34,18 +28,16 @@ struct LibraryScreen: View {
             }
         }
         .navigationTitle("Library")
-        .toolbar {
-            Button("Account", systemImage: "person.crop.circle") { isShowingAccount = true }
-        }
         .refreshable { await services.sync.syncNow() }
-        .sheet(isPresented: $isShowingAccount) { AccountScreen(account: account) }
-        .sheet(isPresented: $isSigningIn) { SignInAgainSheet(model: services.signIn, account: account) }
-        .onChange(of: hasEnded) { if !hasEnded { isSigningIn = false } }
+        .signInAgain(isPresented: $isSigningIn, account: account)
     }
+}
 
-    private var note: (text: String, icon: String)? {
-        if services.isOffline { return ("Offline. Downloaded music still plays.", "wifi.slash") }
-        if case .failed(let text) = services.sync.status { return (text, "exclamationmark.triangle") }
-        return nil
+/// Large text needs the whole width.
+private struct PageLabel: LabelStyle {
+    let hasIcon: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        if hasIcon { Label(configuration) } else { configuration.title }
     }
 }

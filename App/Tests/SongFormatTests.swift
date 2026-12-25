@@ -19,11 +19,24 @@ struct SongFormatTests {
         (.fake("unknown", suffix: nil, bitRate: nil), mp3High, mp3Low),
     ])
     func choosesAFormat(song: FfiTrack, wifi: FfiAudioQualityProfile, mobile: FfiAudioQualityProfile) {
-        #expect(songFormat(for: song, isLimited: false) == wifi)
-        #expect(songFormat(for: song, isLimited: true) == mobile)
+        for quality in MobileQuality.allCases {
+            #expect(songFormat(for: song, isLimited: false, mobile: quality) == wifi)
+        }
+        #expect(songFormat(for: song, isLimited: true, mobile: .medium) == mobile)
     }
 
     @Test func fallsBackToMP3() {
-        #expect(mp3Fallback(isLimited: false) == mp3High && mp3Fallback(isLimited: true) == mp3Low)
+        #expect(mp3Fallback(isLimited: false, mobile: .low) == mp3High)
+        #expect(mp3Fallback(isLimited: true, mobile: .medium) == mp3Low)
+        #expect(mp3Fallback(isLimited: true, mobile: .original) == mp3High)
+    }
+
+    @Test(arguments: [(MobileQuality.original, nil), (.high, 320), (.medium, 192), (.low, 128)] as [(MobileQuality, UInt32?)])
+    func mobileDataFollowsTheSetting(quality: MobileQuality, rate: UInt32?) {
+        func format(_ song: FfiTrack) -> FfiAudioQualityProfile { songFormat(for: song, isLimited: true, mobile: quality) }
+        let expected = rate.map { FfiAudioQualityProfile.customTranscode(format: "mp3", maxBitRate: $0) }
+        #expect(format(.fake("flac", suffix: "flac", bitRate: 900, isLossless: true)) == expected ?? .losslessFlac)
+        #expect(format(.fake("opus", suffix: "opus", bitRate: 128)) == expected ?? mp3High)
+        #expect(format(.fake("small", bitRate: 128)) == .losslessFlac)
     }
 }

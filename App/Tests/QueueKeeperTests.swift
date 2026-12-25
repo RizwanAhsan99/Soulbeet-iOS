@@ -73,9 +73,9 @@ struct QueueKeeperTests {
         #expect(session.queueTrackIds == ["a", "b", "c", "d", "e"] && session.currentIndex == 2)
         #expect(session.positionMs == 12_500 && session.activePlay?.songId == "c")
 
-        bench.player.close()
-        await bench.keeper.finishSaving()
-        bench.core.answers.saved = session
+        // As the app does. An open keeper would save the empty queue while it restores the old one.
+        await bench.keeper.close()
+        #expect(bench.core.answers.saved == session)
         await bench.keeper.restore()
         #expect(bench.player.queue.entries.map(\.songID) == order && bench.player.queue.repeatMode == .all)
         #expect(bench.player.currentSong?.id == "c" && bench.player.position == 12.5)
@@ -113,5 +113,31 @@ struct QueueKeeperTests {
         #expect(stopped < (try #require(steps.firstIndex(of: "shutdown"))))
         #expect(!steps[stopped...].contains { $0.hasPrefix("save") })
         #expect(bench.player.state == .stopped)
+    }
+
+    @Test func remembersThePlaylist() async throws {
+        let bench = try await PlayerBench()
+        bench.core.answers.members[.playlist(id: "p")] = ["a", "b"]
+        await bench.keeper.restore()
+        await bench.player.play(
+            Array(bench.songs.prefix(2)), at: 0, shuffled: false, source: PlaylistSource(id: "p", songIDs: ["a", "b"]))
+        await bench.keeper.finishSaving()
+        #expect(bench.core.answers.saved?.sourceLabel == "p")
+
+        let next = try await PlayerBench()
+        next.core.answers.saved = bench.core.answers.saved
+        next.core.answers.members[.playlist(id: "p")] = ["b", "a"]
+        await next.keeper.restore()
+        #expect(next.player.source == PlaylistSource(id: "p", songIDs: ["a", "b"]))
+    }
+
+    @Test func aPlaylistThatIsGoneIsForgotten() async throws {
+        let bench = try await PlayerBench()
+        var session = saved(["a", "b"], at: 0)
+        session.sourceLabel = "p"
+        bench.core.answers.saved = session
+        bench.core.answers.members[.playlist(id: "p")] = []
+        await bench.keeper.restore()
+        #expect(bench.player.currentSong?.id == "a" && bench.player.source == nil)
     }
 }

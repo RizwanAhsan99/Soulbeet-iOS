@@ -9,12 +9,14 @@ final class AppServices {
     let session: SessionService
     let sync: SyncService
     let signIn: SignInModel
-    let connection = Connection()
+    let connection: Connection
     let library: LibraryStore
     let artwork: ArtworkStore
     let downloads: DownloadService
     let player: PlayerService
     let edits: EditService
+    let discoveryPlays: DiscoveryPlays
+    let recorder: ListenRecorder
     private let keeper: QueueKeeper
     private let controls: SystemControls
 
@@ -23,10 +25,14 @@ final class AppServices {
     init() {
         let session = SessionService()
         self.session = session
-        sync = SyncService(session: session)
+        let connection = Connection(settings: AppSettings(defaults: .standard))
+        self.connection = connection
+        let sync = SyncService(session: session, connection: connection)
+        self.sync = sync
         signIn = SignInModel(session: session)
         library = LibraryStore { session.core }
         artwork = ArtworkStore { session.core }
+        discoveryPlays = DiscoveryPlays { session.core }
         let downloads = DownloadService(session: session, connection: connection, library: library)
         self.downloads = downloads
         player = PlayerService(session: session, sync: sync, library: library, connection: connection)
@@ -35,22 +41,33 @@ final class AppServices {
             player.forget(id)
             Task { await downloads.refresh() }
         }
-        sync.onSent = { [weak edits] in await edits?.tellRefused() }
+        downloads.onSaved = { [artwork, library] song in Task { await artwork.keepCovers(of: song, from: library) } }
+        recorder = ListenRecorder(player: player, library: library) { session.core }
+        sync.onSent = { [weak edits, weak recorder] in
+            await edits?.tellRefused()
+            await recorder?.send()
+        }
         let reporter = PlayReporter(player: player) { session.core }
         keeper = QueueKeeper(player: player, reporter: reporter, library: library) { session.core }
         controls = SystemControls(player: player, artwork: artwork)
         player.isDownloaded = { downloads.songIDs.contains($0) }
-        follow({ [connection] in connection.isOnline }) { [sync] isOnline in if isOnline { sync.syncSoon() } }
-        session.beforeClosing = { [keeper, edits] in
+        follow({ connection.isOnline }) { isOnline in if isOnline { sync.syncSoon() } }
+        session.beforeClosing = { [keeper, edits, recorder] in
+            // The last changes can still go out, and the next account must be able to sign in.
+            if connection.settings.isOfflineOnly { sync.setOfflineOnly(false) }
             await edits.sendDrop()
             downloads.stop()
             await keeper.close()
+            // Closing stopped the music, which records and sends the last place.
+            await recorder.finishWriting()
         }
     }
 
     /// Whether the library was here before, so that an empty list means there is nothing to show.
     var hasSynced: Bool { hasSongs || sync.lastSync != nil }
     var isOffline: Bool { player.isOffline }
+    /// The server wants a new sign-in.
+    var hasEnded: Bool { if case .ended = session.state { true } else { false } }
 
     /// Lists load again when this changes.
     struct Moment: Equatable {
@@ -61,14 +78,37 @@ final class AppServices {
 
     func isOutOfReach(_ song: FfiTrack) -> Bool { isOffline && !downloads.songIDs.contains(song.id) }
 
-    /// Without an index, it begins with the first song that can play.
-    func play(_ songs: [FfiTrack], at index: Int? = nil, shuffled: Bool = false) {
+    /// Without an index, it begins with the first song that can play. Name the playlist if these are its songs.
+    func play(
+        _ songs: [FfiTrack], at index: Int? = nil, shuffled: Bool = false, playlist: String? = nil, from seconds: Double = 0
+    ) {
         guard !songs.isEmpty else { return }
         if let index, isOutOfReach(songs[index]) { return player.tell("This song is not on your iPhone.") }
         guard let index = index ?? songs.firstIndex(where: { !isOutOfReach($0) }) else {
             return player.tell("These songs are not on your iPhone.")
         }
-        Task { await player.play(songs, at: index, shuffled: shuffled) }
+        let source = playlist.map { PlaylistSource(id: $0, songIDs: songs.map(\.id)) }
+        Task { await player.play(songs, at: index, shuffled: shuffled, source: source, from: seconds) }
+    }
+
+    /// Goes on where an album or playlist was left.
+    func resume(_ tile: FfiResumeTile) {
+        if isPlaying(tile) { return player.resume() }
+        Task {
+            let songs = (try? await library.songs(of: tile)) ?? []
+            guard !songs.isEmpty else {
+                return player.tell(tile.playlist ? "This playlist is empty." : "This album is empty.")
+            }
+            let place = start(of: tile, in: songs.map(\.id))
+            play(songs, at: place.index, playlist: tile.playlist ? tile.collectionId : nil, from: place.seconds)
+        }
+    }
+
+    /// The tile can be some seconds behind the player.
+    private func isPlaying(_ tile: FfiResumeTile) -> Bool {
+        guard !tile.finishing, let song = player.currentSong, song.id == tile.songId else { return false }
+        if tile.playlist { return player.source?.id == tile.collectionId }
+        return player.source == nil && song.albumId == tile.collectionId
     }
 
     func download(_ target: FfiPinTarget) {
@@ -86,8 +126,25 @@ final class AppServices {
         }
     }
 
+    func setKeepsFavorites(_ on: Bool) {
+        Task { do { try await downloads.setKeepsFavorites(on) } catch { player.tell(plainText(error)) } }
+    }
+
     func removeDownload(_ target: FfiPinTarget) {
         Task { do { try await downloads.remove(target) } catch { player.tell(plainText(error)) } }
+    }
+
+    /// Changes made here that the server does not have yet.
+    func waitingChanges() async -> [WaitingChange] {
+        guard let core = session.core, let pending = try? await core.pendingOutbox(),
+            let failed = try? await core.deadLetterOutbox()
+        else { return [] }
+        return Soulbeet.waitingChanges(pending: pending, failed: failed)
+    }
+
+    func retryChanges() async {
+        do { _ = try await session.core?.retryDeadLetters() } catch { player.tell(plainText(error)) }
+        await sync.syncNow()
     }
 
     func screenChanged(isOnScreen: Bool) {
@@ -96,6 +153,7 @@ final class AppServices {
         edits.isOnScreen = isOnScreen
         guard !isOnScreen else { return }
         keeper.save()
+        Task { await recorder.flush() }
         Task { await edits.sendDrop() }
     }
 
@@ -106,7 +164,7 @@ final class AppServices {
     func libraryChanged() async {
         artwork.librarySynced()
         await edits.refresh()
-        await downloads.refresh()
+        await downloads.refresh(afterSync: sync.lastSync != nil)
         hasSongs = await library.hasSongs()
         await player.libraryChanged()
     }

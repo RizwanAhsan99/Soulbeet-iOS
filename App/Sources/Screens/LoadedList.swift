@@ -33,7 +33,7 @@ struct Loaded<Value, Content: View>: View {
                 ContentUnavailableView("Could Not Read Your Library", systemImage: "exclamationmark.triangle",
                     description: Text(error))
             } else if value != nil {
-                nothing
+                NothingHere(text: emptyText, icon: emptyIcon)
             }
         }
         .refreshable { await services.sync.syncNow() }
@@ -48,8 +48,15 @@ struct Loaded<Value, Content: View>: View {
             }
         }
     }
+}
 
-    @ViewBuilder private var nothing: some View {
+/// Why a list is empty.
+struct NothingHere: View {
+    let text: LocalizedStringKey
+    let icon: String
+    @Environment(AppServices.self) private var services
+
+    var body: some View {
         switch ListState.of(isEmpty: true, hasSynced: services.hasSynced, status: services.sync.status) {
         case .syncing:
             ContentUnavailableView {
@@ -61,7 +68,7 @@ struct Loaded<Value, Content: View>: View {
             ContentUnavailableView("Not on Your iPhone Yet", systemImage: "wifi.slash",
                 description: Text("Your library appears here once the server can be reached."))
         case .empty, .ready:
-            ContentUnavailableView(emptyText, systemImage: emptyIcon)
+            ContentUnavailableView(text, systemImage: icon)
         }
     }
 }
