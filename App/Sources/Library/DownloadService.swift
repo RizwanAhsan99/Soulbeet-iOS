@@ -18,9 +18,8 @@ final class DownloadService {
     }
 
     /// Why nothing loads although songs are missing.
-    enum Pause: Equatable { case offline, needsWiFi, limitReached, phoneFull }
+    enum Pause: Equatable { case offline, needsWiFi, phoneFull }
 
-    static let limits: [UInt64] = [2, 4, 8, 16, 32, 64].map { $0 * 1_073_741_824 }
     private static let reserve: Int64 = 1_000_000_000
 
     private(set) var pause: Pause?
@@ -75,7 +74,6 @@ final class DownloadService {
     func download(_ target: FfiPinTarget) async throws {
         guard let core = library(isOpenFor: nil) else { return }
         _ = try await core.pin(target: target)
-        if pause == .limitReached { pause = nil }
         await refresh()
     }
 
@@ -84,23 +82,11 @@ final class DownloadService {
         guard let core = library(isOpenFor: nil) else { return }
         _ = try await core.unpin(target: target)
         _ = try await core.clearUnpinnedCache()
-        if pause == .limitReached { pause = nil }
         await refresh()
     }
 
     func setKeepsFavorites(_ on: Bool) async throws {
         if on { try await download(.starred) } else { try await remove(.starred) }
-    }
-
-    /// Throws `AudioStorageFull` when the downloads need more. Then the old limit stays.
-    func setLimit(_ bytes: UInt64) async throws {
-        guard let core = library(isOpenFor: nil) else { return }
-        var policy = try await core.cachePolicy()
-        policy.maxBytes = bytes
-        try await core.setCachePolicy(policy: policy)
-        CoreStore.setLimit(bytes, in: defaults)
-        if pause == .limitReached { pause = nil }
-        await refresh()
     }
 
     /// Reads everything again, then goes on. Call at the start and after every sync.
@@ -122,7 +108,6 @@ final class DownloadService {
         // The core notices only when something is pinned again.
         _ = try? await core.pin(target: .starred)
         _ = try? await core.clearUnpinnedCache()
-        if pause == .limitReached { pause = nil }
         await read()
     }
 
@@ -169,15 +154,10 @@ final class DownloadService {
     private func loadMissing() async {
         guard let core = library(isOpenFor: nil), case .signedIn = session.state else { return }
         let targets = (try? await core.listPinnedTargets().map(\.target)) ?? []
-        var isComplete = true
         // The core lists the newest first. Favorites come after everything the user chose.
         for target in targets.reversed().filter({ $0 != .starred }) + targets.filter({ $0 == .starred }) {
-            guard let pending = try? await core.pendingManualPinTracks(target: target) else {
-                isComplete = false
-                continue
-            }
+            guard let pending = try? await core.pendingManualPinTracks(target: target) else { continue }
             if target == .starred, connection.isOnline, connection.isLimited { continue }
-            if !pending.missing.isEmpty { isComplete = false }
             for id in pending.due {
                 let next = await load(id, for: target, core: core)
                 loading = nil
@@ -186,7 +166,7 @@ final class DownloadService {
                 if next == .nextTarget { break }
             }
         }
-        if isComplete || pause != .limitReached { pause = nil }
+        pause = nil
     }
 
     private enum Step { case nextSong, nextTarget, stop }
@@ -205,15 +185,11 @@ final class DownloadService {
 
         loading = target
         mayBreakOff = !isOnScreen
-        if pause != .limitReached { pause = nil }
+        pause = nil
         await read()
         do {
             // "pinned" would keep the song by itself, also after its album is removed.
             _ = try await core.downloadTrack(trackId: id, profile: profile, pinned: false, pinSource: nil)
-        } catch FfiError.AudioStorageFull {
-            guard library(isOpenFor: core) != nil else { return .stop }
-            pause = .limitReached
-            return .stop
         } catch {
             return await failed(id, for: target, core: core)
         }
@@ -311,6 +287,12 @@ final class DownloadService {
     }
 
     // MARK: The phone
+
+    /// The room that is left. Nil when iOS did not say.
+    var available: UInt64? {
+        let space = freeSpace()
+        return space == .max ? nil : UInt64(max(0, space))
+    }
 
     private func endExtraTime() {
         guard extraTime != .invalid else { return }

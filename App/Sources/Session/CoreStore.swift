@@ -82,7 +82,6 @@ protocol SessionCore: AnyObject, Sendable {
     ) async throws -> FfiDownloadOutcome
     func cacheStats() async throws -> FfiCacheStats
     func cachePolicy() async throws -> FfiCachePolicy
-    func setCachePolicy(policy: FfiCachePolicy) async throws
 
     func listNotifications(limit: UInt32?, offset: UInt32?, unreadOnly: Bool?) async throws -> FfiNotificationListPage
     func markNotificationsRead(ids: [String], all: Bool) async throws -> UInt64
@@ -129,12 +128,6 @@ struct CoreStore: CoreOpening {
     /// The name of the settings to use, or nil for the app's own.
     var settings: String?
 
-    static func limit(in defaults: UserDefaults) -> UInt64 {
-        (defaults.object(forKey: "storageLimit") as? NSNumber)?.uint64Value ?? 4_294_967_296
-    }
-
-    static func setLimit(_ bytes: UInt64, in defaults: UserDefaults) { defaults.set(bytes, forKey: "storageLimit") }
-
     var storage: DownloadStorage { DownloadStorage(folder: data.appending(path: "Audio", directoryHint: .isDirectory)) }
 
     func open(_ session: SavedSession) async throws -> any SessionCore {
@@ -153,7 +146,7 @@ struct CoreStore: CoreOpening {
                 platform: .android,  // The core has no iOS type.
                 offlineOnly: AppSettings.isOfflineOnly(in: defaults),
                 cachePolicy: FfiCachePolicy(
-                    maxBytes: Self.limit(in: defaults),
+                    maxBytes: UInt64(Int64.max),  // Only the phone limits downloads.
                     coverArtMaxBytes: 268_435_456,
                     wifiOnlyAutoCache: true,
                     prefetchQueueCount: 0,

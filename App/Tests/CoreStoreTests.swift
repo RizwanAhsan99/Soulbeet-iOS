@@ -34,8 +34,9 @@ struct CoreStoreTests {
         try store.deleteEverything()
     }
 
-    @Test(arguments: [nil, 8_589_934_592] as [UInt64?])
-    func opensWithTheSavedLimit(saved: UInt64?) async throws {
+    /// Up to 0.6.2 there was a limit to choose, and it may still be saved.
+    @Test(arguments: [nil, 2_147_483_648] as [UInt64?])
+    func onlyThePhoneLimitsDownloads(saved: UInt64?) async throws {
         let name = folder.lastPathComponent
         defer {
             try? FileManager.default.removeItem(at: folder)
@@ -45,7 +46,7 @@ struct CoreStoreTests {
         var store = store
         store.settings = name
         let core = try await store.open(session)
-        #expect(try await core.cachePolicy().maxBytes == saved ?? 4_294_967_296)
+        #expect(try await core.cachePolicy().maxBytes == UInt64(Int64.max))
         try await core.shutdown()
     }
 

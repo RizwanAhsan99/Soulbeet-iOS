@@ -53,7 +53,6 @@ final class FakeCore: SessionCore {
         var paused: Set<String> = []
         var holdsDownloads = false
         var maxBytes: UInt64 = 4_294_967_296
-        var limitErrors: [FfiError] = []
         var retryAt: Int64?
 
         // Hearts and ratings
@@ -203,7 +202,6 @@ final class FakeCore: SessionCore {
             if let error = answers.downloadErrors[trackId]?.first {
                 answers.downloadErrors[trackId]?.removeFirst()
                 switch error {
-                case .AudioStorageFull: answers.paused.formUnion(answers.members.values.joined())
                 case .Offline: break
                 default: answers.paused.insert(trackId)
                 }
@@ -227,12 +225,6 @@ final class FakeCore: SessionCore {
         FfiCachePolicy(
             maxBytes: answers.maxBytes, coverArtMaxBytes: 0, wifiOnlyAutoCache: true, prefetchQueueCount: 0,
             autoPinStarred: false, autoPinWeeklyRadar: false, autoPinActiveSeasonal: false, autoPinDriveMix: false)
-    }
-
-    func setCachePolicy(policy: FfiCachePolicy) async throws {
-        let error = state.withLock { $0.limitErrors.isEmpty ? nil : $0.limitErrors.removeFirst() }
-        if let error { throw error }
-        state.withLock { $0.maxBytes = policy.maxBytes }
     }
 
     private static func name(_ profile: FfiAudioQualityProfile) -> String {

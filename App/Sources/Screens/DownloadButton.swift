@@ -61,7 +61,7 @@ func progressText(_ progress: DownloadService.Progress) -> String {
     }
 }
 
-/// As iOS counts memory, so that a limit of 4 GB reads as 4 GB.
+/// As in the iPhone's own settings, where a GB has 1,000 MB.
 func sizeText(_ bytes: UInt64) -> String {
-    Int64(clamping: bytes).formatted(.byteCount(style: .memory, allowedUnits: [.mb, .gb], spellsOutZero: false))
+    bytes == 0 ? "0 MB" : Int64(clamping: bytes).formatted(.byteCount(style: .file, allowedUnits: [.mb, .gb]))
 }

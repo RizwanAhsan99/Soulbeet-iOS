@@ -67,7 +67,7 @@ struct SettingsScreen: View {
 
     private var downloads: some View {
         Section {
-            StorageRows()
+            StorageRow()
             Toggle(
                 "Download Favorites",
                 isOn: Binding { services.downloads.keepsFavorites } set: { services.setKeepsFavorites($0) })
