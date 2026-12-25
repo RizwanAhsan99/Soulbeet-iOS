@@ -59,10 +59,12 @@ final class SystemControls {
         }
         addCommands()
         on(AVAudioSession.interruptionNotification) { $0.interrupted($1) }
-        on(AVAudioSession.routeChangeNotification) { if pausesForRouteChange($1) { $0.player.pause() } }
+        on(AVAudioSession.routeChangeNotification) { if pausesForRouteChange($1), !$0.player.isElsewhere { $0.player.pause() } }
     }
 
     func interrupted(_ info: [AnyHashable: Any]) {
+        // A call does not need the speaker.
+        if player.isElsewhere { return wasPlaying = false }
         switch interruptionAction(info, wasPlaying: wasPlaying) {
         case .pause:
             // The player itself can notice the call first.
