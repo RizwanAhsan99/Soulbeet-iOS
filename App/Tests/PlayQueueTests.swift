@@ -177,10 +177,11 @@ struct PlayQueueTests {
         #expect(ids(queue) == ["b", "c"] && queue.current?.songID == "b")
     }
 
-    @Test func arrivingShuffledKeepsItsOrder() {
+    /// Other devices send the order before shuffling, so every other song can still come.
+    @Test func arrivingShuffledPlaysEveryOtherSong() {
         var queue = PlayQueue(arriving: ["c", "a", "b"], at: 1, shuffled: true, repeatMode: .all)
-        #expect(ids(queue) == ["c", "a", "b"] && queue.isShuffled && queue.current?.songID == "a")
-        #expect(queue.repeatMode == .all)
+        #expect(ids(queue).first == "a" && Set(ids(queue)) == ["a", "b", "c"])
+        #expect(queue.isShuffled && queue.current?.songID == "a" && queue.repeatMode == .all)
         queue.setShuffled(false)
         #expect(ids(queue) == ["c", "a", "b"] && queue.current?.songID == "a")
     }

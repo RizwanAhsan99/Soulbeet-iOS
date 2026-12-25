@@ -23,7 +23,7 @@ struct ArrivingMusicTests {
     @Test func playsAtTheSamePlace() async throws {
         send(.fake(["c", "d", "e"], at: 1, seconds: 73, isPlaying: true, shuffled: true))
         try await all.eventually { player.state == .playing && receipt?.settled == true }
-        #expect(player.currentSong?.id == "d" && all.engine.starts == [73] && ids == ["c", "d", "e"])
+        #expect(player.currentSong?.id == "d" && all.engine.starts == [73] && ids.first == "d" && Set(ids) == ["c", "d", "e"])
         #expect(player.queue.isShuffled && receipt?.moveId == "m1")
     }
 

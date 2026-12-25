@@ -123,6 +123,25 @@ struct RemotePlayerTests {
         try await all.eventually { remote.state == .playing }
     }
 
+    /// Only that device knows its order.
+    @Test func shuffledTheNextSongIsNotGuessed() async throws {
+        #expect(all.player.isOrderKnown)
+        try await control()
+        #expect(remote.isOrderKnown && remote.upcoming.map(\.songID) == ["c", "d"])
+        try await control(.fake(ids, at: 1, seconds: 2, isPlaying: true, shuffled: true))
+        try await all.eventually { remote.queue.isShuffled }
+        #expect(!remote.isOrderKnown)
+        #expect(remote.upcoming.map(\.songID) == ["a", "c", "d"])
+        remote.next()
+        #expect(remote.currentSong?.id == "b")
+        remote.previous()
+        #expect(remote.currentSong?.id == "b")
+        try await sent("next", "previous")
+        // Nothing holds back what it says.
+        all.hear([.fake("kitchen", music: .fake(ids, at: 3, seconds: 0, isPlaying: true, shuffled: true))], active: "kitchen")
+        try await all.eventually { remote.currentSong?.id == "d" }
+    }
+
     @Test func aPressThatDoesNotLeaveIsTakenBack() async throws {
         try await control()
         core.answers.cannotSend = true

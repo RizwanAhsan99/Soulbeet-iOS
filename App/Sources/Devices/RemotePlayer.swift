@@ -19,6 +19,7 @@ final class RemotePlayer: ShownPlayer {
     private(set) var duration = 0.0
     private var inLibrary: Set<String> = []
     let canReorder = false
+    var isOrderKnown: Bool { !queue.isShuffled }
 
     /// Where the song was at a time of the clock.
     @ObservationIgnored private var anchor = (seconds: 0.0, at: UInt64(0))
@@ -327,12 +328,14 @@ final class RemotePlayer: ShownPlayer {
     func next() {
         guard queue.current != nil else { return }
         mover.forget()
+        guard isOrderKnown else { return press([.next], holdFor: 0) {} }
         press([.next]) { if queue.advance(isAutomatic: false) != nil { songChanged() } }
     }
 
     func previous() {
         guard queue.current != nil else { return }
         mover.forget()
+        guard isOrderKnown || exactPosition > 3 else { return press([.previous], holdFor: 0) {} }
         press([.previous]) {
             if exactPosition <= 3, queue.goBack() != nil { songChanged() } else { anchor = (0, clock()) }
         }

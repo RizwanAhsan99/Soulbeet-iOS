@@ -12,6 +12,8 @@ protocol ShownPlayer: AnyObject {
     var exactPosition: Double { get }
     var duration: Double { get }
     var canReorder: Bool { get }
+    /// False when only the other device knows which song is next.
+    var isOrderKnown: Bool { get }
     /// Another device can play songs that this library does not have. Nobody can rate them here.
     func isInLibrary(_ songID: String) -> Bool
 
@@ -31,10 +33,16 @@ protocol ShownPlayer: AnyObject {
 extension ShownPlayer {
     var currentSong: FfiTrack? { queue.current.flatMap { songs[$0.songID] } }
     var isActive: Bool { state == .playing || state == .loading }
+    /// What can still play.
+    var upcoming: [PlayQueue.Entry] {
+        guard isOrderKnown else { return queue.entries.filter { $0.id != queue.current?.id } }
+        return Array(queue.entries.dropFirst((queue.currentIndex ?? -1) + 1))
+    }
 }
 
 extension PlayerService: ShownPlayer {
     var canReorder: Bool { true }
+    var isOrderKnown: Bool { true }
     func isInLibrary(_ songID: String) -> Bool { true }
 }
 

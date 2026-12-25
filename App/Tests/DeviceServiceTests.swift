@@ -9,10 +9,13 @@ extension FfiPlaybackSnapshot {
         _ ids: [String], at index: Int = 0, seconds: Double = 0, isPlaying: Bool = false, shuffled: Bool = false,
         heardAt date: Date = .now
     ) -> FfiPlaybackSnapshot {
-        playbackReport(
-            queue: PlayQueue(arriving: ids, at: index, shuffled: shuffled, repeatMode: .off),
+        var music = playbackReport(
+            queue: PlayQueue(arriving: ids, at: index, shuffled: false, repeatMode: .off),
             songs: Dictionary(ids.map { ($0, .fake($0)) }) { first, _ in first }, position: seconds, duration: 200,
             isPlaying: isPlaying, volume: 1, play: nil, receipt: nil, now: date)
+        // Like the website: the order before shuffling.
+        music.shuffle = shuffled
+        return music
     }
 }
 

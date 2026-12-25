@@ -6,16 +6,16 @@ struct QueueScreen: View {
 
     var body: some View {
         let player = services.shown
-        let entries = player.queue.entries
-        let first = (player.queue.currentIndex ?? -1) + 1
+        let upcoming = player.upcoming
+        let first = player.queue.entries.count - upcoming.count
         NavigationStack {
             PlainList {
                 if let current = player.queue.current {
                     Section { row(current) } header: { ListHeading("Playing") }
                 }
-                if first < entries.count {
+                if !upcoming.isEmpty {
                     Section {
-                        ForEach(entries[first...]) { row($0) }
+                        ForEach(upcoming) { row($0) }
                             .onMove(
                                 perform: player.canReorder
                                     ? { source, target in
@@ -24,10 +24,14 @@ struct QueueScreen: View {
                                     } : nil
                             )
                             .onDelete { offsets in
-                                for id in offsets.map({ entries[$0 + first].id }) { player.remove(id) }
+                                for id in offsets.map({ upcoming[$0].id }) { player.remove(id) }
                             }
                     } header: {
-                        ListHeading("Next")
+                        ListHeading(player.isOrderKnown ? "Next" : "Next, Shuffled")
+                    } footer: {
+                        if !player.isOrderKnown, let name = services.otherDeviceName {
+                            ListNote("\(name) decides which of these comes next.")
+                        }
                     }
                 }
             }

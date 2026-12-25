@@ -55,10 +55,10 @@ struct PlayQueue: Equatable {
 
     // MARK: Other devices
 
-    /// A queue from another device, in the order it plays there. Shuffled or not, that order is the only one known.
+    /// A queue from another device. Devices send it as it was before shuffling, so it is shuffled again here.
     init(arriving songIDs: [String], at index: Int, shuffled: Bool, repeatMode: RepeatMode) {
         start(songIDs, at: index, shuffled: false)
-        if shuffled { original = entries.map(\.id) }
+        setShuffled(shuffled)
         self.repeatMode = repeatMode
     }
 
