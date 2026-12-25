@@ -11,10 +11,10 @@ struct NavigatorTests {
     @Test func theOpenTabGoesBackToItsFirstPage() {
         let navigator = Navigator()
         navigator.select(.library)
-        navigator.open(.albums)
+        navigator.open(.section(.albums))
         navigator.select(.home)
         navigator.select(.library)
-        #expect(navigator.path(of: .library) == [.albums])
+        #expect(navigator.path(of: .library) == [.section(.albums)])
         navigator.select(.library)
         #expect(navigator.path(of: .library).isEmpty && navigator.area == .library)
     }

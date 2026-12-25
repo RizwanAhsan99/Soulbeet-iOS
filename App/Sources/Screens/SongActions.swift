@@ -85,7 +85,7 @@ struct RatingStars: View {
             ForEach(1...5, id: \.self) { star in
                 Button { rate(star == stars ? 0 : star) } label: {
                     Image(systemName: star <= stars ? "star.fill" : "star").font(.system(size: 22))
-                        .foregroundStyle(star <= stars ? AnyShapeStyle(.yellow) : AnyShapeStyle(.tertiary))
+                        .foregroundStyle(star <= stars ? Palette.gold : Palette.textMuted)
                         .frame(width: 44, height: 44).contentShape(.rect)
                 }
             }

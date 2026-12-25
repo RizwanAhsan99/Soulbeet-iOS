@@ -18,6 +18,9 @@ struct SettingsScreen: View {
                 Section("Account") {
                     LabeledContent("User", value: account.username)
                     LabeledContent("Server", value: account.server.host() ?? "")
+                    if let last = services.sync.lastSync {
+                        LabeledContent("Last Synced", value: last.formatted(.dateTime.hour().minute()))
+                    }
                 }
                 downloads
                 playback

@@ -1,6 +1,18 @@
 import SwiftUI
 
 /// Why the library may be out of date. Shown on Home and in Library.
+struct StatusCard: View {
+    @Binding var isSigningIn: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) { StatusNotes(isSigningIn: $isSigningIn) }
+            .role(.body)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .card()
+    }
+}
+
 struct StatusNotes: View {
     @Binding var isSigningIn: Bool
     @Environment(AppServices.self) private var services
@@ -10,9 +22,10 @@ struct StatusNotes: View {
     var body: some View {
         if services.hasEnded {
             Label("Your session has ended. Your library stays on this iPhone.", systemImage: "person.badge.key")
-            Button("Sign In Again") { isSigningIn = true }
+            Button("Sign In Again") { isSigningIn = true }.role(.body, weight: .bold).foregroundStyle(Palette.green)
+                .buttonStyle(.plain).frame(minHeight: 44)
         } else if let note = Self.note(services) {
-            Label(note.text, systemImage: note.icon).foregroundStyle(.secondary)
+            Label(note.text, systemImage: note.icon).foregroundStyle(Palette.textSecondary)
         }
     }
 

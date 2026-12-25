@@ -15,7 +15,7 @@ enum ListState: Equatable {
 
 /// Loads something from the library, loads it again after every sync and change, and says why there is nothing.
 struct Loaded<Value, Content: View>: View {
-    let emptyText: LocalizedStringKey
+    let emptyText: String
     let emptyIcon: String
     let load: () async throws -> Value
     let isEmpty: (Value) -> Bool
@@ -30,8 +30,7 @@ struct Loaded<Value, Content: View>: View {
             if let value, !isEmpty(value) {
                 content(value)
             } else if let error {
-                ContentUnavailableView("Could Not Read Your Library", systemImage: "exclamationmark.triangle",
-                    description: Text(error))
+                Message(title: "Could Not Read Your Library", icon: "exclamationmark.triangle", text: error)
             } else if value != nil {
                 NothingHere(text: emptyText, icon: emptyIcon)
             }
@@ -52,23 +51,24 @@ struct Loaded<Value, Content: View>: View {
 
 /// Why a list is empty.
 struct NothingHere: View {
-    let text: LocalizedStringKey
+    let text: String
     let icon: String
     @Environment(AppServices.self) private var services
 
     var body: some View {
         switch ListState.of(isEmpty: true, hasSynced: services.hasSynced, status: services.sync.status) {
         case .syncing:
-            ContentUnavailableView {
+            VStack(spacing: 12) {
                 ProgressView()
-            } description: {
-                Text("Getting your library")
+                Text("Getting your library").role(.body).foregroundStyle(Palette.textSecondary)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .offline:
-            ContentUnavailableView("Not on Your iPhone Yet", systemImage: "wifi.slash",
-                description: Text("Your library appears here once the server can be reached."))
+            Message(
+                title: "Not on Your iPhone Yet", icon: "wifi.slash",
+                text: "Your library appears here once the server can be reached.")
         case .empty, .ready:
-            ContentUnavailableView(text, systemImage: icon)
+            Message(title: text, icon: icon)
         }
     }
 }

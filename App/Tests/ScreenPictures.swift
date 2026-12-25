@@ -118,6 +118,7 @@ final class Stage {
             return album
         }
         answers.artists = names.indices.map { FfiArtist.fake("artist\($0)", name: "Static Harbor") }
+        answers.playlists = [.own("Road Trip", cover: "cover1"), .own("Sunday Dinner", songs: 1), .own("For the Long Way Home", cover: "cover4")]
         answers.listsSongs = true
         let titles = [
             "Morning Tide", "A Very Long Song Title That Does Not Fit on One Line at All", "Echo", "Kestrel", "Under Glass",
@@ -161,7 +162,12 @@ struct ScreenPictures {
     @Test(arguments: Look.allCases)
     func collections(look: Look) async throws {
         let stage = try await Stage(look: look)
-        for (name, route) in [("album", Route.album(id: "album1")), ("artist", .artist(id: "artist1", albumID: "album1")), ("songs", .songs)] {
+        let sections = LibrarySection.allCases.map { ($0.rawValue, Route.section($0)) }
+        let pages = [
+            ("album", Route.album(id: "album1")), ("artist", .artist(id: "artist1", albumID: "album1")),
+            ("playlist", .playlist(id: "Road Trip", name: "Road Trip")),
+        ]
+        for (name, route) in pages + sections {
             let navigator = Navigator()
             navigator.open(route)
             try await stage.show(MainScreen(account: stage.account, navigator: navigator))
@@ -170,7 +176,7 @@ struct ScreenPictures {
     }
 
     /// Under the bars, there must be room for the last row of a page.
-    @Test(arguments: Look.allCases, [Route.songs, .album(id: "album1")])
+    @Test(arguments: Look.allCases, [Route.section(.songs), .album(id: "album1")])
     func theLastRowCanBeReached(look: Look, route: Route) async throws {
         let stage = try await Stage(look: look)
         stage.load(song: 1)
@@ -179,7 +185,7 @@ struct ScreenPictures {
         try await stage.show(MainScreen(account: stage.account, navigator: navigator), size: .accessibility3)
         let covered = try stage.coveredAtTheEnd()
         #expect(covered >= (look == .classic ? 150 : 130))
-        try stage.save("end-\(look)-\(route == .songs ? "songs" : "album")")
+        try stage.save("end-\(look)-\(route == .section(.songs) ? "songs" : "album")")
     }
 
     @Test func anotherLookKeepsTabAndPages() async throws {

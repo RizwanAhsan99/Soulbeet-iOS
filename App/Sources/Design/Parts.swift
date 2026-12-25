@@ -49,6 +49,8 @@ extension View {
             .overlay { RoundedRectangle(cornerRadius: corner).strokeBorder(Palette.border) }
     }
 
-    /// The background behind a page and its lists.
-    func page() -> some View { scrollContentBackground(.hidden).background(Palette.canvas) }
+    /// The background behind a page and its lists, and how its text looks unless it says otherwise.
+    func page() -> some View {
+        role(.body).foregroundStyle(Palette.text).scrollContentBackground(.hidden).background(Palette.canvas)
+    }
 }

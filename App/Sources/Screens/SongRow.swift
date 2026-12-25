@@ -21,12 +21,12 @@ struct CoverView: View {
             if let image {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
-                Rectangle().fill(.quaternary)
-                Image(systemName: icon).font(.system(size: side * 0.35)).foregroundStyle(.secondary)
+                Rectangle().fill(Palette.surfaceHighest)
+                Image(systemName: icon).font(.system(size: side * 0.35)).foregroundStyle(Palette.textMuted)
             }
         }
         .frame(width: side, height: side)
-        .clipShape(.rect(cornerRadius: min(10, side * 0.12)))
+        .clipShape(.rect(cornerRadius: side < 64 ? Corner.xs : Corner.md))
         .accessibilityHidden(true)
         .task(id: Request(id: id, side: side, sync: services.sync.lastSync)) {
             let new = await services.artwork.image(id: id, points: side, scale: scale)
@@ -57,7 +57,7 @@ struct SongRow: View {
         HStack(spacing: 0) {
             Button(action: play) { content }
                 .buttonStyle(.plain)
-                .foregroundStyle(isCurrent ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                .foregroundStyle(isCurrent ? Palette.green : Palette.text)
                 .opacity(isDimmed ? 0.4 : 1)
                 .accessibilityElement(children: .combine)
                 .accessibilityHint(isDimmed ? "Not on your iPhone" : "")
@@ -74,7 +74,7 @@ struct SongRow: View {
                     }
                     downloadAction
                 } label: {
-                    Image(systemName: "ellipsis").font(.system(size: 17)).foregroundStyle(.secondary).frame(width: 44, height: 44)
+                    Image(systemName: "ellipsis").font(.system(size: 17)).foregroundStyle(Palette.textSecondary).frame(width: 44, height: 44)
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -100,19 +100,19 @@ struct SongRow: View {
             switch lead {
             case .cover: if !isLarge { CoverView(id: song.coverArtId, side: 44) }
             case .number(let number):
-                Text(number.map { "\($0)" } ?? "").monospacedDigit().foregroundStyle(.secondary).frame(minWidth: 24)
+                Text(number.map { "\($0)" } ?? "").role(.mono).foregroundStyle(Palette.textSecondary).frame(minWidth: 24)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(song.title).lineLimit(isLarge ? 4 : 2)
+                Text(song.title).role(.body).lineLimit(isLarge ? 4 : 2)
                 HStack(spacing: 6) {
                     if services.edits.isHearted(song) {
-                        Image(systemName: "heart.fill").font(.caption).foregroundStyle(.pink).accessibilityLabel("Favorite")
+                        Image(systemName: "heart.fill").font(.caption).foregroundStyle(Palette.pink).accessibilityLabel("Favorite")
                     }
                     if services.downloads.songIDs.contains(song.id) {
-                        Image(systemName: "arrow.down.circle.fill").font(.caption).foregroundStyle(.secondary)
+                        Image(systemName: "arrow.down.circle.fill").font(.caption).foregroundStyle(Palette.green)
                             .accessibilityLabel("Downloaded")
                     }
-                    Text(song.artistName).font(.subheadline).foregroundStyle(.secondary).lineLimit(isLarge ? 2 : 1)
+                    Text(song.artistName).role(.small).foregroundStyle(Palette.textSecondary).lineLimit(isLarge ? 2 : 1)
                 }
                 if song.isDiscovery { DiscoveryLabel(song: song) }
                 if isLarge { length }
@@ -124,7 +124,7 @@ struct SongRow: View {
     }
 
     private var length: some View {
-        Text(playingTime(song.durationSecs)).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+        Text(playingTime(song.durationSecs)).role(.mono).foregroundStyle(Palette.textSecondary)
             .accessibilityLabel(spokenTime(song.durationSecs))
     }
 }
@@ -136,13 +136,9 @@ struct DiscoveryLabel: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Text("Discovery")
-                .font(.caption2.weight(.semibold))
-                .padding(.horizontal, 6).padding(.vertical, 2)
-                .background(.tint.opacity(0.15), in: .capsule)
-                .foregroundStyle(.tint)
+            Tag(text: "DISCOVERY").accessibilityLabel("Discovery")
             if let days = services.edits.pick(for: song).flatMap({ daysLeft($0) }) {
-                Text(daysText(days)).font(.caption).foregroundStyle(.secondary)
+                Text(daysText(days)).role(.mono).foregroundStyle(Palette.textSecondary)
             }
         }
     }
@@ -165,6 +161,15 @@ struct QueueActions: View {
 }
 
 func songCount(_ count: Int) -> String { count == 1 ? "1 song" : "\(count) songs" }
+
+/// Whole minutes are enough for a list.
+func listLength(count: Int, seconds: Int64) -> String {
+    guard seconds > 0 else { return songCount(count) }
+    let minutes = max(1, Int((Double(seconds) / 60).rounded()))
+    let hours = minutes / 60 > 0 ? "\(minutes / 60) hr" : nil
+    let rest = minutes % 60 > 0 ? "\(minutes % 60) min" : nil
+    return songCount(count) + " · " + [hours, rest].compactMap { $0 }.joined(separator: " ")
+}
 
 func playingTime(_ seconds: Int64) -> String {
     Duration.seconds(seconds).formatted(.time(pattern: seconds >= 3600 ? .hourMinuteSecond : .minuteSecond))

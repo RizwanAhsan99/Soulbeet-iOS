@@ -48,6 +48,10 @@ final class LibraryStore {
         return (artist, try await core.listAlbums(artistId: artist.id))
     }
 
+    func playlist(id: String) async throws -> (playlist: FfiPlaylist?, songs: [FfiTrack]) {
+        (try await playlists().first { $0.id == id }, try await songs(ofPlaylist: id))
+    }
+
     func songs(ofPlaylist id: String) async throws -> [FfiTrack] {
         shown(try await core()?.listTracksByPlaylist(playlistId: id) ?? [])
     }

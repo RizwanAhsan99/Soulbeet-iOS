@@ -1,9 +1,8 @@
 import SoulbeetCore
 import SwiftUI
 
-struct DownloadedScreen: View {
+struct DownloadedList: View {
     @Environment(AppServices.self) private var services
-    @Environment(\.dynamicTypeSize) private var textSize
     @State private var kept = LibraryStore.Kept()
 
     private struct Request: Equatable {
@@ -13,39 +12,43 @@ struct DownloadedScreen: View {
 
     var body: some View {
         let downloads = services.downloads
-        List {
+        CardList {
             Section {
                 StorageRows()
             } footer: {
-                Text("Downloads continue while Soulbeet is open or playing music.")
+                Text("Downloads continue while Soulbeet is open or playing music.").role(.small).foregroundStyle(Palette.textSecondary)
             }
             if let pause = downloads.pause { Section { pauseRows(pause) } }
             if downloads.collections.isEmpty {
-                Text("Albums, playlists and songs you download appear here.").foregroundStyle(.secondary)
+                Text("Albums, playlists and songs you download appear here.").foregroundStyle(Palette.textSecondary)
             }
             if downloads.keepsFavorites {
-                Section { row(.starred, "Favorites", cover: nil, icon: "heart.fill", route: .favorites) }
+                Section { row(.starred, "Favorites", cover: nil, icon: "heart.fill", route: .section(.favorites)) }
             }
             if !kept.albums.isEmpty {
-                Section("Albums") {
+                Section {
                     ForEach(kept.albums, id: \.id) { album in
                         row(
                             .album(id: album.id), album.name, cover: album.coverArtId, icon: "square.stack",
                             route: .album(id: album.id))
                     }
+                } header: {
+                    ListHeading("Albums")
                 }
             }
             if !kept.playlists.isEmpty {
-                Section("Playlists") {
+                Section {
                     ForEach(kept.playlists, id: \.id) { playlist in
                         row(
                             .playlist(id: playlist.id), playlist.name, cover: playlist.coverArtId, icon: "music.note.list",
                             route: .playlist(id: playlist.id, name: playlist.name))
                     }
+                } header: {
+                    ListHeading("Playlists")
                 }
             }
             if !kept.songs.isEmpty {
-                Section("Songs") {
+                Section {
                     ForEach(Array(kept.songs.enumerated()), id: \.element.id) { index, song in
                         HStack(spacing: 4) {
                             SongRow(song: song) { services.play(kept.songs, at: index) }
@@ -54,10 +57,11 @@ struct DownloadedScreen: View {
                             }
                         }
                     }
+                } header: {
+                    ListHeading("Songs")
                 }
             }
         }
-        .pageTop("Downloaded")
         .refreshable { await services.sync.syncNow() }
         .task(id: Request(targets: Set(downloads.collections.keys), moment: services.moment)) {
             if let new = try? await services.library.downloaded(), !Task.isCancelled { kept = new }
@@ -82,15 +86,8 @@ struct DownloadedScreen: View {
     private func row(_ target: FfiPinTarget, _ name: String, cover: String?, icon: String, route: Route) -> some View {
         HStack(spacing: 12) {
             NavigationLink(value: route) {
-                HStack(spacing: 12) {
-                    if !textSize.isAccessibilitySize { CoverView(id: cover, side: 44, icon: icon) }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(name)
-                        if let progress = services.downloads.collections[target] {
-                            Text(progressText(progress)).font(.subheadline).foregroundStyle(.secondary)
-                        }
-                    }
-                }
+                NamedRow(
+                    cover: cover, icon: icon, name: name, detail: services.downloads.collections[target].map(progressText))
             }
             DownloadButton(target: target, name: name).buttonStyle(.borderless)
         }

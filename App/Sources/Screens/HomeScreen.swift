@@ -20,21 +20,17 @@ struct HomeScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 if StatusNotes.isNeeded(services) {
-                    VStack(alignment: .leading, spacing: 12) { StatusNotes(isSigningIn: $isSigningIn) }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(16)
-                        .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 20))
-                        .padding(.horizontal, 16)
+                    StatusCard(isSigningIn: $isSigningIn).padding(.horizontal, 16)
                 }
                 if let home {
                     if !home.tiles.isEmpty { jumpBackIn(home.tiles) }
                     if !home.albums.isEmpty {
-                        row("Recently Added", all: .albums) {
+                        row("Recently Added", all: .section(.albums)) {
                             ForEach(home.albums, id: \.id) { AlbumCard(album: $0, side: min(cardSide, 220)) }
                         }
                     }
                     if !home.playlists.isEmpty {
-                        row("Playlists", all: .playlists) {
+                        row("Playlists", all: .section(.playlists)) {
                             ForEach(home.playlists, id: \.id) { PlaylistCard(playlist: $0, side: min(cardSide, 220)) }
                         }
                     }
@@ -44,8 +40,7 @@ struct HomeScreen: View {
         }
         .overlay {
             if let error {
-                ContentUnavailableView("Could Not Read Your Library", systemImage: "exclamationmark.triangle",
-                    description: Text(error))
+                Message(title: "Could Not Read Your Library", icon: "exclamationmark.triangle", text: error)
             } else if home?.isEmpty == true {
                 NothingHere(text: "Your Library Is Empty", icon: "music.note.house")
             }
