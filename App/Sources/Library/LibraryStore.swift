@@ -20,7 +20,16 @@ final class LibraryStore {
 
     func albums() async throws -> [FfiAlbum] { try await core()?.listAlbums(artistId: nil) ?? [] }
     func artists() async throws -> [FfiArtist] { try await core()?.listArtists() ?? [] }
-    func playlists() async throws -> [FfiPlaylist] { try await core()?.listPlaylists() ?? [] }
+    /// Those without a cover, such as mixes, get the one of their first song.
+    func playlists() async throws -> [FfiPlaylist] {
+        guard let core = core() else { return [] }
+        var playlists = try await core.listPlaylists()
+        for index in playlists.indices where playlists[index].coverArtId == nil && playlists[index].songCount > 0 {
+            let songs = try await core.listTracksByPlaylist(playlistId: playlists[index].id)
+            playlists[index].coverArtId = songs.lazy.compactMap(\.coverArtId).first
+        }
+        return playlists
+    }
     func favorites() async throws -> [FfiTrack] { shown(try await core()?.listStarredTracks() ?? []) }
 
     func songs(sort: FfiTrackSort, ascending: Bool, page: Int) async throws -> FfiTrackPage {
@@ -65,7 +74,7 @@ final class LibraryStore {
         let newest = albums.sorted { ($0.createdAt ?? "") > ($1.createdAt ?? "") }
         return HomeContent(
             tiles: Array(try await core.resumeTiles().prefix(6)), albums: Array(newest.prefix(12)),
-            playlists: Array(try await core.listPlaylists().prefix(12)))
+            mixes: MixSections(try await playlists()))
     }
 
     func songs(of tile: FfiResumeTile) async throws -> [FfiTrack] {
@@ -94,7 +103,7 @@ final class LibraryStore {
     func downloaded() async throws -> Kept {
         guard let core = core() else { return Kept() }
         let targets = try await core.listPinnedTargets().map(\.target)
-        let playlists = try await core.listPlaylists()
+        let playlists = try await playlists()
         var kept = Kept()
         var songIDs: [String] = []
         for target in targets {
@@ -140,8 +149,9 @@ extension FfiSearchResults {
 struct HomeContent {
     var tiles: [FfiResumeTile] = []
     var albums: [FfiAlbum] = []
-    var playlists: [FfiPlaylist] = []
-    var isEmpty: Bool { tiles.isEmpty && albums.isEmpty && playlists.isEmpty }
+    var mixes = MixSections()
+    var playlists: [FfiPlaylist] { Array(mixes.others.prefix(12)) }
+    var isEmpty: Bool { tiles.isEmpty && albums.isEmpty && mixes == MixSections() }
 }
 
 /// Where a Jump Back In tile goes on. The list may have changed since, so the place counts only for the same song.

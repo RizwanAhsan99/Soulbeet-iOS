@@ -537,6 +537,13 @@ extension FfiDiscoveryTrack {
 }
 
 extension FfiPlaylist {
+    static func mix(_ slug: String, kind: String = "moment", songs: Int64 = 25, cover: String? = nil) -> FfiPlaylist {
+        var mix = own(slug, songs: songs, cover: cover)
+        mix.kind = kind
+        mix.slug = slug
+        return mix
+    }
+
     static func own(_ name: String, songs: Int64 = 25, cover: String? = nil) -> FfiPlaylist {
         FfiPlaylist(
             id: name, name: name, comment: nil, owner: nil, songCount: songs, durationSecs: songs * 200, coverArtId: cover,

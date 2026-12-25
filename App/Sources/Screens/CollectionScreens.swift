@@ -243,10 +243,15 @@ private struct PageHeader: View {
     let coverID: String?
     let icon: String
     let songs: [FfiTrack]
+    var mix: FfiPlaylist?
 
     var body: some View {
         VStack(spacing: 6) {
             CoverView(id: coverID, side: 220, icon: icon).padding(.bottom, 8)
+            if let mix, let tag = mixTag(mix) {
+                let style = mixStyle(mix.slug ?? "")
+                Tag(text: tag, color: style.tag, fill: style.tagFill).accessibilityLabel(tag.capitalized)
+            }
             Text(title).role(.titleLarge).foregroundStyle(Palette.text)
             if let subtitle, !subtitle.isEmpty { Text(subtitle).role(.body).foregroundStyle(Palette.textSecondary) }
             ListLength(songs: songs)
@@ -330,7 +335,7 @@ struct PlaylistScreen: View {
             PlainList {
                 PageHeader(
                     title: playlist?.name ?? name, subtitle: playlist?.comment, coverID: playlist?.coverArtId,
-                    icon: "music.note.list", songs: songs)
+                    icon: "music.note.list", songs: songs, mix: playlist)
                 PlayRow(songs: songs, playlist: id, download: (.playlist(id: id), playlist?.name ?? name))
                 SongRows(songs: songs, playlist: id)
             }

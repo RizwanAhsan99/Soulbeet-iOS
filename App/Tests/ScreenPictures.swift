@@ -118,7 +118,19 @@ final class Stage {
             return album
         }
         answers.artists = names.indices.map { FfiArtist.fake("artist\($0)", name: "Static Harbor") }
-        answers.playlists = [.own("Road Trip", cover: "cover1"), .own("Sunday Dinner", songs: 1), .own("For the Long Way Home", cover: "cover4")]
+        answers.playlists = [
+            .mix("winter_holiday", kind: "seasonal", cover: "cover5"), .mix("drive", cover: "cover0"),
+            .mix("late_night", cover: "cover2"), .mix("rainy_day"), .mix("taste_island_core_1", cover: "cover3"),
+            .mix("taste_island_core_2", cover: "cover4"), .mix("taste_island_core_3", cover: "cover5"),
+            .own("Road Trip", cover: "cover1"), .own("Sunday Dinner", songs: 1), .own("For the Long Way Home", cover: "cover4")]
+        let mixNames = ["Christmas Mix", "Drive Mix", "Late Night", "Rainy Day", "Indie Rock & Friends", "Electronic", "Jazz"]
+        for (index, name) in mixNames.enumerated() { answers.playlists[index].name = name }
+        answers.tiles = (0..<5).map { index in
+            FfiResumeTile(
+                playlist: false, collectionId: "album\(index)", title: names[index], subtitle: "Morning Tide",
+                coverArtId: "cover\(index)", slug: nil, kind: nil, songId: "s\(index)", index: 0,
+                positionMs: UInt64(index) * 30_000, durationMs: 150_000, finishing: false)
+        }
         answers.listsSongs = true
         let titles = [
             "Morning Tide", "A Very Long Song Title That Does Not Fit on One Line at All", "Echo", "Kestrel", "Under Glass",

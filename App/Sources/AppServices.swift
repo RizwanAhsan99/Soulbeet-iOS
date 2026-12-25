@@ -90,6 +90,18 @@ final class AppServices {
         Task { await player.play(songs, at: index, shuffled: shuffled, source: source, from: seconds) }
     }
 
+    func isPlaying(_ mix: FfiPlaylist) -> Bool { player.isActive && player.source?.id == mix.id }
+
+    /// Starts a mix, or stops and goes on when it is in the player already.
+    func play(mix: FfiPlaylist) {
+        if player.source?.id == mix.id, player.queue.current != nil { return player.togglePlay() }
+        Task {
+            let songs = (try? await library.songs(ofPlaylist: mix.id)) ?? []
+            guard !songs.isEmpty else { return player.tell("This playlist is empty.") }
+            play(songs, playlist: mix.id)
+        }
+    }
+
     /// Goes on where an album or playlist was left.
     func resume(_ tile: FfiResumeTile) {
         if isPlaying(tile) { return player.resume() }
