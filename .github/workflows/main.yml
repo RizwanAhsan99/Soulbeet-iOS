@@ -83,7 +83,7 @@ jobs:
         run: |
           scripts/build-ipa.sh "$BUILD"
           mkdir release
-          mv "build/Soulbeet-${TAG#v}-$BUILD.ipa" "release/soulbeet-$TAG-ios.ipa"
+          mv "build/Soulbeet-${TAG#v}-$BUILD.ipa" "release/soulbeet-$TAG.ipa"
           cd release
           shasum -a 256 *.ipa | tee SHA256SUMS.txt
 
