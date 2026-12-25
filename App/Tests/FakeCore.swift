@@ -19,6 +19,10 @@ final class FakeCore: SessionCore {
         var summary: Result<FfiOutboxSummary, FfiError> = .success(
             FfiOutboxSummary(pendingCount: 0, deadLetterCount: 0, oldestPendingAt: nil, lastError: nil))
         var downloads = 0
+        /// Used up one by one. After that, every sync works.
+        var syncs: [Result<Void, FfiError>] = []
+        var holdsSync = false
+        var connectFails = false
     }
 
     let journal: Journal
@@ -27,6 +31,9 @@ final class FakeCore: SessionCore {
         get { state.withLock { $0 } }
         set { state.withLock { $0 = newValue } }
     }
+
+    private let listening = Mutex<(any TransferEventListener)?>(nil)
+    var listener: (any TransferEventListener)? { listening.withLock { $0 } }
 
     init(_ journal: Journal = Journal(), answers: Answers = Answers()) {
         self.journal = journal
@@ -60,6 +67,30 @@ final class FakeCore: SessionCore {
                 pinSource: nil, downloadedAt: 0, lastAccessedAt: 0)
         }
     }
+
+    func syncNow(forceFull: Bool) async throws -> FfiSyncReport {
+        journal.add("sync")
+        while answers.holdsSync { try await Task.sleep(for: .milliseconds(5)) }
+        let answer = state.withLock { $0.syncs.isEmpty ? .success(()) : $0.syncs.removeFirst() }
+        try answer.get()
+        return FfiSyncReport(
+            fullSync: false, artistsSynced: 0, albumsSynced: 0, tracksSynced: 0, playlistsSynced: 0,
+            discoveryTracksSynced: 0, starredReconciled: 0, warnings: [])
+    }
+
+    func drainOutbox() async throws -> FfiDrainReport {
+        journal.add("drain waiting")
+        return FfiDrainReport(replayed: 0, failed: 0, remaining: 0, nextRetryAt: nil)
+    }
+
+    func setTransferListener(listener: any TransferEventListener) { listening.withLock { $0 = listener } }
+
+    func connectTransfersWs() async throws {
+        journal.add("connect")
+        if answers.connectFails { throw FfiError.WebSocket(detail: "") }
+    }
+
+    func disconnectTransfersWs() async throws { journal.add("disconnect") }
 
     func shutdown() async throws { journal.add("shutdown") }
 }
