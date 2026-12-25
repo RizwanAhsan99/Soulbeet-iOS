@@ -91,10 +91,32 @@ final class FakeCore: SessionCore {
         /// Songs that only the server knows.
         var songsOnServer: [FfiTrack] = []
         var holdsLookups = false
+
+        // The catalog
+        /// By words, or by words and provider: "tide musicbrainz". Words that are not here fail.
+        var catalog: [String: FfiRemoteCatalogResults] = [:]
+        var catalogErrors: [String: any Error] = [:]
+        /// How long the catalog takes for words, in milliseconds.
+        var catalogDelays: [String: Int] = [:]
+        var remoteAlbums: [String: FfiRemoteAlbumDetail] = [:]
+        var remoteArtists: [String: FfiRemoteArtistDetail] = [:]
+        /// Used up one by one.
+        var albumErrors: [FfiError] = []
+        var holdsAlbums = false
+        /// By title.
+        var listed: [String: FfiTransferState] = [:]
+        var directServices: Result<[FfiDirectService], FfiError> = .success([])
+        var picks: [FakePick] = []
+        /// By job.
+        var waitingSources: [String: FfiPickFound] = [:]
+        var matches: [String: FfiMatchChoices] = [:]
+        /// Used up one by one.
+        var matchErrors: [FfiError] = []
+        var holdsMatches = false
     }
 
     let journal: Journal
-    private let state: Mutex<Answers>
+    fileprivate let state: Mutex<Answers>
     var answers: Answers {
         get { state.withLock { $0 } }
         set { state.withLock { $0 = newValue } }
@@ -586,6 +608,124 @@ final class FakeCore: SessionCore {
         while answers.holdsCovers { try await Task.sleep(for: .milliseconds(5)) }
         guard let file = answers.covers[coverArtId] else { throw FfiError.InvalidInput(detail: "") }
         return file
+    }
+}
+
+/// Not marked with `Sendable` checks: tests use it on the main thread only.
+final class FakePick: SourcePickHandleProtocol, @unchecked Sendable {
+    let target: FfiPickTarget
+    let found: FfiPickFound?
+    let listener: any SourcePickListener
+    let journal = Journal()
+    var shown = FfiPickView.fake()
+    var isLocked = false
+
+    init(target: FfiPickTarget, found: FfiPickFound?, listener: any SourcePickListener) {
+        self.target = target
+        self.found = found
+        self.listener = listener
+    }
+
+    func askAgain(service: String) { journal.add("ask \(service)") }
+    func cameIntoSight() { journal.add("seen") }
+    func chooseOtherSource() { journal.add("other") }
+    func download() { journal.add("download") }
+    func leaveOtherSource() -> String? { journal.add("leave other"); return nil }
+    func openedAgain(found: FfiPickFound?) { journal.add("again \(found?.searchId ?? "nil")") }
+    func putAway() { journal.add("away") }
+    func retry() { journal.add("retry") }
+    func searchAgain() { journal.add("search again") }
+    func setService(service: String?) { journal.add("service \(service ?? "all")") }
+    func setSort(sort: FfiPickSort) { journal.add("sort \(sort)") }
+    func takesPress(action: FfiPickAction, heldMs: UInt64) -> Bool { !isLocked }
+    func toggleAll(card: String) { journal.add("all \(card)") }
+    func toggleCard(card: String) { journal.add("card \(card)") }
+    func toggleSong(song: String) { journal.add("song \(song)") }
+    func view() -> FfiPickView { shown }
+}
+
+extension FfiPickView {
+    static func fake(
+        cards: [FfiPickCard] = [], searching: Bool = false, hasOpenSongs: Bool = true,
+        bar: FfiPickBar = .choose(songs: 0, services: [], nameServices: false, folderMissing: false)
+    ) -> FfiPickView {
+        FfiPickView(
+            otherSource: nil, searching: searching, nothingFound: false, noAnswer: nil, leftOut: nil,
+            sources: UInt32(cards.count), unavailable: [], asked: ["Soulseek"], sort: .bestMatch, service: nil,
+            services: [FfiPickService(id: "slskd", name: "Soulseek", sources: UInt32(cards.count))], activeFilters: 0,
+            cards: cards, earlier: [], sending: false, hasOpenSongs: hasOpenSongs, bar: bar)
+    }
+}
+
+extension FakeCore {
+    func searchRemote(query: String, provider: String?, limit: UInt32) async throws -> FfiRemoteCatalogResults {
+        let words = [query, provider].compactMap(\.self).joined(separator: " ")
+        journal.add("catalog \(words)")
+        if let delay = answers.catalogDelays[words] {
+            // Like the core, this does not notice that nobody waits any more.
+            await Task.detached { try? await Task.sleep(for: .milliseconds(delay)) }.value
+        }
+        if let error = answers.catalogErrors[words] { throw error }
+        guard let found = answers.catalog[words] else { throw FfiError.ServerHttp(status: 500, body: "") }
+        return found
+    }
+
+    func getRemoteAlbum(albumId: String, title: String) async throws -> FfiRemoteAlbumDetail {
+        journal.add("online album \(albumId) \(title)")
+        guard let album = answers.remoteAlbums[albumId] else { throw FfiError.ServerHttp(status: 500, body: "") }
+        return album
+    }
+
+    func getRemoteArtist(artistId: String, name: String?) async throws -> FfiRemoteArtistDetail {
+        journal.add("online artist \(artistId) \(name ?? "nil")")
+        guard let artist = answers.remoteArtists[artistId] else { throw FfiError.ServerHttp(status: 500, body: "") }
+        return artist
+    }
+
+    func downloadRemoteAlbum(album: FfiOnlineAlbumMatch) async throws -> String {
+        journal.add("get album \(album.id)")
+        while answers.holdsAlbums { try? await Task.sleep(for: .milliseconds(5)) }
+        let error = state.withLock { $0.albumErrors.isEmpty ? nil : $0.albumErrors.removeFirst() }
+        if let error { throw error }
+        return "batch \(album.id)"
+    }
+
+    func listedSongs(songs: [FfiOnlineTrackMatch]) async throws -> [FfiTransferState?] {
+        songs.map { answers.listed[$0.title] }
+    }
+
+    func directSearchServices() async throws -> [FfiDirectService] {
+        journal.add("services")
+        return try answers.directServices.get()
+    }
+
+    func sourcePick(
+        for target: FfiPickTarget, found: FfiPickFound?, listener: any SourcePickListener
+    ) -> any SourcePickHandleProtocol {
+        let pick = FakePick(target: target, found: found, listener: listener)
+        state.withLock { $0.picks.append(pick) }
+        return pick
+    }
+
+    func waitingSources(jobId: String) async throws -> FfiPickFound? {
+        journal.add("sources \(jobId)")
+        return answers.waitingSources[jobId]
+    }
+
+    func dismissWaiting(jobId: String) async throws { journal.add("dismiss waiting \(jobId)") }
+
+    func fetchImportChoices(item: String) async throws -> FfiMatchChoices {
+        journal.add("matches \(item)")
+        while answers.holdsMatches { try? await Task.sleep(for: .milliseconds(5)) }
+        guard let found = answers.matches[item] else { throw FfiError.ServerHttp(status: 500, body: "") }
+        return found
+    }
+
+    func resolveImportChoice(item: String, choice: FfiImportChoice, job: String?) async throws {
+        journal.add("import \(item) \(choice) \(job ?? "nil")")
+        while answers.holdsMatches { try? await Task.sleep(for: .milliseconds(5)) }
+        let error = state.withLock { $0.matchErrors.isEmpty ? nil : $0.matchErrors.removeFirst() }
+        if let error { throw error }
     }
 }
 

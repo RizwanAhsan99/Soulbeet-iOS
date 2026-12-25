@@ -96,6 +96,24 @@ protocol SessionCore: AnyObject, Sendable {
     func dismissTransfers(items: [String]) async throws -> UInt32
     func clearTransferHistory(items: [String]) async throws -> UInt32
 
+    /// Without a provider, the server chooses the catalog.
+    func searchRemote(query: String, provider: String?, limit: UInt32) async throws -> FfiRemoteCatalogResults
+    func getRemoteAlbum(albumId: String, title: String) async throws -> FfiRemoteAlbumDetail
+    func getRemoteArtist(artistId: String, name: String?) async throws -> FfiRemoteArtistDetail
+    /// Gives the batch it downloads as.
+    func downloadRemoteAlbum(album: FfiOnlineAlbumMatch) async throws -> String
+    /// What the list of transfers says of each song.
+    func listedSongs(songs: [FfiOnlineTrackMatch]) async throws -> [FfiTransferState?]
+    func directSearchServices() async throws -> [FfiDirectService]
+    /// The news come from any thread.
+    func sourcePick(
+        for target: FfiPickTarget, found: FfiPickFound?, listener: any SourcePickListener
+    ) -> any SourcePickHandleProtocol
+    func waitingSources(jobId: String) async throws -> FfiPickFound?
+    func dismissWaiting(jobId: String) async throws
+    func fetchImportChoices(item: String) async throws -> FfiMatchChoices
+    func resolveImportChoice(item: String, choice: FfiImportChoice, job: String?) async throws
+
     func listDiscoveryTriage(pendingOnly: Bool) async throws -> [FfiDiscoveryTrack]
     /// Whether the account deletes library songs rated one star. Nil when nobody could ask, which does not mean no.
     func oneStarDeletion() -> Bool?
@@ -106,7 +124,13 @@ protocol SessionCore: AnyObject, Sendable {
     func takeRefusedDecisions() async throws -> [FfiRefusedDecision]
 }
 
-extension SoulbeetCoreHandle: SessionCore {}
+extension SoulbeetCoreHandle: SessionCore {
+    func sourcePick(
+        for target: FfiPickTarget, found: FfiPickFound?, listener: any SourcePickListener
+    ) -> any SourcePickHandleProtocol {
+        openSourcePick(target: target, found: found, listener: listener)
+    }
+}
 
 protocol CoreOpening: Sendable {
     /// Opens the library of this account. Needs no connection.

@@ -112,9 +112,18 @@ final class SessionService {
 
     /// Reads from the server what the core does not offer.
     func get(_ path: String, query: [URLQueryItem]) async throws -> Data {
+        try await ask { try await $0.get(path, query: query, token: $1) }
+    }
+
+    /// Asks the server to do what the core does not offer.
+    func post(_ path: String, body: Data) async throws -> Data {
+        try await ask { try await $0.post(path, body: body, token: $1) }
+    }
+
+    private func ask(_ request: (SignInClient, String) async throws -> Data) async throws -> Data {
         guard case .signedIn = state, let saved else { throw SignInError.sessionEnded }
         do {
-            return try await client(saved.account.server).get(path, query: query, token: saved.token)
+            return try await request(client(saved.account.server), saved.token)
         } catch SignInError.sessionEnded {
             // A renewed session or another account may have come first.
             if self.saved == saved { sessionEnded() }

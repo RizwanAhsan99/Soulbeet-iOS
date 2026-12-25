@@ -22,6 +22,12 @@ enum SignInError: Error, Equatable {
     case server(Int)
 }
 
+/// The server said no. Its text is never shown.
+struct ServerRefusal: Error {
+    let status: Int
+    let body: Data
+}
+
 /// The sign-in requests, which the core does not offer. Status codes: `api/src/server_fns/mod.rs`.
 struct SignInClient {
     let server: URL
@@ -86,6 +92,14 @@ struct SignInClient {
         return answer.body
     }
 
+    /// The answer to a request that changes something. It is sent once.
+    func post(_ path: String, body: Data, token: String) async throws -> Data {
+        let answer = try await send("POST", path, body: body, token: token)
+        if answer.status == 401 { throw SignInError.sessionEnded }
+        guard answer.status == 200 else { throw ServerRefusal(status: answer.status, body: answer.body) }
+        return answer.body
+    }
+
     /// Ends the session on the server, so a copy of it stops working too.
     func signOut(token: String) async throws {
         try await send("POST", "api/auth/logout", token: token).expectSuccess()
@@ -113,14 +127,15 @@ struct SignInClient {
     }
 
     private func send(
-        _ method: String, _ path: String, query: [URLQueryItem] = [], fields: [String: String?] = [:], token: String? = nil
+        _ method: String, _ path: String, query: [URLQueryItem] = [], fields: [String: String?] = [:],
+        body: Data? = nil, token: String? = nil
     ) async throws -> Answer {
         var request = URLRequest(url: address(path, query), timeoutInterval: 30)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if method == "POST" {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = try JSONEncoder().encode(fields)
+            request.httpBody = try body ?? JSONEncoder().encode(fields)
         }
         if let token { request.setValue("auth_token=\(token)", forHTTPHeaderField: "Cookie") }
 
