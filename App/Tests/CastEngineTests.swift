@@ -349,6 +349,37 @@ final class CastEngineTests {
         #expect(channel.last("STOP")?.values["sessionId"] as? String == "s1" && channel.isClosed && losses.isEmpty)
     }
 
+    // MARK: Heard from a Nest Mini
+
+    /// Its answer to a jump is still about the song that it leaves.
+    @Test func theAnswerToAQuickJumpIsAboutTheSongBefore() async throws {
+        let one = song("a"), next = songs(4)
+        try await start(one, next: next)
+        try await eventually { channel.last("QUEUE_INSERT") != nil }
+        try await acceptList(one, next)
+        func leaving(_ song: EngineSong?, _ number: Int) -> [String: Any] {
+            var status: [String: Any] = ["playerState": "IDLE", "idleReason": "INTERRUPTED", "currentTime": 0, "currentItemId": number, "loadingItemId": number + 1]
+            if let song { status["media"] = about(song) }
+            return status
+        }
+        events = []
+        engine.skipToNext()
+        channel.media(channel.last("QUEUE_UPDATE")!.request, leaving(nil, 1))
+        try await settle()
+        engine.skipToNext()
+        let second = channel.last("QUEUE_UPDATE")!.request
+        channel.media(0, playing(next[0], 2))
+        channel.media(second, leaving(next[0], 2))
+        try await settle()
+        engine.skipToNext()
+        channel.media(0, playing(next[1], 3))
+        channel.media(channel.last("QUEUE_UPDATE")!.request, leaving(next[1], 3))
+        channel.media(0, playing(next[2], 4))
+        try await eventually { events.contains(.playing) }
+        #expect(!events.contains { if case .started = $0 { true } else { false } })
+        #expect(channel.sent.filter { $0.type == "QUEUE_LOAD" }.count == 1)
+    }
+
     // MARK: Asleep
 
     /// Three songs of 200 seconds, the first one at 50, and the app sleeps.

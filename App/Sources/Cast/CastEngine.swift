@@ -410,6 +410,8 @@ final class CastEngine: AudioEngine {
         let about = status["media"] as? [String: Any]
         if current == nil, onFound != nil { guard find(status, about) else { return } }
         guard let current else { return }
+        // After a jump, the answer is still about the song that it leaves.
+        if status["loadingItemId"] is Int, let id = attempt(about), id != current.id, !wanted.contains(where: { $0.id == id }) { return }
         if let hold {
             let isNews = hold.isNewSong && attempt(about) == current.id
             guard request >= hold.request || isNews || clock() > hold.until else { return }
