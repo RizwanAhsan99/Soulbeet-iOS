@@ -9,8 +9,8 @@ struct SignInScreen: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Server address") {
+            CardList {
+                Section {
                     TextField("music.example.com", text: $address)
                         .textContentType(.URL)
                         .keyboardType(.URL)
@@ -19,18 +19,19 @@ struct SignInScreen: View {
                         .submitLabel(.continue)
                         .onSubmit(choose)
                         .accessibilityLabel("Server address")
-                    WorkButton(title: "Continue", isWorking: model.isWorking, action: choose)
-                        .disabled(address.isEmpty)
+                } header: {
+                    ListHeading("Server address")
                 }
+                WorkButton(title: "Continue", isWorking: model.isWorking, action: choose).disabled(address.isEmpty)
                 if model.server == nil { ErrorSection(model: model) }
                 Section {
                     Button("Scan a Code", systemImage: "qrcode.viewfinder") { isScanning = true }
                         .disabled(model.isWorking)
                 } footer: {
-                    Text("On the Soulbeet website, open Settings and choose Link a Device.")
+                    ListNote("On the Soulbeet website, open Settings and choose Link a Device.")
                 }
             }
-            .navigationTitle("Soulbeet")
+            .pageTop("Soulbeet", .first)
             .navigationDestination(isPresented: hasServer) { SignInForm(model: model) }
             .sheet(isPresented: $isScanning) {
                 CodeScannerSheet { link in
@@ -52,6 +53,8 @@ struct SignInScreen: View {
 /// The second page: who.
 struct SignInForm: View {
     @Bindable var model: SignInModel
+    /// For a sheet. Without it, the page has a button to go back.
+    var cancel: (() -> Void)?
     @Environment(\.webAuthenticationSession) private var browser
     @State private var password = ""
     @State private var code = ""
@@ -59,7 +62,7 @@ struct SignInForm: View {
     @FocusState private var isInPassword: Bool
 
     var body: some View {
-        Form {
+        CardList {
             if let name = model.browserName {
                 Section {
                     Button("Continue with \(name)", systemImage: "person.badge.key") { signIn(.browser) }
@@ -80,9 +83,9 @@ struct SignInForm: View {
                     .submitLabel(.go)
                     .onSubmit(signInWithPassword)
                     .accessibilityLabel("Password")
-                WorkButton(title: "Sign In", isWorking: model.isWorking, action: signInWithPassword)
-                    .disabled(model.username.isEmpty || password.isEmpty)
             }
+            WorkButton(title: "Sign In", isWorking: model.isWorking, action: signInWithPassword)
+                .disabled(model.username.isEmpty || password.isEmpty)
             ErrorSection(model: model)
             Section {
                 Button("Use a Pairing Code", systemImage: "number") {
@@ -92,8 +95,9 @@ struct SignInForm: View {
                 .disabled(model.isWorking)
             }
         }
-        .navigationTitle(model.server?.url.host() ?? "Sign In")
-        .navigationBarTitleDisplayMode(.inline)
+        .pageTop(model.server?.url.host() ?? "Sign In", cancel == nil ? .pushed : .sheet) {
+            if let cancel { Button("Cancel", action: cancel) }
+        }
         .alert("Pairing Code", isPresented: $isTypingCode) {
             TextField("K7P4-M9X2", text: $code)
                 .textInputAutocapitalization(.characters)
@@ -125,10 +129,7 @@ struct SignInAgainSheet: View {
 
     var body: some View {
         NavigationStack {
-            SignInForm(model: model)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                }
+            SignInForm(model: model) { dismiss() }
         }
         .signInQuestions(model)
         .task { await model.prepare(for: account) }
@@ -143,7 +144,7 @@ private struct ErrorSection: View {
         if let error = model.error {
             Section {
                 Label(error, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.red)
+                    .foregroundStyle(Palette.red)
             }
         }
     }
@@ -151,19 +152,21 @@ private struct ErrorSection: View {
 
 /// Keeps its size while it works.
 private struct WorkButton: View {
-    let title: LocalizedStringKey
+    let title: String
     let isWorking: Bool
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            HStack {
-                Text(title)
-                Spacer()
-                if isWorking { ProgressView() }
+        Section {
+            Button(action: action) {
+                Text(title).opacity(isWorking ? 0 : 1).frame(maxWidth: .infinity)
+                    .overlay { if isWorking { ProgressView() } }
             }
+            .buttonStyle(FilledButton())
+            .disabled(isWorking)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
         }
-        .disabled(isWorking)
     }
 }
 

@@ -56,7 +56,7 @@ struct MainScreen: View {
         }
         .miniPlayer(isShown: services.player.queue.current != nil && services.connection.settings.look == .glass) { isShowingPlayer = true }
         .sheet(isPresented: $isShowingPlayer) {
-            NowPlayingScreen { route in
+            NowPlayingScreen(tint: tint) { route in
                 isShowingPlayer = false
                 navigator.open(route)
             }

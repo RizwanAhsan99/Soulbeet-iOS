@@ -4,13 +4,20 @@ import SwiftUI
 struct PlayCircle: View {
     var isPlaying = false
     var size: CGFloat = 44
+    var isLoading = false
 
     var body: some View {
-        Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-            .font(.system(size: size * 0.42, weight: .bold))
-            .foregroundStyle(Palette.greenInk)
-            // A triangle looks off when it stands in the exact middle.
-            .offset(x: isPlaying ? 0 : size * 0.03)
+        ZStack {
+            if isLoading {
+                ProgressView().tint(Palette.greenInk)
+            } else {
+                Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: size * 0.42, weight: .bold))
+                    .foregroundStyle(Palette.greenInk)
+                    // A triangle looks off when it stands in the exact middle.
+                    .offset(x: isPlaying ? 0 : size * 0.03)
+            }
+        }
             .frame(width: size, height: size)
             .background(Palette.greenSolid, in: .circle)
     }
@@ -40,6 +47,23 @@ struct Heading: View {
 
     var body: some View {
         Text(title).role(.title).foregroundStyle(Palette.text).accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// The main button of a page.
+struct FilledButton: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .role(.body, weight: .semibold)
+            .foregroundStyle(isEnabled ? Palette.greenInk : Palette.textMuted)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 20).padding(.vertical, 12)
+            .frame(minHeight: 48)
+            .background(isEnabled ? Palette.greenSolid : Palette.surfaceHigh, in: .rect(cornerRadius: Corner.md))
+            .opacity(configuration.isPressed ? 0.8 : 1)
+            .contentShape(.rect)
     }
 }
 

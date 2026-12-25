@@ -41,7 +41,7 @@ final class Stage {
         let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let window = UIWindow(windowScene: scene)
         window.rootViewController = UIHostingController(
-            rootView: view.appStyle().environment(services).environment(\.dynamicTypeSize, size))
+            rootView: view.appStyle().environment(services).environment(Navigator()).environment(\.dynamicTypeSize, size))
         window.isHidden = false
         self.window = window
         try await settle()
@@ -87,6 +87,16 @@ final class Stage {
         }
         let end = page.convert(CGPoint(x: 0, y: page.contentSize.height), to: window).y
         return window.bounds.height - end
+    }
+
+    /// How much wider and higher the page in front is than its room.
+    func overflow() throws -> CGSize {
+        func all(_ view: UIView) -> [UIView] { [view] + view.subviews.flatMap(all) }
+        let window = try #require(window)
+        let page = try #require(
+            all(window).compactMap { $0 as? UIScrollView }.max { $0.bounds.height < $1.bounds.height })
+        let room = page.bounds.inset(by: page.adjustedContentInset)
+        return CGSize(width: page.contentSize.width - room.width, height: page.contentSize.height - room.height)
     }
 
     /// Into the folder named by PICTURES_DIR, for looking at it.
@@ -146,6 +156,7 @@ final class Stage {
             var song = FfiTrack.fake("s\(index)", album: "album\(index % 6)", seconds: Int64(150 + index * 7))
             song.title = titles[index % 6]
             song.artistName = "Static Harbor"
+            song.artistId = "artist\(index % 6)"
             song.albumName = names[index % 6]
             song.coverArtId = "cover\(index % 6)"
             song.starred = index % 4 == 0
@@ -224,6 +235,47 @@ struct ScreenPictures {
         let covered = try stage.coveredAtTheEnd()
         #expect(covered >= (look == .classic ? 150 : 130))
         try stage.save("end-\(look)-\(route == .section(.songs) ? "songs" : "album")")
+    }
+
+    /// A library song with a long title, a new song with a long title, and a new song on its last day.
+    @Test(arguments: [1, 7, 6], [DynamicTypeSize.large, .accessibility5])
+    func nowPlaying(song: Int, size: DynamicTypeSize) async throws {
+        let stage = try await Stage()
+        stage.core.answers.files = ["s1"]
+        await stage.services.downloads.refresh()
+        await stage.services.edits.refresh()
+        #expect((stage.services.edits.pick(for: stage.core.answers.songs[song]) != nil) == (song != 1))
+        stage.load(song: song)
+        // A sheet leaves some of the screen free.
+        try await stage.show(NowPlayingScreen(tint: RGB(0x30B0C7)) { _ in }.padding(.top, 12), size: size)
+        let overflow = try stage.overflow()
+        #expect(overflow.width <= 0.5)
+        if size == .large { #expect(overflow.height <= 0.5, "It must fit without scrolling.") }
+        try stage.save("player-\(song)-\(size)")
+    }
+
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func otherPages(look: Look, size: DynamicTypeSize) async throws {
+        let stage = try await Stage(look: look)
+        stage.load(song: 1)
+        let signIn = stage.services.signIn
+        let changes = [
+            WaitingChange(id: 1, songID: "s1", text: "Added to favorites", hasFailed: true),
+            WaitingChange(id: 2, songID: "s2", text: "Rated 4 stars", hasFailed: false),
+        ]
+        let pages: [(String, AnyView)] = [
+            ("queue", AnyView(QueueScreen())), ("settings", AnyView(SettingsScreen(account: stage.account))),
+            ("signin", AnyView(SignInScreen(model: signIn))),
+            ("who", AnyView(NavigationStack { SignInForm(model: signIn) })),
+            ("scanner", AnyView(CodeScannerSheet { _ in })), ("broken", AnyView(CannotOpenScreen(text: "The file is damaged."))),
+            ("changes", AnyView(NavigationStack { WaitingChangesScreen(changes: changes) {} })),
+            ("sent", AnyView(NavigationStack { WaitingChangesScreen(changes: []) {} })),
+        ]
+        for (name, page) in pages {
+            try await stage.show(page, size: size)
+            #expect(try stage.overflow().width <= 0.5, "\(name)")
+            try stage.save("\(name)-\(look)-\(size)")
+        }
     }
 
     @Test func anotherLookKeepsTabAndPages() async throws {

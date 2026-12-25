@@ -5,6 +5,7 @@ struct CoverView: View {
     let id: String?
     let side: CGFloat
     var icon = "music.note"
+    var corner: CGFloat?
 
     @Environment(AppServices.self) private var services
     @Environment(\.displayScale) private var scale
@@ -26,7 +27,7 @@ struct CoverView: View {
             }
         }
         .frame(width: side, height: side)
-        .clipShape(.rect(cornerRadius: side < 64 ? Corner.xs : Corner.md))
+        .clipShape(.rect(cornerRadius: corner ?? (side < 64 ? Corner.xs : Corner.md)))
         .accessibilityHidden(true)
         .task(id: Request(id: id, side: side, sync: services.sync.lastSync)) {
             let new = await services.artwork.image(id: id, points: side, scale: scale)
@@ -64,15 +65,7 @@ struct SongRow: View {
                 .accessibilityAddTraits(isCurrent ? .isSelected : [])
             if hasMenu {
                 Menu {
-                    QueueActions(songs: [song])
-                    EditActions(song: song)
-                    if let id = song.albumId {
-                        Button("Go to Album", systemImage: "square.stack") { navigator.open(.album(id: id)) }
-                    }
-                    if let id = song.artistId {
-                        Button("Go to Artist", systemImage: "music.mic") { navigator.open(.artist(id: id, albumID: song.albumId)) }
-                    }
-                    downloadAction
+                    SongMenu(song: song) { navigator.open($0) }
                 } label: {
                     Image(systemName: "ellipsis").font(.system(size: 17)).foregroundStyle(Palette.textSecondary).frame(width: 44, height: 44)
                         .contentShape(.rect)
@@ -80,16 +73,6 @@ struct SongRow: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("More for \(song.title)")
             }
-        }
-    }
-
-    /// Nothing for a song that is here because of its album or playlist.
-    @ViewBuilder private var downloadAction: some View {
-        let target = FfiPinTarget.track(id: song.id)
-        if services.downloads.collections[target] != nil {
-            Button("Remove Download", systemImage: "xmark.circle") { services.removeDownload(target) }
-        } else if !services.downloads.songIDs.contains(song.id) {
-            Button("Download", systemImage: "arrow.down.circle") { services.download(target) }
         }
     }
 
@@ -126,6 +109,29 @@ struct SongRow: View {
     private var length: some View {
         Text(playingTime(song.durationSecs)).role(.mono).foregroundStyle(Palette.textSecondary)
             .accessibilityLabel(spokenTime(song.durationSecs))
+    }
+}
+
+/// Everything that can be done with a song.
+struct SongMenu: View {
+    let song: FfiTrack
+    let open: (Route) -> Void
+    @Environment(AppServices.self) private var services
+
+    var body: some View {
+        QueueActions(songs: [song])
+        EditActions(song: song)
+        if let id = song.albumId { Button("Go to Album", systemImage: "square.stack") { open(.album(id: id)) } }
+        if let id = song.artistId {
+            Button("Go to Artist", systemImage: "music.mic") { open(.artist(id: id, albumID: song.albumId)) }
+        }
+        // Nothing for a song that is here because of its album or playlist.
+        let target = FfiPinTarget.track(id: song.id)
+        if services.downloads.collections[target] != nil {
+            Button("Remove Download", systemImage: "xmark.circle") { services.removeDownload(target) }
+        } else if !services.downloads.songIDs.contains(song.id) {
+            Button("Download", systemImage: "arrow.down.circle") { services.download(target) }
+        }
     }
 }
 
