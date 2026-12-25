@@ -287,6 +287,14 @@ final class EditServiceTests {
         #expect(edits.deck.map(\.id) == ["pick1"])
     }
 
+    @Test func theNextAccountDoesNotSeeTheSongsOfThisOne() async throws {
+        await makeDiscovery()
+        let song = try song
+        await edits.setHeart(song, true)
+        await edits.close()
+        #expect(edits.deck.isEmpty && edits.pick(for: song) == nil && !edits.isHearted(song))
+    }
+
     @Test func aSongDecidedElsewhereSendsNothing() async throws {
         await makeDiscovery()
         let song = try song

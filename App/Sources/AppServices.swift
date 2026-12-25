@@ -54,7 +54,7 @@ final class AppServices {
         session.beforeClosing = { [keeper, edits, recorder] in
             // The last changes can still go out, and the next account must be able to sign in.
             if connection.settings.isOfflineOnly { sync.setOfflineOnly(false) }
-            await edits.sendDrop()
+            await edits.close()
             downloads.stop()
             await keeper.close()
             // Closing stopped the music, which records and sends the last place.

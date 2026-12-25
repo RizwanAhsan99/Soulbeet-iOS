@@ -193,6 +193,17 @@ final class EditService {
         await sending?.value
     }
 
+    /// Call before the library closes.
+    func close() async {
+        await sendDrop()
+        // The next account must not see them.
+        known = [:]
+        waiting = []
+        hearts = [:]
+        ratings = [:]
+        question = nil
+    }
+
     private func send() {
         guard let song = dropped else { return }
         undoTimer?.cancel()
