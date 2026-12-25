@@ -41,6 +41,13 @@ struct LyricsStoreTests {
         #expect(words(store) == ["New"])
     }
 
+    /// The player can go on while the page is closed.
+    @Test func anotherSongsLyricsAreNeverShown() async throws {
+        let (_, store) = try await start()
+        await store.show(.fake("a"))
+        #expect(store.state(of: "a") == store.state && store.state(of: "b") == .loading)
+    }
+
     @Test func asksOnceForASong() async throws {
         let (bench, store) = try await start()
         await store.show(.fake("a"))

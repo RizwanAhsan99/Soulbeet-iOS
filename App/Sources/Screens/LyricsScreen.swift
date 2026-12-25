@@ -15,7 +15,7 @@ struct LyricsScreen: View {
         let song = services.player.currentSong
         NavigationStack {
             Group {
-                switch services.lyrics.state {
+                switch services.lyrics.state(of: song?.id) {
                 case .loading: ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 case .found(let lyrics):
                     // Another song starts at its first line.

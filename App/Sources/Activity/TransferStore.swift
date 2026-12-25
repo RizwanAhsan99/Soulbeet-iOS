@@ -35,6 +35,7 @@ final class TransferStore {
     }
 
     func refresh() async {
+        failure = nil
         let before = lists
         guard let core = core(), let new = try? await core.transferSnapshot(), lists == before else { return }
         received(new)

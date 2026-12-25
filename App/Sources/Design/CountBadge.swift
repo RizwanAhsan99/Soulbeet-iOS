@@ -23,10 +23,14 @@ struct CountBadge: View {
 struct CountedIcon: View {
     let icon: String
     let count: Int
+    @Environment(AppServices.self) private var services
 
     var body: some View {
+        let side: CGFloat? = services.connection.settings.look == .classic ? 44 : nil
         // The bar has a fixed height, so the icon does not grow with the text.
         Image(systemName: icon).font(.system(size: 20))
             .overlay(alignment: .topTrailing) { CountBadge(count: count).fixedSize().offset(x: 10, y: -9) }
+            // In Liquid Glass, iOS gives the buttons their size.
+            .frame(minWidth: side, minHeight: side).contentShape(.rect)
     }
 }

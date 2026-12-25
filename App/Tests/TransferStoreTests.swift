@@ -54,6 +54,16 @@ struct TransferStoreTests {
         #expect(store.failure == nil)
     }
 
+    @Test func aNewLookForgetsAnOldFailure() async {
+        let group = FfiTransferGroup.fake("g", items: [.fake("a")])
+        let store = await open(.fake([group]))
+        core.answers.stopError = .Http(detail: "")
+        await store.stop(group)
+        #expect(store.failure != nil)
+        await store.refresh()
+        #expect(store.failure == nil)
+    }
+
     @Test func removesWhatTheCoreAllows() async {
         let group = FfiTransferGroup.fake("g", .failed, items: [.fake("a", .failed), .fake("b", .failed)], removable: ["b"])
         let store = await open(.fake([group]))

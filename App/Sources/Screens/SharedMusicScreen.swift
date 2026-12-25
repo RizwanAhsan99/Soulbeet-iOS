@@ -8,6 +8,7 @@ struct SharedMusicScreen: View {
     let close: () -> Void
     @Environment(AppServices.self) private var services
     @Environment(Navigator.self) private var navigator
+    @Environment(\.scenePhase) private var phase
     @State private var share: FfiShareBatchDetail?
     @State private var songs: [String: FfiTrack] = [:]
     @State private var album: String?
@@ -17,6 +18,7 @@ struct SharedMusicScreen: View {
     private struct Request: Equatable {
         let moment: AppServices.Moment
         let attempt: Int
+        let isOnScreen: Bool
     }
 
     var body: some View {
@@ -35,10 +37,10 @@ struct SharedMusicScreen: View {
             }
         }
         .pageTop("Shared Music")
-        .task(id: Request(moment: services.moment, attempt: attempt)) {
+        .task(id: Request(moment: services.moment, attempt: attempt, isOnScreen: phase != .background)) {
             await load()
-            // The server still adds some of them to its library.
-            while let share, share.indexingCount > 0, !Task.isCancelled {
+            // The server still adds some of them to its library. Music can keep the app running in the background.
+            while phase != .background, let share, share.indexingCount > 0, !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(10)) } catch { return }
                 await load()
             }

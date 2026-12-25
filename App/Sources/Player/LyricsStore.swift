@@ -16,11 +16,14 @@ final class LyricsStore {
     private(set) var state = State.loading
     /// Nil for a song without lyrics.
     @ObservationIgnored private var known: [String: Lyrics?] = [:]
-    @ObservationIgnored private var song: FfiTrack?
+    private var song: FfiTrack?
     @ObservationIgnored private var account = 0
     private let reader: ServerReader
 
     init(reader: ServerReader) { self.reader = reader }
+
+    /// Another song can play before this store hears of it.
+    func state(of songID: String?) -> State { song?.id == songID ? state : .loading }
 
     func show(_ song: FfiTrack?) async {
         self.song = song
