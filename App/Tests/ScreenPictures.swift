@@ -8,6 +8,7 @@ import Testing
 @MainActor
 final class Stage {
     let core = FakeCore()
+    let engine = FakeEngine()
     let services: AppServices
     let account: Account
     private let folder = URL.temporaryDirectory.appending(path: "Stage-\(UUID().uuidString)")
@@ -27,7 +28,8 @@ final class Stage {
         let settings = AppSettings()
         settings.lookChoice = look
         services = AppServices(
-            session: SessionService(store: store, cores: FakeCores(core), stepLimit: .milliseconds(200)), settings: settings)
+            session: SessionService(store: store, cores: FakeCores(core), stepLimit: .milliseconds(200)), settings: settings,
+            engine: engine)
         await services.session.start()
         await services.sync.syncNow()
     }
@@ -37,14 +39,14 @@ final class Stage {
         try? FileManager.default.removeItem(at: folder)
     }
 
-    func show(_ view: some View, size: DynamicTypeSize = .large) async throws {
+    func show(_ view: some View, size: DynamicTypeSize = .large, most: Int = 40) async throws {
         let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let window = UIWindow(windowScene: scene)
         window.rootViewController = UIHostingController(
             rootView: view.appStyle().environment(services).environment(Navigator()).environment(\.dynamicTypeSize, size))
         window.isHidden = false
         self.window = window
-        try await settle()
+        try await settle(most: most)
     }
 
     /// As after a restart: in the player, but not playing.
@@ -55,20 +57,22 @@ final class Stage {
         services.player.restore(queue, songs: songs, position: 60)
     }
 
-    /// Waits until two pictures in a row are the same.
-    func settle() async throws {
+    /// Waits until two pictures in a row are the same, or for `most` pictures where a text keeps moving.
+    func settle(most: Int = 40) async throws {
         var last: Data?
-        for _ in 0..<40 {
+        for _ in 0..<most {
             try await Task.sleep(for: .milliseconds(150))
-            let next = picture()?.pngData()
+            let next = picture(scale: 1)?.cgImage?.dataProvider?.data as Data?
             if next != nil, next == last { return }
             last = next
         }
     }
 
-    func picture() -> UIImage? {
+    func picture(scale: CGFloat? = nil) -> UIImage? {
         guard let window else { return nil }
-        return UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+        let format = UIGraphicsImageRendererFormat.preferred()
+        if let scale { format.scale = scale }
+        return UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
     }
@@ -237,21 +241,47 @@ struct ScreenPictures {
         try stage.save("end-\(look)-\(route == .section(.songs) ? "songs" : "album")")
     }
 
-    /// A library song with a long title, a new song with a long title, and a new song on its last day.
-    @Test(arguments: [1, 7, 6], [DynamicTypeSize.large, .accessibility5])
-    func nowPlaying(song: Int, size: DynamicTypeSize) async throws {
+    @Test func anotherLookKeepsTabAndPages() async throws {
         let stage = try await Stage()
+        let navigator = Navigator()
+        navigator.select(.discover)
+        navigator.open(.album(id: "album1"))
+        try await stage.show(MainScreen(account: stage.account, navigator: navigator))
+        for look in [Look.classic, .glass] {
+            stage.services.connection.settings.lookChoice = look
+            try await stage.settle()
+            #expect(navigator.area == .discover && navigator.path(of: .discover) == [.album(id: "album1")])
+        }
+    }
+}
+
+/// Pages that stand alone or cover others. They run on another simulator, to save time.
+@MainActor
+@Suite(.timeLimit(.minutes(2)))
+struct SheetPictures {
+    /// Songs with long titles in the library, new, in Japanese and in Arabic, and a new song on its last day.
+    @Test(arguments: [1, 7, 6, 13, 19], [DynamicTypeSize.large, .accessibility5])
+    func nowPlaying(song: Int, size: DynamicTypeSize) async throws {
+        let stage = try await Stage {
+            $0.songs[13].title = "夜明け前の静かな港で聞こえる古い歌とその長い余韻について"
+            $0.songs[13].artistName = "静かな港の楽団と友人たち、そして遠い街から来た多くのゲスト歌手"
+            $0.songs[19].title = "أغنية طويلة جدا عن الميناء الهادئ في الصباح الباكر"
+        }
         stage.core.answers.files = ["s1"]
         await stage.services.downloads.refresh()
         await stage.services.edits.refresh()
-        #expect((stage.services.edits.pick(for: stage.core.answers.songs[song]) != nil) == (song != 1))
+        #expect((stage.services.edits.pick(for: stage.core.answers.songs[song]) != nil) == [6, 7].contains(song))
         stage.load(song: song)
         // A sheet leaves some of the screen free.
-        try await stage.show(NowPlayingScreen(tint: RGB(0x30B0C7)) { _ in }.padding(.top, 12), size: size)
+        try await stage.show(NowPlayingScreen(tint: RGB(0x30B0C7)) { _ in }.padding(.top, 12), size: size, most: 10)
         let overflow = try stage.overflow()
         #expect(overflow.width <= 0.5)
         if size == .large { #expect(overflow.height <= 0.5, "It must fit without scrolling.") }
         try stage.save("player-\(song)-\(size)")
+        stage.services.player.resume()
+        try await stage.settle(most: 6)
+        #expect(stage.services.player.isActive)
+        try stage.save("player-\(song)-\(size)-playing")
     }
 
     @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
@@ -275,19 +305,6 @@ struct ScreenPictures {
             try await stage.show(page, size: size)
             #expect(try stage.overflow().width <= 0.5, "\(name)")
             try stage.save("\(name)-\(look)-\(size)")
-        }
-    }
-
-    @Test func anotherLookKeepsTabAndPages() async throws {
-        let stage = try await Stage()
-        let navigator = Navigator()
-        navigator.select(.discover)
-        navigator.open(.album(id: "album1"))
-        try await stage.show(MainScreen(account: stage.account, navigator: navigator))
-        for look in [Look.classic, .glass] {
-            stage.services.connection.settings.lookChoice = look
-            try await stage.settle()
-            #expect(navigator.area == .discover && navigator.path(of: .discover) == [.album(id: "album1")])
         }
     }
 }

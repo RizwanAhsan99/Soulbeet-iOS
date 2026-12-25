@@ -12,7 +12,7 @@ struct BottomPanel: View {
             if hasPlayer {
                 PlayerRow(coverSide: 38, open: open).padding(.horizontal, 22).frame(minHeight: 50)
                 // A new song ends a drag that began in the one before.
-                ProgressBar(style: .panel).id(services.player.queue.current?.id).padding(.horizontal, 22)
+                ProgressBar().id(services.player.queue.current?.id).padding(.horizontal, 22)
                 Rectangle().fill(Palette.border).frame(height: 1).padding(.horizontal, 22)
             }
             TabRow()

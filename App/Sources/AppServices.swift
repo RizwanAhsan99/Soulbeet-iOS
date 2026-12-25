@@ -22,7 +22,10 @@ final class AppServices {
 
     private var hasSongs = false
 
-    init(session: SessionService = SessionService(), settings: AppSettings = AppSettings(defaults: .standard)) {
+    init(
+        session: SessionService = SessionService(), settings: AppSettings = AppSettings(defaults: .standard),
+        engine: any AudioEngine = QueueEngine()
+    ) {
         self.session = session
         let connection = Connection(settings: settings)
         self.connection = connection
@@ -34,7 +37,7 @@ final class AppServices {
         discoveryPlays = DiscoveryPlays { session.core }
         let downloads = DownloadService(session: session, connection: connection, library: library)
         self.downloads = downloads
-        player = PlayerService(session: session, sync: sync, library: library, connection: connection)
+        player = PlayerService(session: session, sync: sync, library: library, connection: connection, engine: engine)
         edits = EditService(library: library, tell: { [player] in player.tell($0) }) { session.core }
         edits.onDropped = { [player] id in
             player.forget(id)

@@ -1,6 +1,9 @@
 import SoulbeetCore
 import SwiftUI
 
+/// Smaller while the music is paused.
+func coverScale(isActive: Bool, reducesMotion: Bool) -> CGFloat { isActive || reducesMotion ? 1 : 0.73 }
+
 struct NowPlayingScreen: View {
     /// The color of the cover.
     let tint: RGB?
@@ -9,6 +12,7 @@ struct NowPlayingScreen: View {
     @Environment(AppServices.self) private var services
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
     @State private var isShowingQueue = false
 
     var body: some View {
@@ -22,14 +26,16 @@ struct NowPlayingScreen: View {
                     VStack(spacing: 0) {
                         CoverView(
                             id: player.currentSong?.coverArtId,
-                            side: max(0, min(space.size.width - 48, space.size.height * (textSize.isAccessibilitySize ? 0.25 : isPick ? 0.32 : 0.42))),
+                            side: max(0, min(space.size.width - 48, space.size.height * (textSize.isAccessibilitySize ? 0.25 : isPick ? 0.36 : 0.48))),
                             corner: Corner.lg
                         )
                         .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
+                        .scaleEffect(coverScale(isActive: player.isActive, reducesMotion: reducesMotion))
+                        .animation(.spring(duration: 0.45, bounce: 0.2), value: player.isActive)
                         Spacer(minLength: 12)
                         if let song = player.currentSong { about(song) }
                         // A new song ends a drag that began in the one before.
-                        ProgressBar().id(player.queue.current?.id)
+                        ProgressBar { if let song = player.currentSong { tags(song) } }.id(player.queue.current?.id)
                         Spacer(minLength: 8)
                         if let song = player.currentSong {
                             opinion(song, isPick: isPick)
@@ -83,32 +89,32 @@ struct NowPlayingScreen: View {
         // High enough to tap, with the two texts close together.
         VStack(alignment: .leading, spacing: 2) {
             Button { song.albumId.map { open(.album(id: $0)) } } label: {
-                Text(song.title).role(.titleLarge).foregroundStyle(Palette.text)
+                ScrollingText(song.title, role: .titleLarge).foregroundStyle(Palette.text)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .bottomLeading).contentShape(.rect)
             }
             .disabled(song.albumId == nil)
             .accessibilityHint("Opens the album")
             Button { song.artistId.map { open(.artist(id: $0, albumID: song.albumId)) } } label: {
-                Text(song.albumName.isEmpty ? song.artistName : "\(song.artistName) · \(song.albumName)")
-                    .role(.body).foregroundStyle(Palette.textOnTint)
+                ScrollingText(song.artistName, role: .body).foregroundStyle(Palette.textOnTint)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .topLeading).contentShape(.rect)
             }
             .disabled(song.artistId == nil)
             .accessibilityHint("Opens the artist")
-            HStack(spacing: 6) {
-                if services.downloads.songIDs.contains(song.id) {
-                    Tag(text: "DOWNLOADED", color: Palette.green, fill: Palette.greenSurface).accessibilityLabel("Downloaded")
-                }
-                if song.isDiscovery { DiscoveryLabel(song: song) }
-            }
-            // Into the room below the short line above.
-            .padding(.top, textSize.isAccessibilitySize ? 0 : -14)
         }
         .buttonStyle(.plain)
         .multilineTextAlignment(.leading)
-        .lineLimit(2)
         // Any larger, and the buttons would leave the screen.
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+    }
+
+    private func tags(_ song: FfiTrack) -> some View {
+        HStack(spacing: 6) {
+            if services.downloads.songIDs.contains(song.id) {
+                Tag(text: "DOWNLOADED", color: Palette.green, fill: Palette.greenSurface).accessibilityLabel("Downloaded")
+            }
+            if song.isDiscovery { DiscoveryLabel(song: song) }
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
 
     /// Favorite & Keep takes the place of the heart while a song waits for a decision.
