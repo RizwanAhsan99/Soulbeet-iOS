@@ -59,49 +59,19 @@ struct ArtistsList: View {
 }
 
 struct SongsList: View {
-    private enum Order: String, CaseIterable {
-        case title = "Title"
-        case artist = "Artist"
-        case recent = "Recently Added"
-
-        var sort: FfiTrackSort {
-            switch self {
-            case .title: .title
-            case .artist: .artist
-            case .recent: .recentlyAdded
-            }
-        }
-    }
-
     @Environment(AppServices.self) private var services
-    @AppStorage("songOrder") private var order = Order.title
 
     var body: some View {
-        Loaded(emptyText: "No Songs", emptyIcon: "music.note", load: allSongs, isEmpty: \.isEmpty) { songs in
+        let order = services.choices.order(of: .songs)
+        Loaded(
+            emptyText: "No Songs", emptyIcon: "music.note", order: order, load: { try await services.library.songs(by: order) },
+            isEmpty: \.isEmpty
+        ) { songs in
             PlainList {
                 PlayRow(songs: songs)
+                SortRow(list: .songs)
                 SongRows(songs: songs)
             }
-        }
-        // A new order starts at the top again.
-        .id(order)
-        .pageActions {
-            Menu("Sort", systemImage: "arrow.up.arrow.down") {
-                Picker("Sort", selection: $order) {
-                    ForEach(Order.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }
-            }
-        }
-    }
-
-    private func allSongs() async throws -> [FfiTrack] {
-        var songs: [FfiTrack] = []
-        var page = 0
-        while true {
-            let next = try await services.library.songs(sort: order.sort, ascending: order != .recent, page: page)
-            songs += next.tracks
-            page += 1
-            if next.tracks.isEmpty || songs.count >= next.totalCount { return songs }
         }
     }
 }
@@ -151,10 +121,14 @@ struct FavoritesList: View {
     @Environment(AppServices.self) private var services
 
     var body: some View {
-        Loaded(emptyText: "No Favorites", emptyIcon: "heart", load: services.library.favorites, isEmpty: \.isEmpty) {
-            songs in
+        let order = services.choices.order(of: .favorites)
+        Loaded(
+            emptyText: "No Favorites", emptyIcon: "heart", order: order,
+            load: { sorted(try await services.library.favorites(), by: order, given: .newestFirst) }, isEmpty: \.isEmpty
+        ) { songs in
             PlainList {
                 PlayRow(songs: songs)
+                SortRow(list: .favorites)
                 SongRows(songs: songs)
             }
         }

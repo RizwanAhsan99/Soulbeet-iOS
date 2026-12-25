@@ -25,9 +25,21 @@ struct LibraryStoreTests {
         #expect(found.localTracks.isEmpty && core.journal.all.isEmpty)
     }
 
-    @Test func pagesHold500Songs() async throws {
-        _ = try await library.songs(sort: .title, ascending: true, page: 2)
-        #expect(core.journal.all == ["songs 1000+500"])
+    @Test func readsEveryPageOfSongs() async throws {
+        core.answers.listsSongs = true
+        core.answers.songs = (0..<1001).map { .fake("s\($0)") }
+        #expect(try await library.songs(by: ListOrder(key: .title)).count == 1001)
+        #expect(core.journal.all == ["songs title up 0+500", "songs title up 500+500", "songs title up 1000+500"])
+    }
+
+    @Test(arguments: [
+        (SortKey.title, "title up", "title down"), (.artist, "artist up", "artist down"), (.album, "album up", "album down"),
+        (.recentlyAdded, "recentlyAdded down", "recentlyAdded up"),
+    ])
+    func asksTheCoreForTheChosenOrder(key: SortKey, forwards: String, reversed: String) async throws {
+        _ = try await library.songs(by: ListOrder(key: key))
+        _ = try await library.songs(by: ListOrder(key: key, isReversed: true))
+        #expect(core.journal.all == ["songs \(forwards) 0+500", "songs \(reversed) 0+500"])
     }
 
     @Test func withoutALibraryThereIsNothing() async throws {

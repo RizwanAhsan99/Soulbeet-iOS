@@ -432,7 +432,7 @@ final class FakeCore: SessionCore {
         query: String?, sort: FfiTrackSort, ascending: Bool, offlineOnly: Bool, starredOnly: Bool, limit: UInt32,
         offset: UInt32
     ) async throws -> FfiTrackPage {
-        journal.add("songs \(offset)+\(limit)")
+        journal.add("songs \(sort) \(ascending ? "up" : "down") \(offset)+\(limit)")
         let songs = answers.listsSongs ? answers.songs : []
         return FfiTrackPage(tracks: Array(songs.dropFirst(Int(offset)).prefix(Int(limit))), totalCount: numericCast(songs.count))
     }

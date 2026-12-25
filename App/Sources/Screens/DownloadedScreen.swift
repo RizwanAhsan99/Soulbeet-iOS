@@ -8,10 +8,12 @@ struct DownloadedList: View {
     private struct Request: Equatable {
         let targets: Set<FfiPinTarget>
         let moment: AppServices.Moment
+        let order: ListOrder
     }
 
     var body: some View {
         let downloads = services.downloads
+        let order = services.choices.order(of: .downloaded)
         CardList {
             Section {
                 StorageRow()
@@ -22,6 +24,7 @@ struct DownloadedList: View {
             if downloads.collections.isEmpty {
                 Text("Albums, playlists and songs you download appear here.").foregroundStyle(Palette.textSecondary)
             }
+            if !kept.isEmpty { SortRow(list: .downloaded).listRowBackground(Color.clear) }
             if downloads.keepsFavorites {
                 Section { row(.starred, "Favorites", cover: nil, icon: "heart.fill", route: .section(.favorites)) }
             }
@@ -63,8 +66,8 @@ struct DownloadedList: View {
             }
         }
         .refreshable { await services.sync.syncNow() }
-        .task(id: Request(targets: Set(downloads.collections.keys), moment: services.moment)) {
-            if let new = try? await services.library.downloaded(), !Task.isCancelled { kept = new }
+        .task(id: Request(targets: Set(downloads.collections.keys), moment: services.moment, order: order)) {
+            if let new = try? await services.library.downloaded(), !Task.isCancelled { kept = new.sorted(by: order) }
         }
     }
 

@@ -234,7 +234,9 @@ struct ScreenPictures {
 
     @Test(arguments: Look.allCases)
     func collections(look: Look) async throws {
-        let stage = try await Stage(look: look)
+        let stage = try await Stage(look: look) {
+            $0.pins = [.album(id: "album4"), .album(id: "album1"), .playlist(id: "Road Trip"), .track(id: "s3"), .track(id: "s2")]
+        }
         let sections = LibrarySection.allCases.map { ($0.rawValue, Route.section($0)) }
         let pages = [
             ("album", Route.album(id: "album1")), ("artist", .artist(id: "artist1", albumID: "album1")),
@@ -387,6 +389,20 @@ struct SheetPictures {
         await failed.services.activity.load(.imports)
         try await failed.show(NavigationStack { ActivityScreen(section: .imports) }, size: size)
         try failed.save("server-failed-\(look)-\(size)")
+    }
+
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func sortPanel(look: Look, size: DynamicTypeSize) async throws {
+        let stage = try await Stage(look: look)
+        stage.services.choices.choose(.title, for: .songs)
+        let lists: [(String, SortedList)] = [
+            ("songs", .songs), ("downloaded", .downloaded), ("playlist", .playlist(id: "p", isMix: false)),
+        ]
+        for (name, list) in lists {
+            try await stage.show(SortPanel(list: list) {}, size: size)
+            #expect(try stage.overflow().width <= 0.5, "\(name)")
+            try stage.save("sort-\(name)-\(look)-\(size)")
+        }
     }
 
     @Test(arguments: Look.allCases)

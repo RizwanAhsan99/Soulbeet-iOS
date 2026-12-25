@@ -32,13 +32,25 @@ final class LibraryStore {
     }
     func favorites() async throws -> [FfiTrack] { shown(try await core()?.listStarredTracks() ?? []) }
 
-    func songs(sort: FfiTrackSort, ascending: Bool, page: Int) async throws -> FfiTrackPage {
-        guard let core = core() else { return FfiTrackPage(tracks: [], totalCount: 0) }
-        var page = try await core.listTracks(
-            query: nil, sort: sort, ascending: ascending, offlineOnly: false, starredOnly: false,
-            limit: UInt32(Self.pageSize), offset: UInt32(page * Self.pageSize))
-        page.tracks = shown(page.tracks)
-        return page
+    /// All of them. The core sorts, because only it knows when a song was added.
+    func songs(by order: ListOrder) async throws -> [FfiTrack] {
+        guard let core = core() else { return [] }
+        let (sort, startsLow): (FfiTrackSort, Bool) =
+            switch order.key {
+            case .artist: (.artist, true)
+            case .album: (.album, true)
+            case .recentlyAdded, .recentlyDownloaded: (.recentlyAdded, false)
+            case .year: (.year, false)
+            case .title, .custom: (.title, true)
+            }
+        var songs: [FfiTrack] = []
+        while true {
+            let page = try await core.listTracks(
+                query: nil, sort: sort, ascending: startsLow != order.isReversed, offlineOnly: false, starredOnly: false,
+                limit: UInt32(Self.pageSize), offset: UInt32(songs.count))
+            songs += page.tracks
+            if page.tracks.isEmpty || songs.count >= page.totalCount { return shown(songs) }
+        }
     }
 
     func album(id: String) async throws -> (album: FfiAlbum, songs: [FfiTrack])? {
@@ -98,6 +110,13 @@ final class LibraryStore {
         var playlists: [FfiPlaylist] = []
         /// Only those kept by themselves.
         var songs: [FfiTrack] = []
+        var isEmpty: Bool { albums.isEmpty && playlists.isEmpty && songs.isEmpty }
+
+        func sorted(by order: ListOrder) -> Kept {
+            Kept(
+                albums: Soulbeet.sorted(albums, by: order), playlists: Soulbeet.sorted(playlists, by: order),
+                songs: Soulbeet.sorted(songs, by: order, given: .newestFirst))
+        }
     }
 
     func downloaded() async throws -> Kept {
