@@ -10,9 +10,12 @@ final class DownloadStorage: SharedAudioStorage {
     private static let prefix = "content://\(name)/"
     private static let unfinished = "partial"
     private let folder: URL
+    /// The folder of this library, not only its name.
+    private let library: Int?
 
     init(folder: URL) {
         self.folder = folder
+        library = Self.number(of: folder.deletingLastPathComponent())
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         for file in files where file.pathExtension == Self.unfinished {
             try? FileManager.default.removeItem(at: file)
@@ -37,7 +40,11 @@ final class DownloadStorage: SharedAudioStorage {
         let address = "\(Self.prefix)\(id).\(format)"
         guard let final = fileURL(for: address) else { return nil }
         do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            // A song can arrive after its library was deleted, or after the next account's took its place.
+            guard library != nil, Self.number(of: folder.deletingLastPathComponent()) == library else { return nil }
+            if !FileManager.default.fileExists(atPath: folder.path) {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            }
             try FileManager.default.copyItem(at: URL(filePath: sourcePath), to: copy)
             try FileManager.default.setAttributes(
                 [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: copy.path)
@@ -73,6 +80,10 @@ final class DownloadStorage: SharedAudioStorage {
         } catch {
             return false
         }
+    }
+
+    private static func number(of folder: URL) -> Int? {
+        try? FileManager.default.attributesOfItem(atPath: folder.path)[.systemFileNumber] as? Int
     }
 
     private static func isFormat(_ text: some StringProtocol) -> Bool {

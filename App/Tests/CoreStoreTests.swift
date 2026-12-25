@@ -33,6 +33,21 @@ struct CoreStoreTests {
         try store.deleteEverything()
     }
 
+    @Test(arguments: [nil, 8_589_934_592] as [UInt64?])
+    func opensWithTheSavedLimit(saved: UInt64?) async throws {
+        let name = folder.lastPathComponent
+        defer {
+            try? FileManager.default.removeItem(at: folder)
+            UserDefaults().removePersistentDomain(forName: name)
+        }
+        if let saved { UserDefaults(suiteName: name)?.set(saved, forKey: "storageLimit") }
+        var store = store
+        store.settings = name
+        let core = try await store.open(session)
+        #expect(try await core.cachePolicy().maxBytes == saved ?? 4_294_967_296)
+        try await core.shutdown()
+    }
+
     @Test func keepsADamagedLibrary() async throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         try FileManager.default.createDirectory(at: store.data, withIntermediateDirectories: true)

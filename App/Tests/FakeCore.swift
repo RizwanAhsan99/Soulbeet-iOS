@@ -36,6 +36,19 @@ final class FakeCore: SessionCore {
         var saved: FfiPersistedPlaybackSession?
         var isDiscovery: Bool? = false
         var history: FfiDiscoveryHistory?
+
+        // Downloads
+        var members: [FfiPinTarget: [String]] = [:]
+        var pins: [FfiPinTarget] = []
+        var files: Set<String> = []
+        /// Used up one by one.
+        var downloadErrors: [String: [FfiError]] = [:]
+        /// Songs that failed a moment ago.
+        var paused: Set<String> = []
+        var holdsDownloads = false
+        var maxBytes: UInt64 = 4_294_967_296
+        var limitErrors: [FfiError] = []
+        var retryAt: Int64?
     }
 
     let journal: Journal
@@ -74,11 +87,103 @@ final class FakeCore: SessionCore {
     func outboxSummary() async throws -> FfiOutboxSummary { try answers.summary.get() }
 
     func listOfflineTracks() async throws -> [FfiDownloadOutcome] {
-        (0..<answers.downloads).map {
-            FfiDownloadOutcome(
-                trackId: "\($0)", localPath: "", format: "flac", bitRate: nil, sizeBytes: 1, pinned: true,
-                pinSource: nil, downloadedAt: 0, lastAccessedAt: 0)
+        ((0..<answers.downloads).map(String.init) + answers.files.sorted()).map(Self.file)
+    }
+
+    private static func file(_ id: String) -> FfiDownloadOutcome {
+        FfiDownloadOutcome(
+            trackId: id, localPath: "", format: "flac", bitRate: nil, sizeBytes: 1, pinned: true,
+            pinSource: nil, downloadedAt: 0, lastAccessedAt: 0)
+    }
+
+    // MARK: Downloads
+
+    func pin(target: FfiPinTarget) async throws -> [String] {
+        journal.add("pin \(target.name)")
+        return state.withLock { answers in
+            let songs = answers.members[target] ?? []
+            answers.pins.removeAll { $0 == target }
+            answers.pins.append(target)
+            answers.paused.subtract(songs)
+            return songs.filter { !answers.files.contains($0) }
         }
+    }
+
+    func unpin(target: FfiPinTarget) async throws -> UInt64 {
+        journal.add("unpin \(target.name)")
+        state.withLock { answers in
+            answers.pins.removeAll { $0 == target }
+            answers.paused = []
+        }
+        return 0
+    }
+
+    func clearUnpinnedCache() async throws -> UInt64 {
+        journal.add("clear unpinned")
+        return state.withLock { answers in
+            let kept = Set(answers.pins.flatMap { answers.members[$0] ?? [] })
+            let before = answers.files.count
+            answers.files.formIntersection(kept)
+            return UInt64(before - answers.files.count)
+        }
+    }
+
+    func listPinnedTargets() async throws -> [FfiPinState] { answers.pins.map { FfiPinState(target: $0, pinnedAt: 0) } }
+
+    func pendingManualPinTracks(target: FfiPinTarget) async throws -> FfiPendingPin {
+        let answers = answers
+        guard answers.pins.contains(target) else { return FfiPendingPin(missing: [], due: [], incomplete: false) }
+        let missing = (answers.members[target] ?? []).filter { !answers.files.contains($0) }
+        let due = missing.filter { !answers.paused.contains($0) }
+        return FfiPendingPin(missing: missing, due: due, incomplete: due.count < missing.count)
+    }
+
+    func nextPinRetryAt() async throws -> Int64? { answers.retryAt }
+
+    func downloadTrack(
+        trackId: String, profile: FfiAudioQualityProfile, pinned: Bool, pinSource: String?
+    ) async throws -> FfiDownloadOutcome {
+        journal.add("download \(trackId) \(Self.name(profile)) \(pinned)")
+        // Like the core, this does not notice that nobody waits any more.
+        while answers.holdsDownloads { try? await Task.detached { try await Task.sleep(for: .milliseconds(5)) }.value }
+        try state.withLock { answers in
+            if let error = answers.downloadErrors[trackId]?.first {
+                answers.downloadErrors[trackId]?.removeFirst()
+                switch error {
+                case .AudioStorageFull: answers.paused.formUnion(answers.members.values.joined())
+                case .Offline: break
+                default: answers.paused.insert(trackId)
+                }
+                throw error
+            }
+            answers.files.insert(trackId)
+        }
+        return Self.file(trackId)
+    }
+
+    func cacheStats() async throws -> FfiCacheStats {
+        let answers = answers
+        return FfiCacheStats(
+            totalAudioBytes: UInt64(answers.files.count), pinnedAudioBytes: UInt64(answers.files.count),
+            unpinnedAudioBytes: 0, cachedTrackCount: UInt64(answers.files.count),
+            pinnedTrackCount: UInt64(answers.files.count), totalCoverArtBytes: 0, cachedCoverArtCount: 0,
+            maxAudioBytes: answers.maxBytes)
+    }
+
+    func cachePolicy() async throws -> FfiCachePolicy {
+        FfiCachePolicy(
+            maxBytes: answers.maxBytes, coverArtMaxBytes: 0, wifiOnlyAutoCache: true, prefetchQueueCount: 0,
+            autoPinStarred: false, autoPinWeeklyRadar: false, autoPinActiveSeasonal: false, autoPinDriveMix: false)
+    }
+
+    func setCachePolicy(policy: FfiCachePolicy) async throws {
+        let error = state.withLock { $0.limitErrors.isEmpty ? nil : $0.limitErrors.removeFirst() }
+        if let error { throw error }
+        state.withLock { $0.maxBytes = policy.maxBytes }
+    }
+
+    private static func name(_ profile: FfiAudioQualityProfile) -> String {
+        if case .customTranscode(let format, let rate) = profile { "\(format)\(rate)" } else { "original" }
     }
 
     func libraryStats() async throws -> FfiLibraryStats { throw FfiError.Internal(detail: "not used in tests") }
@@ -119,8 +224,16 @@ final class FakeCore: SessionCore {
     func listStarredTracks() async throws -> [FfiTrack] { answers.songs.filter(\.starred) }
     func getAlbum(albumId: String) async throws -> FfiAlbum? { answers.albums.first { $0.id == albumId } }
     func getArtist(artistId: String) async throws -> FfiArtist? { answers.artists.first { $0.id == artistId } }
-    func listTracksByAlbum(albumId: String) async throws -> [FfiTrack] { answers.songs.filter { $0.albumId == albumId } }
-    func listTracksByPlaylist(playlistId: String) async throws -> [FfiTrack] { answers.songs }
+    func listTracksByAlbum(albumId: String) async throws -> [FfiTrack] {
+        let answers = answers
+        if let members = answers.members[.album(id: albumId)] { return answers.songs.filter { members.contains($0.id) } }
+        return answers.songs.filter { $0.albumId == albumId }
+    }
+    func listTracksByPlaylist(playlistId: String) async throws -> [FfiTrack] {
+        let answers = answers
+        guard let members = answers.members[.playlist(id: playlistId)] else { return answers.songs }
+        return answers.songs.filter { members.contains($0.id) }
+    }
 
     /// Like the core: each song once.
     func getTracksByIds(ids: [String]) async throws -> [FfiTrack] {
@@ -156,7 +269,7 @@ final class FakeCore: SessionCore {
             await Task.detached { try? await Task.sleep(for: .milliseconds(delay)) }.value
         }
         if let error { throw error }
-        let format = if case .customTranscode(let format, let rate) = profile { "\(format)\(rate)" } else { "original" }
+        let format = Self.name(profile)
         return .streamUrl(url: "https://example.com/\(id)/\(format)", format: format, bitRate: nil, headers: [])
     }
 
@@ -254,5 +367,16 @@ extension FfiClientBootstrap {
             userId: "u1", username: "alice", isAdmin: false, navidrome: navidrome, promoteThreshold: 4,
             autoDeleteEnabled: nil, discoveryEnabled: true, locale: nil, scrobbleDiscoveryPreviews: nil,
             scrobbleDiscoveryGeneration: nil)
+    }
+}
+
+extension FfiPinTarget {
+    var name: String {
+        switch self {
+        case .track(let id): "song:\(id)"
+        case .album(let id): "album:\(id)"
+        case .playlist(let id): "playlist:\(id)"
+        default: "\(self)"
+        }
     }
 }

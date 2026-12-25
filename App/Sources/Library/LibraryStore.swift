@@ -41,6 +41,15 @@ final class LibraryStore {
         try await core()?.listTracksByPlaylist(playlistId: id) ?? []
     }
 
+    func songs(in target: FfiPinTarget) async throws -> [FfiTrack] {
+        switch target {
+        case .track(let id): try await songs(ids: [id])
+        case .album(let id): try await core()?.listTracksByAlbum(albumId: id) ?? []
+        case .playlist(let id): try await songs(ofPlaylist: id)
+        default: []
+        }
+    }
+
     /// In the order given. Songs that are no longer in the library are left out.
     func songs(ids: [String]) async throws -> [FfiTrack] {
         let found = try await core()?.getTracksByIds(ids: ids) ?? []
@@ -55,10 +64,6 @@ final class LibraryStore {
     }
 
     func hasSongs() async -> Bool { (try? await core()?.libraryStats().trackCount) ?? 0 > 0 }
-
-    func downloadedIDs() async throws -> Set<String> {
-        Set(try await core()?.listOfflineTracks().map(\.trackId) ?? [])
-    }
 }
 
 extension FfiSearchResults {

@@ -43,6 +43,20 @@ protocol SessionCore: AnyObject, Sendable {
     func enqueueDiscoveryPlay(play: FfiDiscoveryPlay) async throws -> Bool
     func drainDiscoveryPlays() async throws -> Int64?
     func getOrFetchCoverArt(coverArtId: String, size: UInt32?) async throws -> String
+
+    func pin(target: FfiPinTarget) async throws -> [String]
+    func unpin(target: FfiPinTarget) async throws -> UInt64
+    func clearUnpinnedCache() async throws -> UInt64
+    func listPinnedTargets() async throws -> [FfiPinState]
+    func pendingManualPinTracks(target: FfiPinTarget) async throws -> FfiPendingPin
+    func nextPinRetryAt() async throws -> Int64?
+    /// Goes on when the task is cancelled.
+    func downloadTrack(
+        trackId: String, profile: FfiAudioQualityProfile, pinned: Bool, pinSource: String?
+    ) async throws -> FfiDownloadOutcome
+    func cacheStats() async throws -> FfiCacheStats
+    func cachePolicy() async throws -> FfiCachePolicy
+    func setCachePolicy(policy: FfiCachePolicy) async throws
 }
 
 extension SoulbeetCoreHandle: SessionCore {}
@@ -57,6 +71,15 @@ protocol CoreOpening: Sendable {
 struct CoreStore: CoreOpening {
     var data = URL.applicationSupportDirectory.appending(path: "Soulbeet", directoryHint: .isDirectory)
     var artwork = URL.cachesDirectory.appending(path: "Artwork", directoryHint: .isDirectory)
+
+    /// The name of the settings to use, or nil for the app's own.
+    var settings: String?
+
+    static func limit(in defaults: UserDefaults) -> UInt64 {
+        (defaults.object(forKey: "storageLimit") as? NSNumber)?.uint64Value ?? 4_294_967_296
+    }
+
+    static func setLimit(_ bytes: UInt64, in defaults: UserDefaults) { defaults.set(bytes, forKey: "storageLimit") }
 
     var storage: DownloadStorage { DownloadStorage(folder: data.appending(path: "Audio", directoryHint: .isDirectory)) }
 
@@ -75,7 +98,7 @@ struct CoreStore: CoreOpening {
                 platform: .android,  // The core has no iOS type.
                 offlineOnly: false,
                 cachePolicy: FfiCachePolicy(
-                    maxBytes: 4_294_967_296,
+                    maxBytes: Self.limit(in: settings.flatMap(UserDefaults.init(suiteName:)) ?? .standard),
                     coverArtMaxBytes: 268_435_456,
                     wifiOnlyAutoCache: true,
                     prefetchQueueCount: 0,
