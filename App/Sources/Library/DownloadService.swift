@@ -139,7 +139,7 @@ final class DownloadService {
     }
 
     private func loadMissing() async {
-        guard let core = library(isOpenFor: nil), case .signedIn = session.state, session.isConnected else { return }
+        guard let core = library(isOpenFor: nil), case .signedIn = session.state else { return }
         let targets = (try? await core.listPinnedTargets().map(\.target)) ?? []
         var isComplete = true
         // The core lists the newest first.
@@ -213,7 +213,8 @@ final class DownloadService {
     }
 
     private var reasonToWait: Pause? {
-        if !connection.isOnline { return .offline }
+        // The core gets the music server's details with the first sync.
+        if !connection.isOnline || !session.isConnected { return .offline }
         if connection.isLimited, !usesMobileData { return .needsWiFi }
         if freeSpace() < Self.reserve { return .phoneFull }
         return nil

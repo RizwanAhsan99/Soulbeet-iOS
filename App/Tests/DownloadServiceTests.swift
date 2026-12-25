@@ -134,6 +134,18 @@ final class DownloadServiceTests {
         try await eventually { downloads.collections[album] == .complete }
     }
 
+    /// The app started, and no sync worked so far.
+    @Test func saysSoWhenTheServerWasNeverReached() async throws {
+        core.answers.bootstrap = .failure(.Http(detail: ""))
+        let server = try #require(URL(string: "https://example.com"))
+        try await session.finish(
+            SignedIn(account: Account(server: server, userID: "u1", username: "alice"), token: "new"))
+        #expect(!session.isConnected)
+        try await downloads.download(album)
+        try await eventually { downloads.pause == .offline }
+        #expect(asked.isEmpty)
+    }
+
     @Test func aServerThatIsAwayStopsTheRound() async throws {
         core.answers.downloadErrors = ["a": [.Offline(detail: "")]]
         try await downloads.download(album)

@@ -182,7 +182,6 @@ struct SongRows: View {
 
 struct PlayButtons: View {
     let songs: [FfiTrack]
-    var hasMenu = false
     @Environment(AppServices.self) private var services
     @Environment(\.dynamicTypeSize) private var textSize
 
@@ -196,15 +195,23 @@ struct PlayButtons: View {
             Button { services.play(songs, shuffled: true) } label: {
                 Label("Shuffle", systemImage: "shuffle").frame(maxWidth: .infinity)
             }
-            if hasMenu {
-                Menu { QueueActions(songs: songs) } label: { Image(systemName: "ellipsis").frame(minHeight: 22) }
-                    .accessibilityLabel("More")
-            }
         }
         .buttonStyle(.bordered)
         .controlSize(.large)
         .listRowSeparator(.hidden)
         .disabled(songs.isEmpty)
+    }
+}
+
+extension View {
+    /// In the bar at the top.
+    fileprivate func collectionActions(_ target: FfiPinTarget, name: String, songs: [FfiTrack]) -> some View {
+        toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                DownloadButton(target: target, name: name)
+                Menu("More", systemImage: "ellipsis") { QueueActions(songs: songs) }
+            }
+        }
     }
 }
 
@@ -242,7 +249,7 @@ struct AlbumScreen: View {
                     PageHeader(
                         title: found.album.name, subtitle: subtitle(found.album), coverID: found.album.coverArtId,
                         icon: "square.stack")
-                    PlayButtons(songs: found.songs, hasMenu: true)
+                    PlayButtons(songs: found.songs)
                     let discs = Dictionary(grouping: found.songs) { $0.discNumber ?? 1 }.sorted { $0.key < $1.key }
                     ForEach(discs, id: \.key) { disc in
                         Section {
@@ -255,6 +262,7 @@ struct AlbumScreen: View {
                     }
                 }
                 .listStyle(.plain)
+                .collectionActions(.album(id: found.album.id), name: found.album.name, songs: found.songs)
             }
         }
         .navigationBarTitleDisplayMode(.inline)
@@ -293,10 +301,11 @@ struct PlaylistScreen: View {
             load: { try await services.library.songs(ofPlaylist: id) }, isEmpty: \.isEmpty
         ) { songs in
             List {
-                PlayButtons(songs: songs, hasMenu: true)
+                PlayButtons(songs: songs)
                 SongRows(songs: songs)
             }
             .listStyle(.plain)
+            .collectionActions(.playlist(id: id), name: name, songs: songs)
         }
         .navigationTitle(name)
     }

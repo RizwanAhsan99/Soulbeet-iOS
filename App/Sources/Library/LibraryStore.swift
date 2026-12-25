@@ -50,6 +50,32 @@ final class LibraryStore {
         }
     }
 
+    /// What the user keeps on this phone. The last one comes first.
+    struct Kept {
+        var albums: [FfiAlbum] = []
+        var playlists: [FfiPlaylist] = []
+        /// Only those kept by themselves.
+        var songs: [FfiTrack] = []
+    }
+
+    func downloaded() async throws -> Kept {
+        guard let core = core() else { return Kept() }
+        let targets = try await core.listPinnedTargets().map(\.target)
+        let playlists = try await core.listPlaylists()
+        var kept = Kept()
+        var songIDs: [String] = []
+        for target in targets {
+            switch target {
+            case .album(let id): if let album = try await core.getAlbum(albumId: id) { kept.albums.append(album) }
+            case .playlist(let id): kept.playlists += playlists.filter { $0.id == id }
+            case .track(let id): songIDs.append(id)
+            default: break
+            }
+        }
+        kept.songs = try await songs(ids: songIDs)
+        return kept
+    }
+
     /// In the order given. Songs that are no longer in the library are left out.
     func songs(ids: [String]) async throws -> [FfiTrack] {
         let found = try await core()?.getTracksByIds(ids: ids) ?? []

@@ -54,6 +54,25 @@ final class AppServices {
         Task { await player.play(songs, at: index, shuffled: shuffled) }
     }
 
+    func download(_ target: FfiPinTarget) {
+        Task {
+            do {
+                try await downloads.download(target)
+                if !connection.isOnline {
+                    player.tell("Downloads when there is a connection.")
+                } else if connection.isLimited, !downloads.usesMobileData {
+                    player.tell("Downloads wait for Wi-Fi. Library > Downloaded can change that.")
+                }
+            } catch {
+                player.tell(plainText(error))
+            }
+        }
+    }
+
+    func removeDownload(_ target: FfiPinTarget) {
+        Task { do { try await downloads.remove(target) } catch { player.tell(plainText(error)) } }
+    }
+
     func screenChanged(isOnScreen: Bool) {
         sync.screenChanged(isOnScreen: isOnScreen)
         downloads.screenChanged(isOnScreen: isOnScreen)

@@ -37,6 +37,29 @@ struct LibraryStoreTests {
         #expect(songs.isEmpty && albums.isEmpty)
     }
 
+    @Test func sortsWhatIsKeptIntoGroups() async throws {
+        core.answers.songs = [.fake("a"), .fake("b")]
+        core.answers.albums = [
+            FfiAlbum(
+                id: "x", name: "X", artistId: nil, artistName: "Artist", year: nil, genre: nil, songCount: 1,
+                durationSecs: 200, coverArtId: nil, starred: false, createdAt: nil, updatedAt: 0)
+        ]
+        core.answers.playlists = [
+            FfiPlaylist(
+                id: "p", name: "P", comment: nil, owner: nil, songCount: 1, durationSecs: 200, coverArtId: nil, isSmart: false,
+                kind: "", slug: nil, changedAt: nil, offlinePriority: false, updatedAt: 0)
+        ]
+        core.answers.pins = [
+            .track(id: "b"), .album(id: "x"), .album(id: "gone"), .playlist(id: "p"), .playlist(id: "gone"),
+            .track(id: "gone"), .track(id: "a"),
+        ]
+        let kept = try await library.downloaded()
+        #expect(kept.albums.map(\.id) == ["x"] && kept.playlists.map(\.id) == ["p"] && kept.songs.map(\.id) == ["b", "a"])
+    }
+
+    @Test(arguments: [(0, "0 bytes"), (1_288_490_189, "1.2 GB"), (4_294_967_296, "4 GB"), (52_428_800, "50 MB")] as [(UInt64, String)])
+    func sizesAreShort(bytes: UInt64, text: String) { #expect(sizeText(bytes) == text) }
+
     /// Navidrome has pages only for the artists of albums. A guest's name leads to the album's artist.
     @Test func aGuestLeadsToTheArtistOfTheAlbum() async throws {
         core.answers.artists = [
