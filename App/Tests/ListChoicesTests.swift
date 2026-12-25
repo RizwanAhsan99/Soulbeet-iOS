@@ -84,6 +84,20 @@ final class ListChoicesTests {
         #expect(choices.pinnedPlaylists == ["c", "a"])
     }
 
+    @Test func remembersTheOrderOfPins() {
+        let choices = choices()
+        for id in ["d", "gone", "b", "a"] { choices.setPinned(true, playlist: id) }
+        // "gone" is not on the page now. It keeps its place for when it comes back.
+        choices.arrangePins(["d", "a", "b"])
+        #expect(choices.pinnedPlaylists == ["d", "a", "gone", "b"])
+        #expect(self.choices().pinnedPlaylists == ["d", "a", "gone", "b"])
+        // Another device may have deleted one while it was dragged.
+        choices.arrangePins(["b", "never", "a"])
+        #expect(choices.pinnedPlaylists == ["d", "b", "gone", "a"])
+        choices.setPinned(true, playlist: "new")
+        #expect(choices.pinnedPlaylists.first == "new")
+    }
+
     @Test(arguments: [("Title", SortKey.title), ("Artist", .artist), ("Recently Added", .recentlyAdded), ("Else", .title)])
     func takesOverTheOldSongOrder(old: String, key: SortKey) {
         defaults.set(old, forKey: "songOrder")

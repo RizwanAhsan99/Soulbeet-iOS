@@ -79,14 +79,21 @@ struct SongsList: View {
 struct PlaylistsList: View {
     @Environment(AppServices.self) private var services
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
+    /// The pinned ones have handles. Dragging without them would open the menu of the row and choose something in it.
+    @State private var isArranging = false
 
     var body: some View {
         let pins = services.choices.pinnedPlaylists
         Loaded(
             emptyText: "No Playlists", emptyIcon: "music.note.list", load: services.library.playlists, isEmpty: \.isEmpty
         ) { playlists in
+            // Without those that are not in the library now.
+            let shownPins = pins.filter { id in playlists.contains { $0.id == id } }
+            let canArrange = shownPins.count > 1
+            let all = pinnedFirst(playlists, pins: pins)
             PlainList {
-                ForEach(pinnedFirst(playlists, pins: pins), id: \.id) { playlist in
+                // iOS takes a row back that is dropped among those that cannot move, so they are gone meanwhile.
+                ForEach(isArranging ? Array(all.prefix(shownPins.count)) : all, id: \.id) { playlist in
                     let isPinned = pins.contains(playlist.id)
                     NavigationLink(value: Route.playlist(id: playlist.id, name: playlist.name)) {
                         NamedRow(
@@ -94,12 +101,36 @@ struct PlaylistsList: View {
                             detail: songCount(Int(playlist.songCount)), side: 52, isPinned: isPinned)
                     }
                     .swipeActions(edge: .leading) { pinButton(playlist.id, isPinned: isPinned).tint(Palette.surfaceHighest) }
-                    .contextMenu { pinButton(playlist.id, isPinned: isPinned) }
+                    .contextMenu {
+                        if !isArranging {
+                            pinButton(playlist.id, isPinned: isPinned)
+                            if isPinned, canArrange { arrangeButton }
+                        }
+                    }
+                    .navigationLinkIndicatorVisibility(isArranging ? .hidden : .automatic)
+                    .moveDisabled(!isArranging)
                 }
+                .onMove { services.choices.arrangePins(moved(shownPins, from: $0, to: $1)) }
             }
             .animation(reducesMotion ? nil : .snappy, value: pins)
+            .environment(\.editMode, .constant(isArranging ? .active : .inactive))
+            .pageActions {
+                if isArranging {
+                    Button("Done") { arrange(false) }
+                } else if canArrange {
+                    Menu("More", systemImage: "ellipsis") { arrangeButton }
+                }
+            }
+            // One may be deleted on the server meanwhile.
+            .onChange(of: canArrange) { if !canArrange { arrange(false) } }
         }
     }
+
+    private var arrangeButton: some View {
+        Button("Rearrange Pins", systemImage: "line.3.horizontal") { arrange(true) }
+    }
+
+    private func arrange(_ on: Bool) { withAnimation(reducesMotion ? nil : .snappy) { isArranging = on } }
 
     private func pinButton(_ id: String, isPinned: Bool) -> some View {
         Button(isPinned ? "Unpin" : "Pin", systemImage: isPinned ? "pin.slash" : "pin") {

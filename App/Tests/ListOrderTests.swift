@@ -111,6 +111,16 @@ struct ListOrderTests {
         #expect(pinnedFirst([], pins: ["a"]).isEmpty)
     }
 
+    @Test func movesPinnedPlaylists() {
+        let pins = ["a", "b", "c"]
+        #expect(moved(pins, from: [2], to: 0) == ["c", "a", "b"])
+        #expect(moved(pins, from: [0], to: 2) == ["b", "a", "c"])
+        #expect(moved(pins, from: [1], to: 1) == pins)
+        // Dropped among the playlists that are not pinned: the last of the pinned ones.
+        #expect(moved(pins, from: [0], to: 7) == ["b", "c", "a"])
+        #expect(moved(pins, from: [5], to: 0) == pins)
+    }
+
     @Test func knowsMixes() {
         var smart = FfiPlaylist.own("smart")
         smart.isSmart = true

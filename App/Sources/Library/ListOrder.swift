@@ -57,6 +57,14 @@ func pinnedFirst(_ playlists: [FfiPlaylist], pins: [String]) -> [FfiPlaylist] {
     pins.compactMap { id in playlists.first { $0.id == id } } + playlists.filter { !pins.contains($0.id) }
 }
 
+/// `to` counts as in a list's `onMove`: before the moved ones are taken out. After the last pin means the end of the pins.
+func moved(_ pins: [String], from: IndexSet, to: Int) -> [String] {
+    let moving = pins.indices.filter(from.contains).map { pins[$0] }
+    let isLeft = { (index: Int) in !from.contains(index) }
+    return pins.indices.prefix(to).filter(isLeft).map { pins[$0] } + moving
+        + pins.indices.dropFirst(to).filter(isLeft).map { pins[$0] }
+}
+
 /// How the songs came from the core.
 enum GivenOrder { case oldestFirst, newestFirst }
 

@@ -69,6 +69,13 @@ final class ListChoices {
         guard mine.pins.contains(id) != on else { return }
         change { if on { $0.pins.insert(id, at: 0) } else { $0.pins.removeAll { $0 == id } } }
     }
+
+    /// The pinned playlists of the page in their new order. Pins that are not on the page keep their places.
+    func arrangePins(_ ids: [String]) {
+        var next = ids.filter(mine.pins.contains).makeIterator()
+        let pins = mine.pins.map { ids.contains($0) ? next.next() ?? $0 : $0 }
+        if pins != mine.pins { change { $0.pins = pins } }
+    }
 }
 
 extension SortedList {
