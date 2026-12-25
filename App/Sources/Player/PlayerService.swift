@@ -38,6 +38,8 @@ final class PlayerService {
     /// Whether a song is on this phone.
     @ObservationIgnored var isDownloaded: (String) -> Bool = { _ in false }
     var isOffline: Bool { !connection.isOnline || sync.isServerAway }
+    /// A speaker has its own connection to the server.
+    private var needsFiles: Bool { isOffline && !isElsewhere }
     /// The songs of the queue.
     private(set) var songs: [String: FfiTrack] = [:]
     /// Nil for albums and other lists.
@@ -68,7 +70,11 @@ final class PlayerService {
     private let sync: SyncService
     private let library: LibraryStore
     private let connection: Connection
-    private let engine: any AudioEngine
+    /// This iPhone, or a speaker that loads the songs itself.
+    @ObservationIgnored private var engine: any AudioEngine
+    @ObservationIgnored private let home: any AudioEngine
+    /// The music does not come out of this iPhone.
+    private(set) var isElsewhere = false
     private let stallLimit: Duration
 
     init(
@@ -80,6 +86,7 @@ final class PlayerService {
         self.library = library
         self.connection = connection
         self.engine = engine
+        home = engine
         self.stallLimit = stallLimit
         engine.onEvent = { [weak self] in self?.received($0) }
         follow({ [weak self] in self?.isOffline }) { [weak self] _ in self?.prepareNext() }
@@ -92,7 +99,7 @@ final class PlayerService {
     var duration: Double { engineDuration ?? Double(currentSong?.durationSecs ?? 0) }
     private var engineDuration: Double? { current == nil ? nil : engine.duration }
 
-    private func canPlay(_ id: String) -> Bool { !library.hidden.contains(id) && (!isOffline || isDownloaded(id)) }
+    private func canPlay(_ id: String) -> Bool { !library.hidden.contains(id) && (!needsFiles || isDownloaded(id)) }
     private func isHere(_ id: String) -> Bool { !library.hidden.contains(id) && isDownloaded(id) }
 
     func observe(_ action: @escaping (Change) -> Void) { observers.append(action) }
@@ -336,6 +343,42 @@ final class PlayerService {
         }
     }
 
+    // MARK: Speakers
+
+    /// The music goes on there at the same place, or stays paused. It is still the same play.
+    func setEngine(_ new: any AudioEngine, isElsewhere: Bool) {
+        guard new !== engine else { return }
+        let place = exactPosition
+        turn += 1
+        upcomingTurn += 1
+        current = nil
+        upcoming = []
+        engine.onEvent = nil
+        engine.stop()
+        engine = new
+        engine.onEvent = { [weak self] in self?.received($0) }
+        self.isElsewhere = isElsewhere
+        wasStoppedBySystem = false
+        failuresInARow = 0
+        position = place
+        guard queue.current != nil else { return }
+        guard wantsToPlay else { return state = .paused }
+        state = .loading
+        Task { await start(at: place) }
+    }
+
+    func playHere() { setEngine(home, isElsewhere: false) }
+
+    /// Whether a speaker could load the song that plays. Without a song, or when unsure, it may try.
+    func canLeave() async -> Bool {
+        guard let core = session.core, let song = currentSong,
+            case .streamUrl(let address, _, _, _) = try? await core.resolveStreamSource(
+                trackId: song.id, profile: castFormat(for: song).profile),
+            let url = URL(string: address)
+        else { return true }
+        return canLeaveTheIPhone(url)
+    }
+
     // MARK: Loading
 
     private func moved(to entry: PlayQueue.Entry) {
@@ -397,6 +440,10 @@ final class PlayerService {
 
     private func find(_ entry: PlayQueue.Entry, isFallback: Bool) async throws -> FfiPlaybackSource {
         guard let core = session.core, let song = songs[entry.songID] else { throw PlaybackError.unusableAddress }
+        if isElsewhere {
+            let profile = isFallback ? mp3Fallback(isLimited: false, mobile: .original) : castFormat(for: song).profile
+            return try await core.resolveStreamSource(trackId: song.id, profile: profile)
+        }
         let isLimited = connection.isLimited
         let mobile = connection.settings.mobileQuality
         return isFallback
@@ -412,7 +459,7 @@ final class PlayerService {
         var old = upcoming
         let wanted = queue.following(engine.ahead, where: canPlay).map { entry, index in
             // Without a connection, a prepared stream is of no use.
-            let place = old.firstIndex { $0.entry == entry && ($0.isFile || !isOffline) }
+            let place = old.firstIndex { $0.entry == entry && ($0.isFile || !needsFiles) }
             guard let known = place.map({ old.remove(at: $0) }) else {
                 return (attempt: Attempt(entry: entry, isFallback: false), index: index)
             }
@@ -463,7 +510,10 @@ final class PlayerService {
         case .paused:
             guard isActive else { return }
             pause()
-            wasStoppedBySystem = true
+            wasStoppedBySystem = !isElsewhere
+        case .resumed:
+            guard current != nil else { return }
+            wantsToPlay = true
         case .moved:
             guard current != nil else { return }
             position = engine.position
@@ -505,7 +555,8 @@ final class PlayerService {
     private func failed(_ attempt: Attempt) async {
         let place = position
         let turn = turn
-        guard connection.isOnline else { return await continueOffline(after: attempt) }
+        if isElsewhere, attempt.isFallback { return await skip(attempt) }
+        guard connection.isOnline || isElsewhere else { return await continueOffline(after: attempt) }
         if !attempt.isFallback { return await start(at: place, isFallback: true) }
         // The sync tells whether it is this song, the server or the session.
         await sync.syncNow()
@@ -517,7 +568,7 @@ final class PlayerService {
 
     /// The network works, so a stream would go on using it. With a stop, it loads nothing more.
     private func leaveStream() {
-        guard let attempt = current, !attempt.isFile else { return }
+        guard !isElsewhere, let attempt = current, !attempt.isFile else { return }
         let place = position
         engine.stop()
         current = nil
@@ -546,7 +597,7 @@ final class PlayerService {
 
     /// iOS can wait for a lost connection for minutes. This does not, if another song can play.
     private func watchStall() {
-        guard stall == nil, let attempt = current, !attempt.isFile else { return }
+        guard !isElsewhere, stall == nil, let attempt = current, !attempt.isFile else { return }
         stall = Task {
             defer { stall = nil }
             while true {
@@ -591,7 +642,7 @@ final class PlayerService {
     /// Back to the first song, paused. When only the connection is missing, it waits at the next one.
     private func end(isAutomatic: Bool) {
         let isShown = { [library] (id: String) in !library.hidden.contains(id) }
-        if isOffline, queue.advance(isAutomatic: isAutomatic, where: isShown) != nil {
+        if needsFiles, queue.advance(isAutomatic: isAutomatic, where: isShown) != nil {
             newPlay()
             return giveUp("The rest of the queue is not on your iPhone.")
         }

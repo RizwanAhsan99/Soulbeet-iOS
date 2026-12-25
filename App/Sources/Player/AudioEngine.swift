@@ -7,6 +7,8 @@ enum EngineEvent: Equatable {
     case waiting
     /// Not asked for: iOS stopped the sound.
     case paused
+    /// Not asked for: somebody started the speaker again.
+    case resumed
     case moved
     /// The next song began by itself.
     case started(UUID)
