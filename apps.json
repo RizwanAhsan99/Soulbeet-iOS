@@ -17,9 +17,19 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "0.6.6",
+          "buildVersion": "14",
+          "date": "2026-12-25T21:15:19Z",
+          "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.6/soulbeet-v0.6.6.ipa",
+          "size": 12303079,
+          "sha256": "11f2590a121042f11fc66f2be9d0514c6567460ee57975e3ac72854a45516e45",
+          "minOSVersion": "18.0",
+          "localizedDescription": "• Keep the source for signing apps on a branch of its own\n• Fix the narrow, black Home page during the first sync\n• Download up to 4 songs at once and show them in Activity\n• Ask the server for songs, folder and editions\n• Search the catalog and the download services, and download what is found\n• Fix what searching on a real server showed"
+        },
+        {
           "version": "0.6.5",
           "buildVersion": "13",
-          "date": "2026-12-25T13:45:30Z",
+          "date": "2026-12-25T13:45:34Z",
           "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.5/soulbeet-v0.6.5.ipa",
           "size": 11613313,
           "sha256": "43289819a89ca9dfe5f0f702e93cb5263af4b9a5686b781f8e581d54edd6a362",
@@ -43,11 +53,11 @@
           "NSLocalNetworkUsageDescription": "Soulbeet connects to your music server at home."
         }
       },
-      "version": "0.6.5",
-      "versionDate": "2026-12-25T13:45:30Z",
-      "versionDescription": "• Remember pins and sorting for each account\n• Sort songs, favorites and downloads\n• Sort the songs inside playlists\n• Pin playlists to the top\n• Move sorting to the menu at the top right\n• Rearrange pinned playlists by hand\n• Remove -ios from the name of the app file\n• Run the test groups side by side on GitHub\n• Add a source for signing apps to every release",
-      "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.5/soulbeet-v0.6.5.ipa",
-      "size": 11613313
+      "version": "0.6.6",
+      "versionDate": "2026-12-25T21:15:19Z",
+      "versionDescription": "• Keep the source for signing apps on a branch of its own\n• Fix the narrow, black Home page during the first sync\n• Download up to 4 songs at once and show them in Activity\n• Ask the server for songs, folder and editions\n• Search the catalog and the download services, and download what is found\n• Fix what searching on a real server showed",
+      "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.6/soulbeet-v0.6.6.ipa",
+      "size": 12303079
     }
   ],
   "news": []
