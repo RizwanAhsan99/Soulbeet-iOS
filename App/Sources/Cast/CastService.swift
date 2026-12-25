@@ -31,6 +31,8 @@ final class CastService {
     @ObservationIgnored private var engine: CastEngine?
     /// The one that is asked.
     @ObservationIgnored private var asked: CastEngine?
+    /// The speaker with the music does not answer.
+    @ObservationIgnored private var isLost = false
     @ObservationIgnored private var waiting: Task<Void, Never>?
     @ObservationIgnored private var isOnScreen = true
 
@@ -62,22 +64,23 @@ final class CastService {
     func move(to speaker: CastSpeaker) {
         if case .connecting = state { return }
         guard self.speaker != speaker, !connection.settings.isOfflineOnly else { return }
-        let before = state
+        let before = self.speaker
         state = .connecting(speaker)
         waiting?.cancel()
         waiting = Task {
-            guard await player.canLeave() else {
-                state = before
-                return player.tell("Your server does not let speakers play its music.")
-            }
+            let canLeave = await player.canLeave()
             guard !Task.isCancelled else { return }
+            guard canLeave else {
+                player.tell("Your server does not let speakers play its music.")
+                return stay(on: before)
+            }
             ask(speaker, before)
             do { try await Task.sleep(for: limits.answer) } catch { return }
             notReached(speaker, before)
         }
     }
 
-    private func ask(_ speaker: CastSpeaker, _ before: State) {
+    private func ask(_ speaker: CastSpeaker, _ before: CastSpeaker?) {
         let new = CastEngine()
         asked = new
         new.onReady = { [weak self] in self?.reached(speaker) }
@@ -101,6 +104,7 @@ final class CastService {
         new.onLost = { [weak self] in self?.lost(speaker, $0) }
         new.onVolume = { [weak self] in self?.volume = $0 }
         volume = new.volume
+        isLost = false
         state = .on(speaker)
         remember()
     }
@@ -152,13 +156,20 @@ final class CastService {
         memory.clear()
     }
 
-    private func notReached(_ speaker: CastSpeaker, _ before: State) {
+    private func notReached(_ speaker: CastSpeaker, _ before: CastSpeaker?) {
         guard asked != nil else { return }
         waiting?.cancel()
         asked?.quit()
         asked = nil
-        state = before
         player.tell("Couldn’t reach \(shortName(speaker.name)). Nothing was changed.")
+        stay(on: before)
+    }
+
+    /// The music did not move. The speaker that has it may have been lost meanwhile.
+    private func stay(on speaker: CastSpeaker?) {
+        guard let speaker else { return state = .none }
+        state = isLost ? .reconnecting(speaker) : .on(speaker)
+        if isLost, isOnScreen { tryAgain(speaker) }
     }
 
     /// Another Soulbeet device has the music now.
@@ -174,6 +185,7 @@ final class CastService {
         asked = nil
         state = .none
         volume = nil
+        isLost = false
         memory.clear()
         guard let old = engine else { return }
         engine = nil
@@ -194,7 +206,9 @@ final class CastService {
         let name = shortName(speaker.name)
         switch loss {
         case .connection:
-            if case .reconnecting = state { return }
+            isLost = true
+            // Another one is asked right now. Or it is looked for already.
+            guard state == .on(speaker) else { return }
             state = .reconnecting(speaker)
             if isOnScreen { tryAgain(speaker) }
         case .takenOver:
@@ -222,6 +236,9 @@ final class CastService {
     }
 
     private func back(on speaker: CastSpeaker) {
+        isLost = false
+        // Another one is asked right now.
+        guard state == .reconnecting(speaker) else { return }
         waiting?.cancel()
         state = .on(speaker)
     }

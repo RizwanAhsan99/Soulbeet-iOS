@@ -375,6 +375,21 @@ final class CastEngineTests {
         #expect(events == [.passed(passed, heard: 30), .started(next[1].id), .playing])
     }
 
+    /// Behind the lock, iOS closes the line.
+    @Test func whatWentByIsToldOverANewLineToo() async throws {
+        let (_, next) = try await sleep(380)
+        channel.breakDown()
+        try await eventually { losses == [.connection] }
+        let again = FakeCastChannel()
+        engine.connect(again, joining: "s1")
+        again.status(try #require(again.last("GET_STATUS")).request)
+        try await eventually { again.types.suffix(2) == ["CONNECT", "GET_STATUS"] }
+        again.media(again.last("GET_STATUS")!.request, playing(next[1], 3, at: 30))
+        try await eventually { events.last == .playing }
+        let passed = [PassedSong(id: "a", ago: 430), PassedSong(id: "n1", ago: 230)]
+        #expect(events == [.passed(passed, heard: 30), .started(next[1].id), .playing])
+    }
+
     @Test func songsThatWereSkippedAreNotTold() async throws {
         let (_, next) = try await sleep(60)
         channel.media(0, playing(next[1], 3, at: 30))

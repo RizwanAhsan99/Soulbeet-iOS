@@ -191,6 +191,31 @@ final class CastServiceTests {
         #expect(player.state == .playing && player.isElsewhere && channel.last("QUEUE_LOAD") == nil)
     }
 
+    /// The first speaker is lost while the second one is asked, and that one never answers.
+    @Test(arguments: [true, false])
+    func theFirstSpeakerIsLookedForAgain(isLostBefore: Bool) async throws {
+        await player.play(bench.songs, at: 0, shuffled: false)
+        try await moveToKitchen()
+        try await answerLoad(at: 30)
+        let first = channel
+        if isLostBefore {
+            first.breakDown()
+            try await eventually { cast.state == .reconnecting(kitchen) }
+        }
+        let office = CastSpeaker.fake("Office")
+        cast.move(to: office)
+        try await eventually { channel.last("LAUNCH") != nil }
+        if !isLostBefore { first.breakDown() }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(cast.state == .connecting(office))
+        let count = channels.count
+        try await eventually { cast.state == .reconnecting(kitchen) && channels.count > count }
+        #expect(player.notice == "Couldn’t reach Office. Nothing was changed.")
+        channel.status(channel.last("GET_STATUS")!.request)
+        try await eventually { cast.state == .on(kitchen) }
+        #expect(player.isElsewhere)
+    }
+
     /// While the iPhone is locked, iOS closes every line.
     @Test func behindTheLockItWaitsWithLooking() async throws {
         await player.play(bench.songs, at: 0, shuffled: false)
@@ -304,6 +329,20 @@ final class CastServiceTests {
         try await eventually { channel.last("QUEUE_REMOVE")?.values["itemIds"] as? [Int] == [6, 7] }
         channel.media(channel.last("QUEUE_REMOVE")!.request, found("d", place: 3).merging(["currentTime": 34]) { $1 })
         try await eventually { channel.last("QUEUE_INSERT")?.songs == ["e"] }
+    }
+
+    /// The app does not know the address of a song that it did not load itself.
+    @Test func aFoundSongPlaysAgainAfterItWasStoppedByVoice() async throws {
+        _ = try await restart()
+        var stopped = found("d", place: 3)
+        try await answerJoining(stopped)
+        try await eventually { player.state == .playing }
+        stopped.merge(["playerState": "IDLE", "idleReason": "CANCELLED"]) { $1 }
+        channel.media(0, stopped)
+        try await eventually { player.state == .paused }
+        player.resume()
+        try await eventually { channel.last("QUEUE_LOAD")?.songs == ["d"] }
+        #expect(channel.last("QUEUE_LOAD")?.values["currentTime"] as? Double ?? 0 >= 33)
     }
 
     @Test func aSongAtAnotherPlaceIsFoundByItself() async throws {

@@ -235,7 +235,11 @@ final class CastEngine: AudioEngine {
     func play() {
         wantsToPlay = true
         if loading != nil { return }
-        if media == nil, current != nil { needsLoad = true }
+        if media == nil, let current {
+            // It was found on the speaker, so the player has to ask for its address first.
+            guard address(current) != nil else { return onEvent?(.reset) ?? () }
+            needsLoad = true
+        }
         if needsLoad { return flushSoon() }
         // After a jump it plays by itself.
         if hold?.isNewSong != true { press("PLAY") }
