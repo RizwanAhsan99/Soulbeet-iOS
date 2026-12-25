@@ -2,7 +2,7 @@ import AVFoundation
 import SoulbeetCore
 import Testing
 
-@testable import SoulbeetProbe
+@testable import Soulbeet
 
 struct AudioAssetTests {
     private let storage = DownloadStorage(folder: FileManager.default.temporaryDirectory.appending(path: "none"))
@@ -34,7 +34,7 @@ struct AudioAssetTests {
     func convertsOtherTypes(suffix: String?) { #expect(!playsDirectly(suffix: suffix)) }
 
     @Test func missingDownloadThrows() {
-        #expect(throws: ProbeFailure.self) {
+        #expect(throws: PlaybackError.self) {
             try makeAsset(.localFile(path: "content://other/a.mp3", format: "mp3", bitRate: nil), storage: storage)
         }
     }

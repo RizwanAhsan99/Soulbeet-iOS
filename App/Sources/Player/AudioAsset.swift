@@ -1,9 +1,8 @@
 import AVFoundation
 import SoulbeetCore
 
-/// A failed check, in words that are safe to log.
-struct ProbeFailure: Error {
-    let text: String
+enum PlaybackError: Error {
+    case unusableAddress
 }
 
 /// iOS plays these as they are. An m4a file holds AAC or ALAC, and iOS plays both.
@@ -17,11 +16,11 @@ func makeAsset(_ source: FfiPlaybackSource, storage: DownloadStorage) throws -> 
     switch source {
     case .localFile(let path, _, _):
         guard let file = storage.fileURL(for: path) else {
-            throw ProbeFailure(text: "The download has an address the app does not know.")
+            throw PlaybackError.unusableAddress
         }
         return AVURLAsset(url: file, options: options)
     case .streamUrl(let address, _, _, let headers):
-        guard let url = URL(string: address) else { throw ProbeFailure(text: "The stream address is not usable.") }
+        guard let url = URL(string: address) else { throw PlaybackError.unusableAddress }
         let cookies = cookies(from: headers, for: url)
         return AVURLAsset(url: url, options: options.merging([AVURLAssetHTTPCookiesKey: cookies]) { $1 })
     }

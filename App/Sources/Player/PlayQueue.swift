@@ -1,0 +1,122 @@
+import Foundation
+
+/// The order in which songs play. Knows nothing about sound.
+struct PlayQueue: Equatable {
+    /// A song can be in the queue more than once, so every place has its own identity.
+    struct Entry: Identifiable, Hashable {
+        let id = UUID()
+        let songID: String
+    }
+
+    enum RepeatMode: String { case off, all, one }
+
+    /// In playing order.
+    private(set) var entries: [Entry] = []
+    private(set) var currentIndex: Int?
+    var repeatMode = RepeatMode.off
+    /// The order to return to, only while shuffled.
+    private var original: [UUID]?
+
+    var isShuffled: Bool { original != nil }
+    var current: Entry? { currentIndex.map { entries[$0] } }
+
+    /// Shuffled, it begins with any song.
+    mutating func start(_ songIDs: [String], at index: Int, shuffled: Bool) {
+        entries = songIDs.map(Entry.init)
+        original = nil
+        currentIndex = entries.isEmpty ? nil : min(max(index, 0), entries.count - 1)
+        guard shuffled, !entries.isEmpty else { return }
+        currentIndex = Int.random(in: entries.indices)
+        setShuffled(true)
+    }
+
+    mutating func setShuffled(_ on: Bool) {
+        guard on != isShuffled else { return }
+        let playing = current
+        if on {
+            original = entries.map(\.id)
+            let rest = entries.filter { $0.id != playing?.id }.shuffled()
+            entries = (playing.map { [$0] } ?? []) + rest
+        } else {
+            let places = Dictionary(uniqueKeysWithValues: (original ?? []).enumerated().map { ($1, $0) })
+            entries.sort { places[$0.id, default: .max] < places[$1.id, default: .max] }
+            original = nil
+        }
+        currentIndex = entries.firstIndex { $0.id == playing?.id }
+    }
+
+    mutating func playNext(_ songIDs: [String]) {
+        guard let currentIndex, let current else { return append(songIDs) }
+        let new = songIDs.map(Entry.init)
+        entries.insert(contentsOf: new, at: currentIndex + 1)
+        if let place = original?.firstIndex(of: current.id) {
+            original?.insert(contentsOf: new.map(\.id), at: place + 1)
+        }
+    }
+
+    mutating func append(_ songIDs: [String]) {
+        let new = songIDs.map(Entry.init)
+        entries += new
+        original?.append(contentsOf: new.map(\.id))
+        if currentIndex == nil, !entries.isEmpty { currentIndex = 0 }
+    }
+
+    mutating func move(fromOffsets source: IndexSet, toOffset target: Int) {
+        let playing = current
+        let moved = source.map { entries[$0] }
+        let before = source.count { $0 < target }
+        entries = entries.enumerated().filter { !source.contains($0.offset) }.map(\.element)
+        entries.insert(contentsOf: moved, at: target - before)
+        currentIndex = entries.firstIndex { $0.id == playing?.id }
+    }
+
+    /// Without the current song, the next one takes its place.
+    mutating func remove(_ id: UUID) {
+        guard let index = entries.firstIndex(where: { $0.id == id }), let currentIndex else { return }
+        entries.remove(at: index)
+        original?.removeAll { $0 == id }
+        let new = index < currentIndex ? currentIndex - 1 : min(currentIndex, entries.count - 1)
+        self.currentIndex = new >= 0 ? new : nil
+    }
+
+    /// Drops songs that left the library. The one that plays may finish.
+    mutating func keepOnly(_ songIDs: Set<String>) {
+        let playing = current
+        entries.removeAll { !songIDs.contains($0.songID) && $0.id != playing?.id }
+        let left = Set(entries.map(\.id))
+        original?.removeAll { !left.contains($0) }
+        currentIndex = entries.firstIndex { $0.id == playing?.id }
+    }
+
+    mutating func jump(to id: UUID) {
+        if let index = entries.firstIndex(where: { $0.id == id }) { currentIndex = index }
+    }
+
+    /// What follows by itself, or with the Next button.
+    func next(isAutomatic: Bool) -> Entry? { nextIndex(isAutomatic: isAutomatic).map { entries[$0] } }
+
+    mutating func advance(isAutomatic: Bool) -> Entry? {
+        guard let index = nextIndex(isAutomatic: isAutomatic) else { return nil }
+        currentIndex = index
+        return current
+    }
+
+    mutating func goBack() -> Entry? {
+        guard let currentIndex else { return nil }
+        if currentIndex > 0 {
+            self.currentIndex = currentIndex - 1
+        } else if repeatMode != .off {
+            self.currentIndex = entries.count - 1
+        } else {
+            return nil
+        }
+        return current
+    }
+
+    private func nextIndex(isAutomatic: Bool) -> Int? {
+        guard let currentIndex else { return nil }
+        if isAutomatic, repeatMode == .one { return currentIndex }
+        if currentIndex + 1 < entries.count { return currentIndex + 1 }
+        return repeatMode == .off ? nil : 0
+    }
+}

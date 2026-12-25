@@ -1,0 +1,142 @@
+import Foundation
+import Testing
+
+@testable import Soulbeet
+
+struct PlayQueueTests {
+    private func queue(_ ids: [String], at index: Int = 0, shuffled: Bool = false) -> PlayQueue {
+        var queue = PlayQueue()
+        queue.start(ids, at: index, shuffled: shuffled)
+        return queue
+    }
+
+    private func ids(_ queue: PlayQueue) -> [String] { queue.entries.map(\.songID) }
+
+    @Test func startsAtTheTappedSong() {
+        let queue = queue(["a", "b", "c"], at: 1)
+        #expect(queue.current?.songID == "b" && ids(queue) == ["a", "b", "c"])
+        #expect(queue.next(isAutomatic: true)?.songID == "c")
+    }
+
+    @Test func anEmptyListIsAnEmptyQueue() {
+        let queue = queue([])
+        #expect(queue.current == nil && queue.next(isAutomatic: true) == nil)
+    }
+
+    @Test func shufflePutsTheCurrentSongFirstAndRestoresTheOrder() {
+        let all = (0..<50).map(String.init)
+        var queue = queue(all, at: 20)
+        let playing = queue.current
+        queue.setShuffled(true)
+        #expect(queue.current == playing && queue.currentIndex == 0)
+        #expect(Set(ids(queue)) == Set(all) && ids(queue) != all)
+        queue.append(["new"])
+        queue.setShuffled(false)
+        #expect(ids(queue) == all + ["new"] && queue.current == playing)
+    }
+
+    @Test func startingShuffledBeginsAnywhere() {
+        let all = (0..<50).map(String.init)
+        let firsts = (0..<20).map { _ in queue(all, shuffled: true).current?.songID }
+        #expect(Set(firsts).count > 1)
+    }
+
+    @Test(arguments: [false, true])
+    func playNextGoesDirectlyAfterTheCurrentSong(shuffled: Bool) {
+        var queue = queue(["a", "b", "c"])
+        queue.setShuffled(shuffled)
+        queue.playNext(["x", "y"])
+        #expect(Array(ids(queue)[0...2]) == ["a", "x", "y"])
+        queue.setShuffled(false)
+        #expect(ids(queue) == ["a", "x", "y", "b", "c"])
+    }
+
+    @Test func addingToAnEmptyQueueMakesTheFirstSongCurrent() {
+        var queue = PlayQueue()
+        queue.append(["a", "b"])
+        #expect(queue.current?.songID == "a")
+        var other = PlayQueue()
+        other.playNext(["a"])
+        #expect(other.current?.songID == "a")
+    }
+
+    @Test func theEndDependsOnRepeat() {
+        var queue = queue(["a", "b"], at: 1)
+        #expect(queue.next(isAutomatic: true) == nil && queue.next(isAutomatic: false) == nil)
+        queue.repeatMode = .all
+        #expect(queue.next(isAutomatic: true)?.songID == "a" && queue.next(isAutomatic: false)?.songID == "a")
+        queue.repeatMode = .one
+        #expect(queue.next(isAutomatic: true)?.songID == "b" && queue.next(isAutomatic: false)?.songID == "a")
+    }
+
+    @Test func movesOnAndBack() {
+        var queue = queue(["a", "b", "c"])
+        let songs = [queue.advance(isAutomatic: true), queue.advance(isAutomatic: false), queue.goBack(), queue.goBack()]
+        #expect(songs.map { $0?.songID } == ["b", "c", "b", "a"])
+        let before = queue.goBack()
+        #expect(before == nil && queue.current?.songID == "a")
+    }
+
+    @Test func advancingPastTheEndStaysOnTheLastSong() {
+        var queue = queue(["a"])
+        let next = queue.advance(isAutomatic: true)
+        #expect(next == nil && queue.current?.songID == "a")
+    }
+
+    @Test func removesOneOfTwoEqualSongs() {
+        var queue = queue(["a", "b", "a"])
+        queue.remove(queue.entries[2].id)
+        #expect(ids(queue) == ["a", "b"] && queue.current?.songID == "a")
+        queue.setShuffled(true)
+        queue.setShuffled(false)
+        #expect(ids(queue) == ["a", "b"])
+    }
+
+    @Test func removingTheCurrentSongMovesOn() {
+        var queue = queue(["a", "b", "c"], at: 1)
+        queue.remove(queue.entries[1].id)
+        #expect(queue.current?.songID == "c")
+        queue.remove(queue.entries[1].id)
+        #expect(queue.current?.songID == "a")
+        queue.remove(queue.entries[0].id)
+        #expect(queue.current == nil && queue.entries.isEmpty)
+    }
+
+    @Test func removingAnEarlierSongKeepsTheCurrentOne() {
+        var queue = queue(["a", "b", "c"], at: 2)
+        queue.remove(queue.entries[0].id)
+        #expect(queue.current?.songID == "c")
+    }
+
+    @Test func movingSongsKeepsTheCurrentOne() {
+        var queue = queue(["a", "b", "c", "d"], at: 1)
+        queue.move(fromOffsets: [3], toOffset: 0)
+        #expect(ids(queue) == ["d", "a", "b", "c"] && queue.current?.songID == "b")
+        // The new order is the one to return to.
+        queue.setShuffled(true)
+        queue.setShuffled(false)
+        #expect(ids(queue) == ["d", "a", "b", "c"])
+    }
+
+    @Test func movingWhileShuffledLeavesTheOriginalOrder() {
+        var queue = queue(["a", "b", "c", "d"])
+        queue.setShuffled(true)
+        queue.move(fromOffsets: [3], toOffset: 1)
+        queue.setShuffled(false)
+        #expect(ids(queue) == ["a", "b", "c", "d"])
+    }
+
+    @Test func jumpsToASong() {
+        var queue = queue(["a", "b", "c"])
+        queue.jump(to: queue.entries[2].id)
+        #expect(queue.current?.songID == "c")
+        queue.jump(to: UUID())
+        #expect(queue.current?.songID == "c")
+    }
+
+    @Test func keepsTheCurrentSongEvenWhenItIsGone() {
+        var queue = queue(["a", "b", "c", "b"], at: 1)
+        queue.keepOnly(["c"])
+        #expect(ids(queue) == ["b", "c"] && queue.current?.songID == "b")
+    }
+}
