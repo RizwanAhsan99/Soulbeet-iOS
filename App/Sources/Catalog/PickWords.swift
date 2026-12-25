@@ -4,6 +4,11 @@ import SoulbeetCore
 
 private func text(_ count: UInt32, _ one: String, _ several: String) -> String { count == 1 ? one : several }
 
+/// Files that somebody shares by themselves come without the name of an album.
+func cardTitle(_ card: FfiPickCard) -> String {
+    card.title.unlessBlank ?? (card.songs.count == 1 ? card.songs[0].title.unlessBlank : nil) ?? trackCount(card.tracks)
+}
+
 func trackCount(_ tracks: UInt32) -> String { text(tracks, "1 track", "\(tracks) tracks") }
 
 func sortName(_ sort: FfiPickSort) -> String {

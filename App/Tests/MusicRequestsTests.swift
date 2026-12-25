@@ -461,6 +461,18 @@ struct MusicRequestsTests {
         try await eventually { core.journal.all.contains("get album deezer:Morning") }
     }
 
+    /// The server does not name every one.
+    @Test func asksForEachOfTwoWithoutAKey() async throws {
+        for title in ["Tide", "Shore"] {
+            requests.askAgain(
+                FfiWaiting(
+                    jobId: title, target: .song(title: title, artist: "Harbor", album: nil, recordingMbid: nil, seconds: nil),
+                    nameKey: nil))
+        }
+        try await eventually { server.asked.count == 2 }
+        #expect(Set(server.asked.map(\.title)) == ["Tide", "Shore"])
+    }
+
     // MARK: Signing out
 
     @Test func nothingPlaysAfterSigningOut() async throws {

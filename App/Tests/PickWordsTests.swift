@@ -15,6 +15,13 @@ struct PickWordsTests {
         #expect(resultHeading(.fake(heading, queued: queued, songs: songs)) == words)
     }
 
+    /// A file that somebody shares by itself comes without the name of an album.
+    @Test func namesEveryCard() {
+        #expect(cardTitle(.fake("Morning")) == "Morning")
+        #expect(cardTitle(.fake("", songs: [.fake("Tide")])) == "Tide")
+        #expect(cardTitle(.fake(" ", songs: [.fake("Tide"), .fake("Shore")])) == "2 tracks")
+    }
+
     @Test(arguments: [
         (FfiPickWhy.notShared, "Tide is no longer shared.", "These 3 songs are no longer shared."),
         (.busy, "The source of Tide is busy.", "The source of these 3 songs is busy."),

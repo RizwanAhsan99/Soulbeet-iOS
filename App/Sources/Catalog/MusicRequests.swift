@@ -197,7 +197,7 @@ final class MusicRequests {
             let song = FfiOnlineTrackMatch(
                 id: "", mbid: id ?? "", releaseMbid: nil, title: title, artist: artist, artistId: nil, album: album ?? "",
                 albumId: nil, durationSecs: seconds ?? 0, year: nil, coverUrl: nil, variantLabel: nil, provider: "",
-                nameKey: waiting.nameKey)
+                nameKey: waiting.nameKey ?? Self.key(artist: artist, title: title))
             get(song, plays: false, again: true)
         case .album(let id, let title, let artist):
             let album = FfiOnlineAlbumMatch(

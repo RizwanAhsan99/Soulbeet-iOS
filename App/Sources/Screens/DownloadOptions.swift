@@ -226,7 +226,7 @@ private struct SourceCard: View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 WrappingRow(spacing: 8, lineSpacing: 4) {
-                    Text(card.title).role(.body, weight: .semibold).foregroundStyle(Palette.text)
+                    Text(cardTitle(card)).role(.body, weight: .semibold).foregroundStyle(Palette.text)
                     if card.best { Tag(text: "Best match", color: Palette.pink, fill: Palette.surfaceHighest) }
                 }
                 Text([card.artist?.unlessBlank, card.service.unlessBlank].compactMap { $0 }.joined(separator: " · "))

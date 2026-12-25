@@ -26,7 +26,8 @@ struct SearchScreen: View {
             } else if isOfflineOnly, let library = catalog.library, library.isEmpty {
                 Message(title: "Not in Your Downloads", icon: "wifi.slash", text: offlineText)
             } else {
-                results(catalog)
+                // Another tab starts at its top.
+                results(catalog).id(catalog.tab)
             }
         }
         .pinnedAtTop {
@@ -123,7 +124,11 @@ struct SearchScreen: View {
                 Text(providerName(found.provider)).role(.small).foregroundStyle(Palette.textMuted).textCase(nil)
             }
             Spacer()
-            if catalog.isAsking, catalog.notice == nil { ProgressView().controlSize(.small).accessibilityLabel("Searching") }
+            if catalog.isAsking, catalog.notice == nil {
+                ProgressView().controlSize(.small).accessibilityLabel("Searching")
+                    // In the middle of the letters, so that the heading does not grow.
+                    .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 6 }
+            }
         }
     }
 
