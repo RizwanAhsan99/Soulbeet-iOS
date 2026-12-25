@@ -45,7 +45,6 @@ private struct PageTop<Actions: View>: ViewModifier {
                     ToolbarItem(placement: .largeTitle) {
                         Text(title).role(.display).foregroundStyle(Palette.text)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .accessibilityAddTraits(.isHeader)
                     }
                 } else {
                     ToolbarItem(placement: .principal) { InlineTitle(title: title) }
@@ -60,6 +59,17 @@ private struct PageTop<Actions: View>: ViewModifier {
             .pageActions(actions)
             .toolbarBackground(isClassic ? .visible : .automatic, for: .navigationBar)
             .toolbarBackground(Palette.canvas, for: .navigationBar)
+            .overlay(alignment: .topLeading) {
+                // VoiceOver does not find the large title above, so this stands in its place.
+                if !isClassic, kind == .first, #available(iOS 26, *) {
+                    Color.clear.frame(width: 160, height: 44).offset(y: -48)
+                        .allowsHitTesting(false)
+                        .accessibilityElement()
+                        .accessibilityLabel(title)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilitySortPriority(1)
+                }
+            }
             .overlay(alignment: .top) {
                 if isClassic { Rectangle().fill(Palette.border).frame(height: 1).accessibilityHidden(true) }
             }

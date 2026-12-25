@@ -61,7 +61,8 @@ struct FilledButton: ButtonStyle {
             .multilineTextAlignment(.center)
             .padding(.horizontal, 20).padding(.vertical, 12)
             .frame(minHeight: 48)
-            .background(isEnabled ? Palette.greenSolid : Palette.surfaceHigh, in: .rect(cornerRadius: Corner.md))
+            // Round enough to stand in a list, which cuts the corners of its rows.
+            .background(isEnabled ? Palette.greenSolid : Palette.surfaceHigh, in: .capsule)
             .opacity(configuration.isPressed ? 0.8 : 1)
             .contentShape(.rect)
     }
