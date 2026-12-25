@@ -133,7 +133,7 @@ final class PlayReporter {
             if player.state == .playing { askForKind() }
         case .moved:
             tick(isPlaying: player.state == .playing)
-        case .queue:
+        case .queue, .seeked:
             break
         }
     }

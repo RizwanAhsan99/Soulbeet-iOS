@@ -13,6 +13,7 @@ final class AppServices {
     let artwork: ArtworkStore
     let player: PlayerService
     private let keeper: QueueKeeper
+    private let controls: SystemControls
 
     private var hasSongs = false
     private var downloaded: Set<String> = []
@@ -27,6 +28,7 @@ final class AppServices {
         player = PlayerService(session: session, sync: sync, library: library, connection: connection)
         let reporter = PlayReporter(player: player) { session.core }
         keeper = QueueKeeper(player: player, reporter: reporter, library: library) { session.core }
+        controls = SystemControls(player: player, artwork: artwork)
         session.beforeClosing = { [keeper] in await keeper.close() }
     }
 

@@ -15,7 +15,7 @@ final class PlayerService {
     enum Change {
         /// Another song, or the same one again.
         case song
-        case state, moved
+        case state, moved, seeked
         /// The order, the songs in it, or the repeat mode.
         case queue
     }
@@ -23,11 +23,13 @@ final class PlayerService {
     private(set) var queue = PlayQueue()
     private(set) var state = State.stopped {
         didSet {
-            let isPlaying = state == .playing || state == .loading
-            if sync.isPlaying != isPlaying { sync.isPlaying = isPlaying }
+            if sync.isPlaying != isActive { sync.isPlaying = isActive }
             if state != oldValue { notify(.state) }
         }
     }
+    var isActive: Bool { state == .playing || state == .loading }
+    /// Stopped by iOS, for example for a call. False as soon as the listener decides something.
+    private(set) var wasStoppedBySystem = false
     private(set) var position = 0.0
     /// Something the listener should know. Goes away after a few seconds.
     private(set) var notice: String?
@@ -115,11 +117,12 @@ final class PlayerService {
     }
 
     func togglePlay() {
-        if state == .playing || state == .loading { pause() } else { resume() }
+        if isActive { pause() } else { resume() }
     }
 
     func pause() {
-        guard state == .playing || state == .loading else { return }
+        wasStoppedBySystem = false
+        guard isActive else { return }
         wantsToPlay = false
         engine.pause()
         state = .paused
@@ -127,6 +130,7 @@ final class PlayerService {
 
     func resume() {
         guard state == .paused, queue.current != nil else { return }
+        wasStoppedBySystem = false
         wantsToPlay = true
         tell(nil)
         guard current != nil else {
@@ -162,6 +166,7 @@ final class PlayerService {
         guard queue.current != nil else { return }
         position = max(0, duration > 0 ? min(seconds, duration) : seconds)
         if current != nil { engine.seek(to: position) }
+        notify(.seeked)
     }
 
     // MARK: Queue
@@ -347,7 +352,9 @@ final class PlayerService {
         case .waiting:
             if wantsToPlay, current != nil { state = .loading }
         case .paused:
+            guard isActive else { return }
             pause()
+            wasStoppedBySystem = true
         case .moved:
             guard current != nil else { return }
             position = engine.position

@@ -73,7 +73,7 @@ final class QueueKeeper {
 
     private func received(_ change: PlayerService.Change) {
         switch change {
-        case .song: save()
+        case .song, .seeked: save()
         case .state: if player.state == .paused { save() }
         case .queue:
             defaults.set(player.queue.repeatMode.rawValue, forKey: "repeatMode")
