@@ -52,6 +52,8 @@ final class FakeCore: SessionCore {
         /// Songs that failed a moment ago.
         var paused: Set<String> = []
         var holdsDownloads = false
+        /// Only these are held.
+        var heldSongs: Set<String> = []
         var maxBytes: UInt64 = 4_294_967_296
         var retryAt: Int64?
 
@@ -197,7 +199,7 @@ final class FakeCore: SessionCore {
     ) async throws -> FfiDownloadOutcome {
         journal.add("download \(trackId) \(Self.name(profile)) \(pinned)")
         // Like the core, this does not notice that nobody waits any more.
-        while answers.holdsDownloads { try? await Task.detached { try await Task.sleep(for: .milliseconds(5)) }.value }
+        while answers.holdsDownloads || answers.heldSongs.contains(trackId) { try? await Task.detached { try await Task.sleep(for: .milliseconds(5)) }.value }
         try state.withLock { answers in
             if let error = answers.downloadErrors[trackId]?.first {
                 answers.downloadErrors[trackId]?.removeFirst()

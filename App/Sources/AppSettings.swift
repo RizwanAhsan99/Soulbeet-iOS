@@ -26,6 +26,9 @@ final class AppSettings {
     var lookChoice: Look { didSet { defaults?.set(lookChoice.rawValue, forKey: "look") } }
     /// The look that applies on this phone.
     var look: Look { .shown(choice: lookChoice, supportsGlass: Look.supportsGlass) }
+    /// How many songs load at the same time.
+    var concurrentDownloads: Int { didSet { defaults?.set(concurrentDownloads, forKey: "concurrentDownloads") } }
+    static let downloadChoices = 1...4
     /// How other devices show this iPhone. iOS tells apps no better name.
     var deviceName: String { didSet { defaults?.set(deviceName, forKey: "deviceName") } }
     @ObservationIgnored private let defaults: UserDefaults?
@@ -37,6 +40,8 @@ final class AppSettings {
         isOfflineOnly = defaults.map(Self.isOfflineOnly) ?? false
         lookChoice = defaults?.string(forKey: "look").flatMap(Look.init) ?? .glass
         deviceName = defaults.map(Self.deviceName) ?? "iPhone"
+        let saved = defaults?.object(forKey: "concurrentDownloads") as? Int ?? 2
+        concurrentDownloads = min(max(saved, Self.downloadChoices.lowerBound), Self.downloadChoices.upperBound)
     }
 
     nonisolated static func deviceName(in defaults: UserDefaults) -> String {

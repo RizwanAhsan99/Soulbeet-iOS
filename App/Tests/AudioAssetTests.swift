@@ -5,7 +5,7 @@ import Testing
 @testable import Soulbeet
 
 struct AudioAssetTests {
-    private let storage = DownloadStorage(folder: FileManager.default.temporaryDirectory.appending(path: "none"))
+    private let storage = DownloadStorage(folder: URL.temporaryDirectory.appending(path: "none"), songs: URL.temporaryDirectory.appending(path: "songs"))
 
     @Test func turnsTheCookieHeaderIntoACookie() throws {
         let url = try #require(URL(string: "https://example.com/music/api/navidrome-proxy/rest/stream?id=1"))
@@ -45,11 +45,10 @@ struct AudioAssetTests {
         let root = FileManager.default.temporaryDirectory.appending(path: "AudioAssetTests-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
-        let sample = root.appending(path: "sample.flac")
+        let address = root.appending(path: "sample.flac").path
+        let sample = URL(filePath: address)
         try writeFLAC(to: sample, quiet: 60, loud: 60)
-        let storage = DownloadStorage(folder: root.appending(path: "Audio"))
-        let address = try #require(
-            storage.publish(destination: "soulbeet-ios", sourcePath: sample.path, artist: "", title: "", format: "flac"))
+        let storage = DownloadStorage(folder: root.appending(path: "Audio"), songs: root)
 
         let item = AVPlayerItem(
             asset: try makeAsset(.localFile(path: address, format: "flac", bitRate: nil), storage: storage))

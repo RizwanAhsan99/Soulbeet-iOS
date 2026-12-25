@@ -119,8 +119,11 @@ struct CoreStore: CoreOpening {
     var data = URL.applicationSupportDirectory.appending(path: "Soulbeet", directoryHint: .isDirectory)
     /// Relative, because the core remembers the path of every cover and iOS moves the app's folder with every update.
     var artwork = URL(filePath: "Artwork", directoryHint: .isDirectory, relativeTo: .cachesDirectory)
+    /// Inside `data`. Relative for the same reason: the core remembers the path of every song, too.
+    var songs = URL(
+        filePath: "../Application Support/Soulbeet/Cache", directoryHint: .isDirectory, relativeTo: .cachesDirectory)
 
-    /// Call once, before a library is opened: the path of `artwork` starts here.
+    /// Call once, before a library is opened: the paths of `artwork` and `songs` start here.
     static func enterCachesFolder() {
         FileManager.default.changeCurrentDirectoryPath(URL.cachesDirectory.path)
     }
@@ -128,7 +131,9 @@ struct CoreStore: CoreOpening {
     /// The name of the settings to use, or nil for the app's own.
     var settings: String?
 
-    var storage: DownloadStorage { DownloadStorage(folder: data.appending(path: "Audio", directoryHint: .isDirectory)) }
+    var storage: DownloadStorage {
+        DownloadStorage(folder: data.appending(path: "Audio", directoryHint: .isDirectory), songs: songs)
+    }
 
     func open(_ session: SavedSession) async throws -> any SessionCore {
         try prepareFolder()
@@ -136,7 +141,7 @@ struct CoreStore: CoreOpening {
         let core = try await SoulbeetCoreHandle.open(
             config: FfiClientConfig(
                 dbPath: data.appending(path: "library.sqlite").path,
-                cacheDir: data.appending(path: "Cache").path,
+                cacheDir: songs.relativePath,
                 coverArtDir: artwork.relativePath,
                 soulbeetBaseUrl: session.account.server.absoluteString,
                 soulbeetAuth: .sessionCookie(token: session.token),

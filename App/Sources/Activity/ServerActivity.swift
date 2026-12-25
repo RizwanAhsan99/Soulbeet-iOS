@@ -130,7 +130,7 @@ final class ServerActivity {
     func load(_ section: ActivitySection) async {
         let account = account
         switch section {
-        case .transfers: break
+        case .downloads, .transfers: break
         case .imports:
             async let folders = read(LibraryImport.self, "api/library-import/batches")
             async let playlists = read(PlaylistImport.self, "api/playlists/import/jobs")
@@ -156,7 +156,7 @@ final class ServerActivity {
             imports.rows?.contains { [.queued, .running].contains($0.status) } == true
                 || playlistImports.rows?.contains { playlistWork.contains($0.state) } == true
         case .upgrades: upgrades.rows?.contains { [.queued, .searching, .downloading].contains($0.status) } == true
-        case .transfers, .history: false
+        case .downloads, .transfers, .history: false
         }
     }
 

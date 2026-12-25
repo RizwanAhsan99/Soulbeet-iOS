@@ -36,6 +36,8 @@ final class DownloadServiceTests {
             session: session, connection: connection, library: LibraryStore { session.core }, defaults: defaults,
             freeSpace: { owner?.space ?? 0 })
         owner = self
+        // The order is easier to see this way.
+        connection.settings.concurrentDownloads = 1
         session.beforeClosing = { [downloads] in downloads.stop() }
         await session.start()
         try await session.connect()
@@ -66,6 +68,182 @@ final class DownloadServiceTests {
         try await eventually { downloads.collections[album] == .complete }
         #expect(asked == ["download a original false", "download b original false"])
         #expect(downloads.songIDs == ["a", "b"] && downloads.stats?.totalAudioBytes == 2 && downloads.pause == nil)
+    }
+
+    // MARK: Several at once
+
+    /// Songs that begin together can reach the core in any order.
+    private func original(_ ids: String...) -> [String] { ids.map { "download \($0) original false" } }
+    private var loading: [String] { downloads.loading.map(\.song.id) }
+
+    @Test(arguments: 1...4) func loadsAsManySongsAtOnceAsChosen(count: Int) async throws {
+        let ids = ["a", "b", "c", "d", "e", "f"]
+        core.answers.songs = ids.map { .fake($0) }
+        core.answers.members = [album: ids]
+        core.answers.holdsDownloads = true
+        connection.settings.concurrentDownloads = count
+        try await downloads.download(album)
+        try await eventually { asked.count == count }
+        try await aMoment()
+        #expect(asked.count == count && loading == Array(ids.prefix(count)))
+        #expect(downloads.collections[album] == .loading(done: 0, of: 6))
+        core.answers.holdsDownloads = false
+        try await eventually { downloads.collections[album] == .complete }
+        #expect(asked.count == 6 && Set(asked).count == 6 && loading.isEmpty)
+    }
+
+    @Test func aSongThatIsDoneMakesRoomForTheNext() async throws {
+        core.answers.members = [album: ["a", "b", "c"]]
+        core.answers.heldSongs = ["a", "c"]
+        connection.settings.concurrentDownloads = 2
+        try await downloads.download(album)
+        try await eventually { asked.sorted() == original("a", "b", "c") && loading == ["a", "c"] }
+        core.answers.heldSongs = []
+        try await eventually { downloads.collections[album] == .complete }
+    }
+
+    @Test func anotherNumberAppliesAtOnce() async throws {
+        core.answers.members = [album: ["a", "b", "c"]]
+        core.answers.holdsDownloads = true
+        try await downloads.download(album)
+        try await eventually { asked.sorted() == original("a") }
+        connection.settings.concurrentDownloads = 3
+        try await eventually { asked.sorted() == original("a", "b", "c") }
+        connection.settings.concurrentDownloads = 1
+        core.answers.holdsDownloads = false
+        try await eventually { downloads.collections[album] == .complete }
+    }
+
+    @Test func aSongInTwoDownloadsLoadsOnce() async throws {
+        let playlist = FfiPinTarget.playlist(id: "p")
+        core.answers.members[playlist] = ["b", "a", "c"]
+        connection.update(isOnline: false, isLimited: false)
+        try await downloads.download(album)
+        try await downloads.download(playlist)
+        core.answers.holdsDownloads = true
+        connection.settings.concurrentDownloads = 4
+        connection.update(isOnline: true, isLimited: false)
+        try await eventually { asked.count == 3 }
+        try await aMoment()
+        #expect(asked.sorted() == original("a", "b", "c"))
+        core.answers.holdsDownloads = false
+        try await eventually { downloads.collections == [album: .complete, playlist: .complete] }
+        #expect(asked.count == 3)
+    }
+
+    /// The others finish, but nothing new begins, and the user is told why.
+    @Test func aServerThatIsAwayStopsAllOfThem() async throws {
+        core.answers.members = [album: ["a", "b", "c"]]
+        core.answers.downloadErrors = ["a": [.Offline(detail: "")]]
+        core.answers.heldSongs = ["b"]
+        connection.settings.concurrentDownloads = 2
+        try await downloads.download(album)
+        try await eventually { asked.sorted() == original("a", "b") && loading == ["b"] }
+        try await aMoment()
+        core.answers.heldSongs = []
+        try await eventually { downloads.pause == .offline && loading.isEmpty }
+        #expect(asked.sorted() == original("a", "b") && downloads.songIDs == ["b"])
+        await downloads.refresh()
+        try await eventually { downloads.collections[album] == .complete }
+        #expect(downloads.pause == nil)
+    }
+
+    @Test func allSongsThatBrokeOffInTheBackgroundAreTriedAgain() async throws {
+        core.answers.holdsDownloads = true
+        core.answers.downloadErrors = ["a": [.Http(detail: "")], "b": [.Http(detail: "")]]
+        connection.settings.concurrentDownloads = 2
+        try await downloads.download(album)
+        try await eventually { asked.count == 2 }
+        downloads.screenChanged(isOnScreen: false)
+        core.answers.holdsDownloads = false
+        try await eventually { downloads.collections[album] == .complete }
+    }
+
+    @Test func removingOneDownloadLeavesTheOthersLoading() async throws {
+        let song = FfiPinTarget.track(id: "c")
+        core.answers.members[song] = ["c"]
+        core.answers.holdsDownloads = true
+        connection.settings.concurrentDownloads = 3
+        connection.update(isOnline: false, isLimited: false)
+        try await downloads.download(album)
+        try await downloads.download(song)
+        connection.update(isOnline: true, isLimited: false)
+        try await eventually { asked.count == 3 }
+        try await downloads.remove(album)
+        core.answers.holdsDownloads = false
+        try await eventually { downloads.collections == [song: .complete] && loading.isEmpty }
+        #expect(downloads.songIDs == ["c"] && core.answers.files == ["c"])
+    }
+
+    /// Wi-Fi can end while favorites load.
+    @Test func favoritesStopWithTheWiFi() async throws {
+        core.answers.members[.starred] = ["a", "b"]
+        core.answers.holdsDownloads = true
+        downloads.usesMobileData = true
+        try await downloads.setKeepsFavorites(true)
+        try await eventually { asked.sorted() == original("a") }
+        connection.update(isOnline: true, isLimited: true)
+        core.answers.holdsDownloads = false
+        try await eventually { downloads.collections[.starred] == .waiting(missing: 1) }
+        try await aMoment()
+        #expect(asked.sorted() == original("a"))
+    }
+
+    @Test func aClosedLibraryShowsNothingLoading() async throws {
+        core.answers.holdsDownloads = true
+        connection.settings.concurrentDownloads = 2
+        try await downloads.download(album)
+        try await eventually { loading.count == 2 }
+        downloads.stop()
+        #expect(loading.isEmpty)
+        core.answers.holdsDownloads = false
+    }
+
+    // MARK: What Activity shows
+
+    @Test func tellsWhatWaitsAndWhatFailed() async throws {
+        let playlist = FfiPinTarget.playlist(id: "p")
+        core.answers.songs = ["a", "b", "c", "d"].map { .fake($0) }
+        core.answers.members = [album: ["a", "b", "c"], playlist: ["b", "d"]]
+        core.answers.pins = [album]
+        core.answers.paused = ["c"]
+        core.answers.holdsDownloads = true
+        await downloads.refresh()
+        try await eventually { loading == ["a"] }
+        core.answers.pins = [playlist, album]
+        var line = await downloads.line(most: 50)
+        #expect(line.waiting.map(\.id) == ["b", "d"] && line.waitingCount == 2)
+        #expect(line.failed.map(\.id) == ["c"] && line.failedCount == 1 && line.failedTargets == [album])
+        line = await downloads.line(most: 1)
+        #expect(line.waiting.map(\.id) == ["b"] && line.waitingCount == 2)
+        core.answers.holdsDownloads = false
+    }
+
+    @Test func knowsTheSizeOfWhatLoads() async throws {
+        core.answers.songs = [.fake("a", suffix: "flac", isLossless: true), .fake("b", suffix: "opus")]
+        core.answers.songs[0].sizeBytes = 30_000_000
+        core.answers.songs[1].sizeBytes = 2_000_000
+        core.answers.songs[1].durationSecs = 100
+        core.answers.holdsDownloads = true
+        connection.settings.concurrentDownloads = 2
+        try await downloads.download(album)
+        try await eventually { loading == ["a", "b"] }
+        // The second one becomes an MP3 with 320 kbps on its way.
+        #expect(downloads.loading.map(\.size) == [30_000_000, 4_000_000])
+        #expect(downloads.loading.map(\.isConverted) == [false, true])
+        core.answers.holdsDownloads = false
+    }
+
+    @Test func tellsHowFarASongIs() {
+        let song = LoadingSong(song: .fake("a"), target: album, size: 8_000_000, isConverted: false)
+        #expect(loadingText(song, arrived: nil) == "Starting" && loadingPart(song, arrived: nil) == 0)
+        #expect(loadingText(song, arrived: 2_000_000) == "2 MB of 8 MB" && loadingPart(song, arrived: 2_000_000) == 0.25)
+        let converted = LoadingSong(song: .fake("a"), target: album, size: 8_000_000, isConverted: true)
+        #expect(loadingText(converted, arrived: 2_000_000) == "2 MB of about 8 MB")
+        // The guess was too low.
+        #expect(loadingText(converted, arrived: 9_000_000) == "9 MB" && loadingPart(converted, arrived: 9_000_000) == 1)
+        let unknown = LoadingSong(song: .fake("a"), target: album, size: nil, isConverted: false)
+        #expect(loadingText(unknown, arrived: 2_000_000) == "2 MB" && loadingPart(unknown, arrived: 2_000_000) == nil)
     }
 
     @Test func tellsWhichSongsWereSaved() async throws {

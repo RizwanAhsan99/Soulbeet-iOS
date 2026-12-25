@@ -68,6 +68,14 @@ struct SettingsScreen: View {
     private var downloads: some View {
         Section {
             StorageRow()
+            Picker(
+                "Concurrent Downloads",
+                selection: Binding { services.connection.settings.concurrentDownloads } set: {
+                    services.connection.settings.concurrentDownloads = $0
+                }
+            ) {
+                ForEach(AppSettings.downloadChoices, id: \.self) { Text("\($0)").tag($0) }
+            }
             Toggle(
                 "Download Favorites",
                 isOn: Binding { services.downloads.keepsFavorites } set: { services.setKeepsFavorites($0) })

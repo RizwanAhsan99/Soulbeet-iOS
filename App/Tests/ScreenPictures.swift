@@ -426,6 +426,30 @@ struct SheetPictures {
         try failed.save("server-failed-\(look)-\(size)")
     }
 
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func phoneDownloads(look: Look, size: DynamicTypeSize) async throws {
+        let songs = FfiPinTarget.playlist(id: "Songs")
+        let stage = try await Stage(look: look) {
+            $0.members[songs] = $0.songs.map(\.id)
+            $0.pins = [songs]
+            $0.paused = ["s4"]
+            $0.holdsDownloads = true
+        }
+        let downloads = stage.services.downloads
+        await downloads.refresh()
+        for _ in 0..<200 where downloads.loading.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(downloads.loading.count == 2)
+        try await stage.show(NavigationStack { ActivityScreen(section: .downloads) }, size: size)
+        #expect(try stage.overflow().width <= 0.5)
+        try stage.save("downloads-\(look)-\(size)")
+        stage.core.answers.pins = []
+        stage.core.answers.holdsDownloads = false
+        for _ in 0..<200 where !downloads.loading.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        await downloads.refresh()
+        try await stage.settle()
+        try stage.save("downloads-none-\(look)-\(size)")
+    }
+
     /// A row that is swiped to pin must not take the swipe from the edge.
     @Test(arguments: Look.allCases)
     func theEdgeGoesBack(look: Look) async throws {
