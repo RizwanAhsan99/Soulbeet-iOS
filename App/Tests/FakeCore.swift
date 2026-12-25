@@ -68,6 +68,8 @@ final class FakeCore: SessionCore {
         }
     }
 
+    func libraryStats() async throws -> FfiLibraryStats { throw FfiError.Internal(detail: "not used in tests") }
+
     func syncNow(forceFull: Bool) async throws -> FfiSyncReport {
         journal.add("sync")
         while answers.holdsSync { try await Task.sleep(for: .milliseconds(5)) }

@@ -6,6 +6,7 @@ import SoulbeetCore
 struct Loss: Equatable {
     var unsentChanges: Int
     var downloads: Int
+    var isNothing: Bool { unsentChanges == 0 && downloads == 0 }
 }
 
 /// The account on this phone and its open library.
@@ -67,7 +68,7 @@ final class SessionService {
     /// Takes over a new sign-in. For another account, this deletes the library on the phone first.
     func finish(_ signedIn: SignedIn) async throws {
         let new = SavedSession(account: signedIn.account, token: signedIn.token, renewedAt: now(), isLeaving: false)
-        if let core, let saved, saved.account.server == new.account.server, saved.account.userID == new.account.userID {
+        if let core, hasLibrary(of: new.account) {
             try await use(new, in: core)
             // The library is already here, so a lost connection can wait for the next sync.
             try? await connect()
@@ -91,6 +92,11 @@ final class SessionService {
         }
         saved = new
         state = .signedIn(new.account)
+    }
+
+    /// Whether the open library belongs to this account, so signing in keeps it.
+    func hasLibrary(of account: Account) -> Bool {
+        core != nil && saved?.account.server == account.server && saved?.account.userID == account.userID
     }
 
     /// Fetches what the core needs from the server and does not keep.

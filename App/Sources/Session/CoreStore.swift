@@ -9,6 +9,7 @@ protocol SessionCore: AnyObject, Sendable {
     func drainOutboxLast() async throws
     func outboxSummary() async throws -> FfiOutboxSummary
     func listOfflineTracks() async throws -> [FfiDownloadOutcome]
+    func libraryStats() async throws -> FfiLibraryStats
     func syncNow(forceFull: Bool) async throws -> FfiSyncReport
     func drainOutbox() async throws -> FfiDrainReport
     func setTransferListener(listener: any TransferEventListener)
