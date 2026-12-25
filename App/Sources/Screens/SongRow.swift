@@ -69,7 +69,7 @@ struct SongRow: View {
                         Button("Go to Album", systemImage: "square.stack") { navigator.open(.album(id: id)) }
                     }
                     if let id = song.artistId {
-                        Button("Go to Artist", systemImage: "music.mic") { navigator.open(.artist(id: id)) }
+                        Button("Go to Artist", systemImage: "music.mic") { navigator.open(.artist(id: id, albumID: song.albumId)) }
                     }
                 } label: {
                     Image(systemName: "ellipsis").font(.system(size: 17)).foregroundStyle(.secondary).frame(width: 36, height: 44)

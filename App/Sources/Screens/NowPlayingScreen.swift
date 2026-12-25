@@ -49,7 +49,7 @@ struct NowPlayingScreen: View {
             }
             .disabled(song.albumId == nil)
             .accessibilityHint("Opens the album")
-            Button { song.artistId.map { open(.artist(id: $0)) } } label: {
+            Button { song.artistId.map { open(.artist(id: $0, albumID: song.albumId)) } } label: {
                 Text(song.artistName).font(.title3).foregroundStyle(.secondary)
             }
             .disabled(song.artistId == nil)

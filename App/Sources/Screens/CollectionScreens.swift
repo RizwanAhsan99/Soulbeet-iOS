@@ -267,12 +267,13 @@ struct AlbumScreen: View {
 
 struct ArtistScreen: View {
     let id: String
+    let albumID: String?
     @Environment(AppServices.self) private var services
 
     var body: some View {
         Loaded(
             emptyText: "This Artist Is No Longer in Your Library", emptyIcon: "music.mic",
-            load: { try await services.library.artist(id: id) }, isEmpty: { $0 == nil }
+            load: { try await services.library.artist(id: id, albumID: albumID) }, isEmpty: { $0 == nil }
         ) { found in
             if let found {
                 AlbumGrid(albums: found.albums).navigationTitle(found.artist.name)

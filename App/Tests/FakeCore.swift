@@ -25,6 +25,7 @@ final class FakeCore: SessionCore {
         var connectFails = false
         var songs: [FfiTrack] = []
         var albums: [FfiAlbum] = []
+        var artists: [FfiArtist] = []
         /// Files by cover. A cover that is not here fails.
         var covers: [String: String] = [:]
         var holdsCovers = false
@@ -117,7 +118,7 @@ final class FakeCore: SessionCore {
     func listPlaylists() async throws -> [FfiPlaylist] { [] }
     func listStarredTracks() async throws -> [FfiTrack] { answers.songs.filter(\.starred) }
     func getAlbum(albumId: String) async throws -> FfiAlbum? { answers.albums.first { $0.id == albumId } }
-    func getArtist(artistId: String) async throws -> FfiArtist? { nil }
+    func getArtist(artistId: String) async throws -> FfiArtist? { answers.artists.first { $0.id == artistId } }
     func listTracksByAlbum(albumId: String) async throws -> [FfiTrack] { answers.songs.filter { $0.albumId == albumId } }
     func listTracksByPlaylist(playlistId: String) async throws -> [FfiTrack] { answers.songs }
 

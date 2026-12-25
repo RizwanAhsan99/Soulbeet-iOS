@@ -26,9 +26,15 @@ final class LibraryStore {
         return (album, try await core.listTracksByAlbum(albumId: id))
     }
 
-    func artist(id: String) async throws -> (artist: FfiArtist, albums: [FfiAlbum])? {
-        guard let core = core(), let artist = try await core.getArtist(artistId: id) else { return nil }
-        return (artist, try await core.listAlbums(artistId: id))
+    /// Navidrome has pages only for the artists of albums. For the others, this is the artist of the album.
+    func artist(id: String, albumID: String?) async throws -> (artist: FfiArtist, albums: [FfiAlbum])? {
+        guard let core = core() else { return nil }
+        var artist = try await core.getArtist(artistId: id)
+        if artist == nil, let albumID, let owner = try await core.getAlbum(albumId: albumID)?.artistId {
+            artist = try await core.getArtist(artistId: owner)
+        }
+        guard let artist else { return nil }
+        return (artist, try await core.listAlbums(artistId: artist.id))
     }
 
     func songs(ofPlaylist id: String) async throws -> [FfiTrack] {

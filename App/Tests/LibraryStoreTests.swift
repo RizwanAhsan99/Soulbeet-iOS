@@ -36,4 +36,24 @@ struct LibraryStoreTests {
         let albums = try await library.albums()
         #expect(songs.isEmpty && albums.isEmpty)
     }
+
+    /// Navidrome has pages only for the artists of albums. A guest's name leads to the album's artist.
+    @Test func aGuestLeadsToTheArtistOfTheAlbum() async throws {
+        core.answers.artists = [
+            FfiArtist(
+                id: "logic", name: "Logic", albumCount: 1, coverArtId: nil, starred: false, musicbrainzId: nil,
+                updatedAt: 0)
+        ]
+        core.answers.albums = [
+            FfiAlbum(
+                id: "everybody", name: "Everybody", artistId: "logic", artistName: "Logic", year: nil, genre: nil,
+                songCount: 1, durationSecs: 200, coverArtId: nil, starred: false, createdAt: nil, updatedAt: 0)
+        ]
+        let own = try await library.artist(id: "logic", albumID: "everybody")
+        let guest = try await library.artist(id: "logic and guests", albumID: "everybody")
+        let unknown = try await library.artist(id: "guest", albumID: nil)
+        #expect(own?.artist.id == "logic" && own?.albums.count == 1)
+        #expect(guest?.artist.id == "logic" && guest?.albums.count == 1)
+        #expect(unknown == nil)
+    }
 }

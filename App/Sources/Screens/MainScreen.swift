@@ -4,7 +4,8 @@ import SwiftUI
 enum Route: Hashable {
     case albums, artists, songs, playlists, favorites
     case album(id: String)
-    case artist(id: String)
+    /// From a song, with its album: not every artist of a song has a page.
+    case artist(id: String, albumID: String? = nil)
     case playlist(id: String, name: String)
 }
 
@@ -74,7 +75,7 @@ extension View {
             case .playlists: PlaylistsScreen()
             case .favorites: FavoritesScreen()
             case .album(let id): AlbumScreen(id: id)
-            case .artist(let id): ArtistScreen(id: id)
+            case .artist(let id, let albumID): ArtistScreen(id: id, albumID: albumID)
             case .playlist(let id, let name): PlaylistScreen(id: id, name: name)
             }
         }
