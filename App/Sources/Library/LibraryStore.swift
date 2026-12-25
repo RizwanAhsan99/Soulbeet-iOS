@@ -48,6 +48,8 @@ final class LibraryStore {
         return try await core.searchLocal(query: text, limit: 50)
     }
 
+    func hasSongs() async -> Bool { (try? await core()?.libraryStats().trackCount) ?? 0 > 0 }
+
     func downloadedIDs() async throws -> Set<String> {
         Set(try await core()?.listOfflineTracks().map(\.trackId) ?? [])
     }

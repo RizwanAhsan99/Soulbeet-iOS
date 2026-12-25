@@ -1,6 +1,6 @@
 import Foundation
 
-struct Account: Codable, Equatable {
+struct Account: Codable, Hashable {
     let server: URL
     let userID: String
     let username: String

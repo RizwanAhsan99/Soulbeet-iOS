@@ -1,0 +1,68 @@
+import SwiftUI
+
+/// The pages that can be opened from more than one place.
+enum Route: Hashable {
+    case albums, artists, songs, playlists, favorites
+    case album(id: String)
+    case artist(id: String)
+    case playlist(id: String, name: String)
+}
+
+@MainActor
+@Observable
+final class Navigator {
+    enum Area { case library, search }
+    var area = Area.library
+    var libraryPath: [Route] = []
+    var searchPath: [Route] = []
+
+    /// In the tab that is open.
+    func open(_ route: Route) {
+        switch area {
+        case .library: libraryPath.append(route)
+        case .search: searchPath.append(route)
+        }
+    }
+}
+
+struct MainScreen: View {
+    let account: Account
+    @Environment(AppServices.self) private var services
+    @State private var navigator = Navigator()
+
+    var body: some View {
+        TabView(selection: $navigator.area) {
+            Tab("Library", systemImage: "square.stack.fill", value: .library) {
+                NavigationStack(path: $navigator.libraryPath) {
+                    LibraryScreen(account: account).routes()
+                }
+            }
+            Tab("Search", systemImage: "magnifyingglass", value: .search, role: .search) {
+                NavigationStack(path: $navigator.searchPath) {
+                    SearchScreen().routes()
+                }
+            }
+        }
+        .environment(navigator)
+        .task(id: services.sync.lastSync) { await services.libraryChanged() }
+        // Another account starts at the top.
+        .id(account)
+    }
+}
+
+extension View {
+    fileprivate func routes() -> some View {
+        navigationDestination(for: Route.self) { route in
+            switch route {
+            case .albums: AlbumsScreen()
+            case .artists: ArtistsScreen()
+            case .songs: SongsScreen()
+            case .playlists: PlaylistsScreen()
+            case .favorites: FavoritesScreen()
+            case .album(let id): AlbumScreen(id: id)
+            case .artist(let id): ArtistScreen(id: id)
+            case .playlist(let id, let name): PlaylistScreen(id: id, name: name)
+            }
+        }
+    }
+}

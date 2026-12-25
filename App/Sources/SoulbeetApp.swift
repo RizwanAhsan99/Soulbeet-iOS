@@ -2,37 +2,28 @@ import SwiftUI
 
 @main
 struct SoulbeetApp: App {
-    @State private var session: SessionService
-    @State private var sync: SyncService
-    @State private var signIn: SignInModel
+    @State private var services = AppServices()
     @Environment(\.scenePhase) private var phase
-
-    init() {
-        let session = SessionService()
-        _session = State(initialValue: session)
-        _sync = State(initialValue: SyncService(session: session))
-        _signIn = State(initialValue: SignInModel(session: session))
-    }
 
     var body: some Scene {
         WindowGroup {
             // Unit tests run inside the app. They must not open the real library.
             if NSClassFromString("XCTestCase") == nil { content }
         }
-        .onChange(of: phase, initial: true) { sync.screenChanged(isOnScreen: phase != .background) }
-        .onChange(of: session.state) { sync.sessionChanged() }
+        .onChange(of: phase, initial: true) { services.sync.screenChanged(isOnScreen: phase != .background) }
+        .onChange(of: services.session.state) { services.sync.sessionChanged() }
     }
 
     private var content: some View {
         // Not a Group: that would start again with every other screen.
         ZStack {
-            switch session.state {
+            switch services.session.state {
             case .opening:
                 ProgressView()
             case .signedOut:
-                SignInScreen(model: signIn)
+                SignInScreen(model: services.signIn)
             case .signedIn(let account), .ended(let account):
-                LibraryScreen(session: session, sync: sync, signIn: signIn, account: account)
+                MainScreen(account: account)
             case .failed(let text):
                 ContentUnavailableView {
                     Label("Could Not Open Your Library", systemImage: "exclamationmark.triangle")
@@ -40,10 +31,14 @@ struct SoulbeetApp: App {
                     Text(text)
                     Text("Nothing was deleted.")
                 } actions: {
-                    Button("Try Again") { Task { await session.start() } }
+                    Button("Try Again") { Task { await services.session.start() } }
                 }
             }
         }
-        .task { await session.start() }
+        .environment(services)
+        .task {
+            services.connection.start()
+            await services.session.start()
+        }
     }
 }
