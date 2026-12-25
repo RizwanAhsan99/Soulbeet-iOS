@@ -1,9 +1,9 @@
-# Tests every push. A new version on main becomes a release.
+# Tests main and pull requests. A new version on main becomes a release.
 name: Main check
 
 on:
   push:
-    branches: [main, alpha]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
