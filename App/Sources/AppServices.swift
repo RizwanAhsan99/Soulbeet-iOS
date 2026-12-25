@@ -94,6 +94,10 @@ final class AppServices {
         }
     }
 
+    func setKeepsFavorites(_ on: Bool) {
+        Task { do { try await downloads.setKeepsFavorites(on) } catch { player.tell(plainText(error)) } }
+    }
+
     func removeDownload(_ target: FfiPinTarget) {
         Task { do { try await downloads.remove(target) } catch { player.tell(plainText(error)) } }
     }
@@ -127,7 +131,7 @@ final class AppServices {
     func libraryChanged() async {
         artwork.librarySynced()
         await edits.refresh()
-        await downloads.refresh()
+        await downloads.refresh(afterSync: sync.lastSync != nil)
         hasSongs = await library.hasSongs()
         await player.libraryChanged()
     }

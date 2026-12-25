@@ -259,7 +259,11 @@ final class FakeCore: SessionCore {
     }
     func listArtists() async throws -> [FfiArtist] { [] }
     func listPlaylists() async throws -> [FfiPlaylist] { answers.playlists }
-    func listStarredTracks() async throws -> [FfiTrack] { answers.songs.filter(\.starred) }
+    func listStarredTracks() async throws -> [FfiTrack] {
+        let answers = answers
+        guard let members = answers.members[.starred] else { return answers.songs.filter(\.starred) }
+        return answers.songs.filter { members.contains($0.id) }
+    }
     func getAlbum(albumId: String) async throws -> FfiAlbum? { answers.albums.first { $0.id == albumId } }
     func getArtist(artistId: String) async throws -> FfiArtist? { answers.artists.first { $0.id == artistId } }
     func listTracksByAlbum(albumId: String) async throws -> [FfiTrack] {

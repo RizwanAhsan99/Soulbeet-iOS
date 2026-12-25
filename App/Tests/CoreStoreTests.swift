@@ -133,6 +133,43 @@ struct CoreStoreTests {
         try await core.shutdown()
     }
 
+    /// What the app relies on: the core frees the file of a removed heart only when something is pinned again.
+    @Test func aRemovedHeartFreesItsFileAfterPinningAgain() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try await store.open(session).shutdown()
+        let library = store.data.appending(path: "library.sqlite")
+        func change(_ sql: String) throws {
+            var database: OpaquePointer?
+            try #require(sqlite3_open(library.path, &database) == SQLITE_OK)
+            defer { sqlite3_close(database) }
+            sqlite3_busy_timeout(database, 2000)
+            try #require(sqlite3_exec(database, sql, nil, nil, nil) == SQLITE_OK, "\(String(cString: sqlite3_errmsg(database)))")
+        }
+        try FileManager.default.createDirectory(at: store.data.appending(path: "Audio"), withIntermediateDirectories: true)
+        for (id, album) in [("a", "x"), ("b", "y"), ("c", "x")] {
+            let file = "\(UUID().uuidString).mp3"
+            try Data("song".utf8).write(to: store.data.appending(path: "Audio/\(file)"))
+            try change("""
+                INSERT INTO tracks (id, title, artist_name, album_id, album_name, starred, updated_at)
+                VALUES ('\(id)', '\(id)', 'Artist', '\(album)', '\(album)', \(id == "c" ? 0 : 1), 0);
+                INSERT INTO offline_downloads
+                (track_id, local_path, format, size_bytes, pinned, downloaded_at, last_accessed_at)
+                VALUES ('\(id)', 'content://soulbeet-ios/\(file)', 'mp3', 4, 0, 0, 0);
+                """)
+        }
+        let core = try await store.open(session)
+        _ = try await core.pin(target: .album(id: "x"))
+        _ = try await core.pin(target: .starred)
+        _ = try await core.clearUnpinnedCache()
+        #expect(try await Set(core.listOfflineTracks().map(\.trackId)) == ["a", "b", "c"])
+        // Both hearts go. The album still keeps "a".
+        try change("UPDATE tracks SET starred = 0;")
+        _ = try await core.pin(target: .starred)
+        _ = try await core.clearUnpinnedCache()
+        #expect(try await Set(core.listOfflineTracks().map(\.trackId)) == ["a", "c"])
+        try await core.shutdown()
+    }
+
     @Test func theAppKeepsARelativePathForCovers() {
         #expect(CoreStore().artwork.relativePath == "Artwork")
         #expect(CoreStore().artwork.absoluteURL.path == URL.cachesDirectory.appending(path: "Artwork").path)

@@ -58,6 +58,7 @@ final class LibraryStore {
         case .track(let id): try await songs(ids: [id])
         case .album(let id): try await core()?.listTracksByAlbum(albumId: id) ?? []
         case .playlist(let id): try await core()?.listTracksByPlaylist(playlistId: id) ?? []
+        case .starred: try await core()?.listStarredTracks() ?? []
         default: []
         }
     }

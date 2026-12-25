@@ -23,6 +23,9 @@ struct DownloadedScreen: View {
             if downloads.collections.isEmpty {
                 Text("Albums, playlists and songs you download appear here.").foregroundStyle(.secondary)
             }
+            if downloads.keepsFavorites {
+                Section { row(.starred, "Favorites", cover: nil, icon: "heart.fill", route: .favorites) }
+            }
             if !kept.albums.isEmpty {
                 Section("Albums") {
                     ForEach(kept.albums, id: \.id) { album in

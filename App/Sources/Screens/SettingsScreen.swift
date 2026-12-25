@@ -5,6 +5,7 @@ struct SettingsScreen: View {
     @Environment(AppServices.self) private var services
     @Environment(\.dismiss) private var dismiss
     @State private var changes: [WaitingChange] = []
+    @State private var favorites = 0
     @State private var playsError: String?
     @State private var isLeaving = false
     @State private var loss: Loss?
@@ -18,7 +19,7 @@ struct SettingsScreen: View {
                     LabeledContent("User", value: account.username)
                     LabeledContent("Server", value: account.server.host() ?? "")
                 }
-                Section("Downloads") { StorageRows() }
+                downloads
                 playback
                 discovery
                 if !changes.isEmpty {
@@ -42,7 +43,10 @@ struct SettingsScreen: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
-        .task(id: services.moment) { await loadChanges() }
+        .task(id: services.moment) {
+            await loadChanges()
+            favorites = (try? await services.library.favorites().count) ?? 0
+        }
         .alert("Sign Out?", isPresented: $isAskingToLeave) {
             Button("Cancel", role: .cancel) {}
             Button("Sign Out", role: .destructive) { Task { await leave() } }
@@ -52,6 +56,22 @@ struct SettingsScreen: View {
         .alert("Could Not Sign Out", isPresented: Binding { error != nil } set: { if !$0 { error = nil } }) {
         } message: {
             Text(error ?? "")
+        }
+    }
+
+    private var downloads: some View {
+        Section {
+            StorageRows()
+            Toggle(
+                "Download Favorites",
+                isOn: Binding { services.downloads.keepsFavorites } set: { services.setKeepsFavorites($0) })
+        } header: {
+            Text("Downloads")
+        } footer: {
+            Text(
+                favorites == 0
+                    ? "Downloads songs as you add them to your favorites. On Wi-Fi only."
+                    : "Downloads your \(favorites == 1 ? "favorite" : "\(favorites) favorites") now, and new ones as you add them. On Wi-Fi only.")
         }
     }
 
