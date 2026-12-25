@@ -391,26 +391,6 @@ struct SheetPictures {
         try failed.save("server-failed-\(look)-\(size)")
     }
 
-    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
-    func sortPanel(look: Look, size: DynamicTypeSize) async throws {
-        let stage = try await Stage(look: look)
-        stage.services.choices.choose(.title, for: .songs)
-        let lists: [(String, SortedList)] = [
-            ("songs", .songs), ("downloaded", .downloaded), ("playlist", .playlist(id: "p", isMix: false)),
-        ]
-        for (name, list) in lists {
-            try await stage.show(SortPanel(list: list) {}, size: size)
-            #expect(try stage.overflow().width <= 0.5, "\(name)")
-            try stage.save("sort-\(name)-\(look)-\(size)")
-        }
-        // Turned around, so that the row has everything it can have.
-        stage.services.choices.choose(.album, for: .songs)
-        stage.services.choices.choose(.album, for: .songs)
-        try await stage.show(NavigationStack { SectionList(section: .songs).pageTop("Songs") }, size: size)
-        #expect(try stage.overflow().width <= 0.5)
-        try stage.save("sort-row-\(look)-\(size)")
-    }
-
     /// A row that is swiped to pin must not take the swipe from the edge.
     @Test(arguments: Look.allCases)
     func theEdgeGoesBack(look: Look) async throws {

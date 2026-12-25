@@ -69,9 +69,9 @@ struct SongsList: View {
         ) { songs in
             PlainList {
                 PlayRow(songs: songs)
-                SortRow(list: .songs)
                 SongRows(songs: songs)
             }
+            .pageActions { SortMenu(list: .songs) }
         }
     }
 }
@@ -150,9 +150,9 @@ struct FavoritesList: View {
         ) { songs in
             PlainList {
                 PlayRow(songs: songs)
-                SortRow(list: .favorites)
                 SongRows(songs: songs)
             }
+            .pageActions { SortMenu(list: .favorites) }
         }
     }
 }
@@ -228,8 +228,13 @@ private struct ListLength: View {
 
 extension View {
     /// In the bar at the top.
-    fileprivate func queueMenu(_ songs: [FfiTrack]) -> some View {
-        pageActions { Menu("More", systemImage: "ellipsis") { QueueActions(songs: songs) } }
+    fileprivate func queueMenu(_ songs: [FfiTrack], sorted list: SortedList? = nil) -> some View {
+        pageActions {
+            Menu("More", systemImage: "ellipsis") {
+                QueueActions(songs: songs)
+                if let list { SortOptions(list: list) }
+            }
+        }
     }
 }
 
@@ -334,10 +339,9 @@ struct PlaylistScreen: View {
                     title: playlist?.name ?? name, subtitle: shownComment(playlist?.comment), coverID: playlist?.coverArtId,
                     icon: "music.note.list", songs: songs, mix: playlist)
                 PlayRow(songs: songs, playlist: id, download: (.playlist(id: id), playlist?.name ?? name))
-                SortRow(list: .playlist(id: id, isMix: playlist?.isMix ?? false))
                 SongRows(songs: songs, playlist: id)
             }
-            .queueMenu(songs)
+            .queueMenu(songs, sorted: .playlist(id: id, isMix: playlist?.isMix ?? false))
             .onAppear { hasHeader = true }
             .onDisappear { hasHeader = false }
         }
