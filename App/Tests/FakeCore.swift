@@ -50,6 +50,17 @@ final class FakeCore: SessionCore {
         var maxBytes: UInt64 = 4_294_967_296
         var limitErrors: [FfiError] = []
         var retryAt: Int64?
+
+        // Hearts and ratings
+        var triage: [FfiDiscoveryTrack] = []
+        var editErrors: [FfiError] = []
+        var oneStar: Bool?
+        /// What the server says when it is asked.
+        var oneStarOnServer: Bool?
+        var oneStarHangs = false
+        var refusedHearts: [RefusedHeart] = []
+        var refusedRatings: [RefusedRating] = []
+        var refusedDecisions: [FfiRefusedDecision] = []
     }
 
     let journal: Journal
@@ -298,8 +309,70 @@ final class FakeCore: SessionCore {
     func discoveryHistorySync() -> FfiDiscoveryHistory? { answers.history }
 
     func enqueueMutation(mutation: FfiOutboxMutation) async throws -> Int64 {
-        if case .scrobble(let id, let submission, _) = mutation { journal.add("play \(id) \(submission)") }
+        let error = state.withLock { $0.editErrors.isEmpty ? nil : $0.editErrors.removeFirst() }
+        if let error { throw error }
+        // Like the core, the library on the phone changes at once.
+        func change(_ id: String, _ edit: (inout FfiTrack) -> Void) {
+            state.withLock { answers in
+                for index in answers.songs.indices where answers.songs[index].id == id { edit(&answers.songs[index]) }
+            }
+        }
+        switch mutation {
+        case .scrobble(let id, let submission, _): journal.add("play \(id) \(submission)")
+        case .star(let id, let pick):
+            journal.add("star \(id) \(pick ?? "nil")")
+            change(id) {
+                $0.starred = true
+                $0.isDiscovery = false
+            }
+        case .unstar(let id, let pick):
+            journal.add("unstar \(id) \(pick ?? "nil")")
+            change(id) { $0.starred = false }
+        case .rate(let id, let rating, let pick):
+            journal.add("rate \(id) \(rating) \(pick ?? "nil")")
+            change(id) { $0.userRating = Int64(rating) }
+        case .keep(let id, let pick, _):
+            journal.add("keep \(id) \(pick ?? "nil")")
+            change(id) { $0.isDiscovery = false }
+        case .drop(let id, let pick, let confirms):
+            journal.add("drop \(id) \(pick ?? "nil") \(confirms)")
+            state.withLock { $0.songs.removeAll { $0.id == id } }
+        }
         return 1
+    }
+
+    func listDiscoveryTriage(pendingOnly: Bool) async throws -> [FfiDiscoveryTrack] {
+        answers.triage.filter { !pendingOnly || $0.status == "pending" }
+    }
+
+    func oneStarDeletion() -> Bool? { answers.oneStar }
+
+    func refreshOneStarDeletion() async throws -> Bool? {
+        journal.add("ask one star")
+        if answers.oneStarHangs { try? await Task.detached { try await Task.sleep(for: .seconds(3)) }.value }
+        state.withLock { $0.oneStar = $0.oneStarOnServer }
+        return answers.oneStar
+    }
+
+    func takeRefusedHearts() async throws -> [RefusedHeart] {
+        state.withLock { answers in
+            defer { answers.refusedHearts = [] }
+            return answers.refusedHearts
+        }
+    }
+
+    func takeRefusedRatings() async throws -> [RefusedRating] {
+        state.withLock { answers in
+            defer { answers.refusedRatings = [] }
+            return answers.refusedRatings
+        }
+    }
+
+    func takeRefusedDecisions() async throws -> [FfiRefusedDecision] {
+        state.withLock { answers in
+            defer { answers.refusedDecisions = [] }
+            return answers.refusedDecisions
+        }
     }
 
     func enqueueDiscoveryPlay(play: FfiDiscoveryPlay) async throws -> Bool {
@@ -393,5 +466,14 @@ extension FfiPinTarget {
         case .playlist(let id): "playlist:\(id)"
         default: "\(self)"
         }
+    }
+}
+
+extension FfiDiscoveryTrack {
+    static func fake(_ id: String, song: String?, status: String = "pending", expires: String? = nil) -> FfiDiscoveryTrack {
+        FfiDiscoveryTrack(
+            id: id, songId: song, artist: "Artist", title: "Song", album: nil, folderPath: nil, profileSlug: nil,
+            mixSlug: nil, status: status, createdAt: nil, expiresAt: expires, reasonJson: nil,
+            excludeFromCoreTaste: false, updatedAt: 0)
     }
 }

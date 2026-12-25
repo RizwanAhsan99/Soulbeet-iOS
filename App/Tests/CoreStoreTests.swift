@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 import SoulbeetCore
 import Testing
 
@@ -45,6 +46,36 @@ struct CoreStoreTests {
         store.settings = name
         let core = try await store.open(session)
         #expect(try await core.cachePolicy().maxBytes == saved ?? 4_294_967_296)
+        try await core.shutdown()
+    }
+
+    /// What the app relies on: the core changes the library on the phone before it reaches the server.
+    @Test(arguments: [true, false])
+    func aDiscoverySongIsKeptOrDroppedAtOnce(keeps: Bool) async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try await store.open(session).shutdown()
+        var database: OpaquePointer?
+        try #require(sqlite3_open(store.data.appending(path: "library.sqlite").path, &database) == SQLITE_OK)
+        let rows = """
+            INSERT INTO tracks (id, title, artist_name, album_name, is_discovery, updated_at)
+            VALUES ('a', 'Song', 'Artist', 'Album', 1, 0);
+            INSERT INTO discovery_tracks (id, song_id, artist, title, status, updated_at)
+            VALUES ('pick', 'a', 'Artist', 'Song', 'pending', 0);
+            """
+        #expect(sqlite3_exec(database, rows, nil, nil, nil) == SQLITE_OK)
+        sqlite3_close(database)
+
+        let core = try await store.open(session)
+        #expect(try await core.getTracksByIds(ids: ["a"]).first?.isDiscovery == true)
+        #expect(try await core.listDiscoveryTriage(pendingOnly: true).map(\.id) == ["pick"])
+        _ = try await core.enqueueMutation(
+            mutation: keeps
+                ? .star(songId: "a", discoveryTrackId: "pick")
+                : .drop(songId: "a", discoveryTrackId: "pick", confirmDelete: false))
+        let song = try await core.getTracksByIds(ids: ["a"]).first
+        #expect(keeps ? song?.isDiscovery == false && song?.starred == true : song == nil)
+        #expect(try await core.outboxSummary().pendingCount == 1)
+        #expect(core.oneStarDeletion() == nil)
         try await core.shutdown()
     }
 

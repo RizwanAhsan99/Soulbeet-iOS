@@ -9,7 +9,7 @@ struct DownloadedScreen: View {
 
     private struct Request: Equatable {
         let targets: Set<FfiPinTarget>
-        let sync: Date?
+        let moment: AppServices.Moment
     }
 
     var body: some View {
@@ -57,7 +57,7 @@ struct DownloadedScreen: View {
         }
         .navigationTitle("Downloaded")
         .refreshable { await services.sync.syncNow() }
-        .task(id: Request(targets: Set(downloads.collections.keys), sync: services.sync.lastSync)) {
+        .task(id: Request(targets: Set(downloads.collections.keys), moment: services.moment)) {
             if let new = try? await services.library.downloaded(), !Task.isCancelled { kept = new }
         }
         .alert("Limit Not Changed", isPresented: Binding { limitError != nil } set: { if !$0 { limitError = nil } }) {

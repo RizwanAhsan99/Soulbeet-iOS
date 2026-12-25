@@ -60,6 +60,15 @@ protocol SessionCore: AnyObject, Sendable {
     func cacheStats() async throws -> FfiCacheStats
     func cachePolicy() async throws -> FfiCachePolicy
     func setCachePolicy(policy: FfiCachePolicy) async throws
+
+    func listDiscoveryTriage(pendingOnly: Bool) async throws -> [FfiDiscoveryTrack]
+    /// Whether the account deletes library songs rated one star. Nil when nobody could ask, which does not mean no.
+    func oneStarDeletion() -> Bool?
+    func refreshOneStarDeletion() async throws -> Bool?
+    /// Each of these tells every refused change once.
+    func takeRefusedHearts() async throws -> [RefusedHeart]
+    func takeRefusedRatings() async throws -> [RefusedRating]
+    func takeRefusedDecisions() async throws -> [FfiRefusedDecision]
 }
 
 extension SoulbeetCoreHandle: SessionCore {}

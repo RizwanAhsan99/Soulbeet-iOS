@@ -15,6 +15,7 @@ final class PlayerServiceTests {
     private let sync: SyncService
     private let connection = Connection()
     private let player: PlayerService
+    private let library: LibraryStore
     private let songs: [FfiTrack] = ["a", "b", "c", "d", "e"].map { .fake($0) }
 
     init() async throws {
@@ -27,8 +28,10 @@ final class PlayerServiceTests {
         let session = SessionService(store: store, cores: FakeCores(core), stepLimit: .milliseconds(200))
         self.session = session
         sync = SyncService(session: session, delay: .milliseconds(10))
+        let library = LibraryStore { session.core }
+        self.library = library
         player = PlayerService(
-            session: session, sync: sync, library: LibraryStore { session.core }, connection: connection, engine: engine,
+            session: session, sync: sync, library: library, connection: connection, engine: engine,
             stallLimit: .milliseconds(50))
         player.isDownloaded = { [core] in core.answers.files.contains($0) }
         await session.start()
@@ -169,6 +172,51 @@ final class PlayerServiceTests {
         engine.fail()
         try await eventually { player.state == .paused }
         #expect(engine.loaded == ["a/original"] && player.notice == "Your server cannot be reached.")
+    }
+
+    // MARK: Dropped songs
+
+    @Test func droppingTheSongThatPlaysMovesOn() async throws {
+        await player.play(songs, at: 0, shuffled: false)
+        library.hidden = ["a", "b"]
+        try await eventually { player.currentSong?.id == "c" && player.state == .playing }
+        player.previous()
+        #expect(player.currentSong?.id == "c" && player.queue.entries.count == 5)
+        player.forget("a")
+        #expect(player.queue.entries.map(\.songID) == ["b", "c", "d", "e"] && player.currentSong?.id == "c")
+    }
+
+    @Test func droppingTheNextSongPreparesAnother() async throws {
+        await player.play(songs, at: 0, shuffled: false)
+        try await eventually { engine.next?.name == "b/original" }
+        library.hidden = ["b"]
+        try await eventually { engine.next?.name == "c/original" }
+        #expect(player.currentSong?.id == "a" && engine.loaded == ["a/original"])
+    }
+
+    @Test func droppingAPausedSongStaysPaused() async throws {
+        await player.play(songs, at: 0, shuffled: false)
+        player.togglePlay()
+        library.hidden = ["a"]
+        try await eventually { player.currentSong?.id == "b" }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(player.state == .paused && !engine.isPlaying)
+    }
+
+    @Test func droppingTheOnlySongIsSilent() async throws {
+        await player.play([songs[0]], at: 0, shuffled: false)
+        library.hidden = ["a"]
+        try await eventually { player.state == .paused && !engine.isPlaying }
+        player.forget("a")
+        #expect(player.state == .stopped && player.queue.current == nil)
+    }
+
+    @Test func showsAChangedHeart() async throws {
+        await player.play(songs, at: 0, shuffled: false)
+        core.answers.songs[0].starred = true
+        library.changed()
+        try await eventually { player.currentSong?.starred == true }
+        #expect(player.state == .playing && engine.loaded == ["a/original"])
     }
 
     // MARK: Without a connection

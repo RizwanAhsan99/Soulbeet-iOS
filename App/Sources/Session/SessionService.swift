@@ -191,7 +191,7 @@ final class SessionService {
 
 /// Runs work and stops waiting for it after the limit. The core does not notice a cancelled task,
 /// so a task group would wait for it anyway.
-private func within(_ limit: Duration, _ work: @escaping @Sendable () async throws -> Void) async {
+func within(_ limit: Duration, _ work: @escaping @Sendable () async throws -> Void) async {
     let (ended, end) = AsyncStream<Void>.makeStream()
     let job = Task {
         try? await work()

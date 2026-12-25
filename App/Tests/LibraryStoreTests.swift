@@ -37,6 +37,19 @@ struct LibraryStoreTests {
         #expect(songs.isEmpty && albums.isEmpty)
     }
 
+    @Test func leavesOutHiddenSongs() async throws {
+        core.answers.songs = [.fake("a", album: "x"), .fake("b", album: "x")]
+        core.answers.pins = [.track(id: "a"), .track(id: "b")]
+        let library = library
+        let before = library.version
+        library.hidden = ["a"]
+        #expect(library.version > before)
+        #expect(try await library.songs(ofPlaylist: "p").map(\.id) == ["b"])
+        #expect(try await library.downloaded().songs.map(\.id) == ["b"])
+        // The queue needs it until it is really gone.
+        #expect(try await library.songs(ids: ["a", "b"]).count == 2)
+    }
+
     @Test func sortsWhatIsKeptIntoGroups() async throws {
         core.answers.songs = [.fake("a"), .fake("b")]
         core.answers.albums = [

@@ -18,6 +18,8 @@ final class SyncService {
     private(set) var lastSync: Date?
     /// Music keeps the live connection while the app is not on screen.
     var isPlaying = false { didSet { updateConnection() } }
+    /// After a sync, when the changes that waited were sent.
+    @ObservationIgnored var onSent: () async -> Void = {}
 
     private var isOnScreen = false
     /// Back on screen or signed in: renew, sync and connect.
@@ -95,6 +97,7 @@ final class SyncService {
         lastSync = .now
         _ = try? await core.drainOutbox()
         _ = try? await core.drainDiscoveryPlays()
+        await onSent()
     }
 
     private func connect() async throws {

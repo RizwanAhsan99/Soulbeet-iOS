@@ -1,3 +1,4 @@
+import Foundation
 import Observation
 import SoulbeetCore
 
@@ -13,6 +14,7 @@ final class AppServices {
     let artwork: ArtworkStore
     let downloads: DownloadService
     let player: PlayerService
+    let edits: EditService
     private let keeper: QueueKeeper
     private let controls: SystemControls
 
@@ -28,12 +30,16 @@ final class AppServices {
         let downloads = DownloadService(session: session, connection: connection, library: library)
         self.downloads = downloads
         player = PlayerService(session: session, sync: sync, library: library, connection: connection)
+        edits = EditService(library: library, tell: { [player] in player.tell($0) }) { session.core }
+        edits.onDropped = { [player] in player.forget($0) }
+        sync.onSent = { [weak edits] in await edits?.tellRefused() }
         let reporter = PlayReporter(player: player) { session.core }
         keeper = QueueKeeper(player: player, reporter: reporter, library: library) { session.core }
         controls = SystemControls(player: player, artwork: artwork)
         player.isDownloaded = { downloads.songIDs.contains($0) }
         follow({ [connection] in connection.isOnline }) { [sync] isOnline in if isOnline { sync.syncSoon() } }
-        session.beforeClosing = { [keeper] in
+        session.beforeClosing = { [keeper, edits] in
+            await edits.sendDrop()
             downloads.stop()
             await keeper.close()
         }
@@ -42,6 +48,14 @@ final class AppServices {
     /// Whether the library was here before, so that an empty list means there is nothing to show.
     var hasSynced: Bool { hasSongs || sync.lastSync != nil }
     var isOffline: Bool { player.isOffline }
+
+    /// Lists load again when this changes.
+    struct Moment: Equatable {
+        let sync: Date?
+        let version: Int
+    }
+    var moment: Moment { Moment(sync: sync.lastSync, version: library.version) }
+
     func isOutOfReach(_ song: FfiTrack) -> Bool { isOffline && !downloads.songIDs.contains(song.id) }
 
     /// Without an index, it begins with the first song that can play.
@@ -76,7 +90,10 @@ final class AppServices {
     func screenChanged(isOnScreen: Bool) {
         sync.screenChanged(isOnScreen: isOnScreen)
         downloads.screenChanged(isOnScreen: isOnScreen)
-        if !isOnScreen { keeper.save() }
+        edits.isOnScreen = isOnScreen
+        guard !isOnScreen else { return }
+        keeper.save()
+        Task { await edits.sendDrop() }
     }
 
     /// Call when a library was opened.
@@ -85,6 +102,7 @@ final class AppServices {
     /// Call at the start and after every sync.
     func libraryChanged() async {
         artwork.librarySynced()
+        await edits.refresh()
         await downloads.refresh()
         hasSongs = await library.hasSongs()
         await player.libraryChanged()

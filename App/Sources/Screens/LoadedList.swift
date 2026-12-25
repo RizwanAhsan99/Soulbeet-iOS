@@ -13,7 +13,7 @@ enum ListState: Equatable {
     }
 }
 
-/// Loads something from the library, loads it again after every sync, and says why there is nothing.
+/// Loads something from the library, loads it again after every sync and change, and says why there is nothing.
 struct Loaded<Value, Content: View>: View {
     let emptyText: LocalizedStringKey
     let emptyIcon: String
@@ -37,7 +37,7 @@ struct Loaded<Value, Content: View>: View {
             }
         }
         .refreshable { await services.sync.syncNow() }
-        .task(id: services.sync.lastSync) {
+        .task(id: services.moment) {
             do {
                 let new = try await load()
                 guard !Task.isCancelled else { return }

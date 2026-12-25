@@ -9,7 +9,7 @@ struct SearchScreen: View {
 
     private struct Request: Equatable {
         let text: String
-        let sync: Date?
+        let moment: AppServices.Moment
     }
 
     var body: some View {
@@ -46,7 +46,7 @@ struct SearchScreen: View {
         .navigationTitle("Search")
         .searchable(text: $text, prompt: "Songs, albums and artists")
         .autocorrectionDisabled()
-        .task(id: Request(text: text, sync: services.sync.lastSync)) { await search() }
+        .task(id: Request(text: text, moment: services.moment)) { await search() }
     }
 
     @ViewBuilder
