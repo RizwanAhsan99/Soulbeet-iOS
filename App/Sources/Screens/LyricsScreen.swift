@@ -130,17 +130,29 @@ private struct TimedLyrics: View {
             current = index
             isFollowing = true
         } label: {
-            Text(line.text.isEmpty ? "♪" : line.text).role(.title)
-                .foregroundStyle(index == current ? Palette.text : Palette.textMuted)
-                .animation(reducesMotion ? nil : .easeOut(duration: 0.2), value: index == current)
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .contentShape(.rect)
+            LyricsLine(text: line.text.isEmpty ? "♪" : line.text, isCurrent: index == current)
         }
         .buttonStyle(.plain)
         .id(index)
         .accessibilityLabel(line.text.isEmpty ? "Music" : line.text)
         .accessibilityHint(line.start == nil ? "" : "Plays from here")
         .accessibilityAddTraits(index == current ? .isSelected : [])
+    }
+}
+
+struct LyricsLine: View {
+    let text: String
+    let isCurrent: Bool
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
+
+    var body: some View {
+        Text(text).role(.title)
+            .foregroundStyle(isCurrent ? Palette.text : Palette.textMuted)
+            .animation(reducesMotion ? nil : .easeOut(duration: 0.2), value: isCurrent)
+            .multilineTextAlignment(.leading)
+            // Room around the text, not a smallest height: that would leave none where a line wraps.
+            .padding(.vertical, 11)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(.rect)
     }
 }
