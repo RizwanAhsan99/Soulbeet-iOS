@@ -39,6 +39,8 @@ struct AccountScreen: View {
     private func askToLeave() async {
         isLeaving = true
         defer { isLeaving = false }
+        // A drop that can still be undone counts too.
+        await services.edits.sendDrop()
         loss = await services.session.whatWouldBeLost()
         if loss?.isNothing == true { await leave() } else { isAskingToLeave = true }
     }

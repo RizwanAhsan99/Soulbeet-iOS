@@ -31,7 +31,10 @@ final class AppServices {
         self.downloads = downloads
         player = PlayerService(session: session, sync: sync, library: library, connection: connection)
         edits = EditService(library: library, tell: { [player] in player.tell($0) }) { session.core }
-        edits.onDropped = { [player] in player.forget($0) }
+        edits.onDropped = { [player] id in
+            player.forget(id)
+            Task { await downloads.refresh() }
+        }
         sync.onSent = { [weak edits] in await edits?.tellRefused() }
         let reporter = PlayReporter(player: player) { session.core }
         keeper = QueueKeeper(player: player, reporter: reporter, library: library) { session.core }
