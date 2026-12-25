@@ -66,6 +66,13 @@ final class FakeCore: SessionCore {
         var refusedHearts: [RefusedHeart] = []
         var refusedRatings: [RefusedRating] = []
         var refusedDecisions: [FfiRefusedDecision] = []
+
+        // Transfers
+        var transfers = FfiTransferSnapshot.fake()
+        var holdsTransfers = false
+        var stopError: FfiError?
+        /// The list from then on.
+        var transfersAfterStop: FfiTransferSnapshot?
     }
 
     let journal: Journal
@@ -201,6 +208,34 @@ final class FakeCore: SessionCore {
 
     private static func name(_ profile: FfiAudioQualityProfile) -> String {
         if case .customTranscode(let format, let rate) = profile { "\(format)\(rate)" } else { "original" }
+    }
+
+    // MARK: Transfers
+
+    func transferSnapshot() async throws -> FfiTransferSnapshot {
+        let list = answers.transfers
+        if answers.holdsTransfers { journal.add("transfers") }
+        while answers.holdsTransfers { try? await Task.sleep(for: .milliseconds(5)) }
+        return list
+    }
+
+    func stopDownloads(items: [String]) async throws {
+        journal.add("stop \(items.joined(separator: " "))")
+        let error = state.withLock { answers in
+            answers.transfers = answers.transfersAfterStop ?? answers.transfers
+            return answers.stopError
+        }
+        if let error { throw error }
+    }
+
+    func dismissTransfers(items: [String]) async throws -> UInt32 {
+        journal.add("dismiss \(items.joined(separator: " "))")
+        return UInt32(items.count)
+    }
+
+    func clearTransferHistory(items: [String]) async throws -> UInt32 {
+        journal.add("clear \(items.joined(separator: " "))")
+        return UInt32(items.count)
     }
 
     func libraryStats() async throws -> FfiLibraryStats { throw FfiError.Internal(detail: "not used in tests") }
@@ -548,5 +583,62 @@ extension FfiPlaylist {
         FfiPlaylist(
             id: name, name: name, comment: nil, owner: nil, songCount: songs, durationSecs: songs * 200, coverArtId: cover,
             isSmart: false, kind: "playlist", slug: nil, changedAt: nil, offlinePriority: false, updatedAt: 0)
+    }
+}
+
+extension FfiTransferDetails {
+    static let empty = FfiTransferDetails(
+            results: [], lastCheck: nil, service: nil, sources: [], sizeBytes: 0, speedBps: 0, file: nil, keptIn: nil,
+            output: nil, jobId: nil)
+}
+
+extension FfiTransferItem {
+    static func fake(_ item: String, _ state: FfiTransferState = .downloading, canCancel: Bool = true) -> FfiTransferItem {
+        FfiTransferItem(
+            id: item, item: item, source: "source", backend: nil, batchId: nil, batchLabel: nil, title: "Song \(item)",
+            artist: "Artist", state: state, progress: 40, speedBps: 0, sizeBytes: 0, transferredBytes: 0, error: nil,
+            skipReason: nil, candidateCount: nil, canCancel: canCancel, needsAttention: false, isActive: canCancel,
+            problem: nil, menu: [], importSent: false, isChecking: false, details: .empty)
+    }
+}
+
+extension FfiTransferGroup {
+    static func fake(
+        _ id: String, _ section: FfiTransferSection = .inProgress, title: String = "Morning Tide", isAlbum: Bool = false,
+        notes: [FfiTransferNote] = [], ending: FfiTransferState? = nil, percent: UInt8 = 0, items: [FfiTransferItem] = [],
+        removable: [String] = []
+    ) -> FfiTransferGroup {
+        FfiTransferGroup(
+            groupId: id, batchId: nil, isAlbum: isAlbum, title: title, artist: "Static Harbor", section: section, notes: notes,
+            ending: ending, check: nil, percent: percent, items: items, activeCount: 0, needsAttentionCount: 0,
+            completedCount: 0, keptItem: nil, importSent: false, lossyService: nil, main: nil, menu: [], held: [],
+            opensDetails: false,
+            details: .empty,
+            removable: removable, waiting: nil)
+    }
+}
+
+extension FfiTransferSnapshot {
+    /// Something in every section.
+    static let many = fake(
+        [
+            .fake("1", .needsSource, title: "Lanterns"), .fake("2", .needsMatch, title: "Paper Harbor", isAlbum: true),
+            .fake("3", .needsAttention, title: "Echo", notes: [.needAttention(songs: 1)]),
+            .fake("4", .failed, title: "Kestrel", notes: [.problem(problem: .badFile)], removable: ["4"]),
+            .fake(
+                "5", title: "A Very Long Album Title That Does Not Fit on One Line at All", isAlbum: true,
+                notes: [.downloading(percent: 42), .failedSongs(songs: 1)], percent: 42,
+                items: [.fake("5a"), .fake("5b"), .fake("5c", .failed, canCancel: false)]),
+            .fake("6", title: "Under Glass", notes: [.queued(atSource: true, position: 3)], items: [.fake("6a", .queued)]),
+            .fake("7", .completed, title: "Night Owls", ending: .inLibrary),
+        ], history: ["7"], active: 3, attention: 12)
+
+    static func fake(
+        _ groups: [FfiTransferGroup] = [], history: [String] = [], active: UInt32 = 0, attention: UInt32 = 0,
+        freshness: FfiFreshness = .live
+    ) -> FfiTransferSnapshot {
+        FfiTransferSnapshot(
+            connected: true, freshness: freshness, items: groups.flatMap(\.items), groups: groups, history: history,
+            activeCount: active, needsAttentionCount: attention, lists: 1, onItsWay: nil, holdsRequests: false)
     }
 }

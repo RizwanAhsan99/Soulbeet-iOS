@@ -181,7 +181,7 @@ final class Stage {
 @MainActor
 @Suite(.timeLimit(.minutes(2)))
 struct ScreenPictures {
-    @Test(arguments: Look.allCases, [Navigator.Area.home, .discover, .search, .library])
+    @Test(arguments: Look.allCases, [Navigator.Area.home, .discover, .search, .library, .activity])
     func tabs(look: Look, area: Navigator.Area) async throws {
         let stage = try await Stage(look: look)
         let navigator = Navigator()
@@ -210,6 +210,22 @@ struct ScreenPictures {
             try await stage.show(MainScreen(account: stage.account), size: size)
             try stage.save("bar-\(name)-\(look)-\(size)")
         }
+    }
+
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func activity(look: Look, size: DynamicTypeSize) async throws {
+        let stage = try await Stage(look: look) { $0.transfers = .many }
+        let navigator = Navigator()
+        navigator.select(.activity)
+        try await stage.show(MainScreen(account: stage.account, navigator: navigator), size: size)
+        #expect(try stage.overflow().width <= 0.5)
+        try stage.save("activity-transfers-\(look)-\(size)")
+        _ = try stage.coveredAtTheEnd()
+        try await stage.settle()
+        try stage.save("activity-transfers-end-\(look)-\(size)")
+        navigator.select(.home)
+        try await stage.settle()
+        try stage.save("activity-home-\(look)-\(size)")
     }
 
     @Test(arguments: Look.allCases)

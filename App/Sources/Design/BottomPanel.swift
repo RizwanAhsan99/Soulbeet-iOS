@@ -59,15 +59,18 @@ struct PanelGradient: View {
 
 private struct TabRow: View {
     @Environment(Navigator.self) private var navigator
+    @Environment(AppServices.self) private var services
 
     var body: some View {
         HStack(spacing: 0) {
             ForEach(Navigator.Area.order(in: .classic), id: \.self) { area in
                 let isOpen = area == navigator.area
+                let count = area == .activity ? services.transfers.badge : 0
                 Button { navigator.select(area) } label: {
                     VStack(spacing: 3) {
                         Image(decorative: "Tabs/\(area)\(isOpen ? "-open" : "")").resizable().frame(width: 22, height: 22)
                             .foregroundStyle(isOpen ? Palette.openTab : Palette.tab)
+                            .overlay(alignment: .topTrailing) { CountBadge(count: count).fixedSize().offset(x: 10, y: -5) }
                         Text(area.title).role(.tab, weight: isOpen ? .bold : .medium).foregroundStyle(isOpen ? .white : Palette.tab)
                             .lineLimit(1).minimumScaleFactor(0.7)
                     }
@@ -76,6 +79,7 @@ private struct TabRow: View {
                 }
                 .buttonStyle(PressedSmaller())
                 .accessibilityAddTraits(isOpen ? .isSelected : [])
+                .accessibilityValue(countText(count) ?? "")
                 .accessibilityShowsLargeContentViewer {
                     Image("Tabs/\(area)")
                     Text(area.title)

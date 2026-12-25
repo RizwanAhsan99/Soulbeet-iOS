@@ -5,8 +5,8 @@ import Testing
 @MainActor
 struct NavigatorTests {
     @Test func searchStandsApartInLiquidGlass() {
-        #expect(Navigator.Area.order(in: .glass) == [.home, .discover, .library, .search])
-        #expect(Navigator.Area.order(in: .classic) == [.home, .discover, .search, .library])
+        #expect(Navigator.Area.order(in: .glass) == [.home, .discover, .library, .activity, .search])
+        #expect(Navigator.Area.order(in: .classic) == [.home, .discover, .search, .library, .activity])
     }
 
     @Test func everyTabIsInBothLooks() {

@@ -21,6 +21,9 @@ final class SyncService {
     /// After a sync, when the changes that waited were sent.
     @ObservationIgnored var onSent: () async -> Void = {}
 
+    /// What the server downloads has changed.
+    @ObservationIgnored var onTransfers: (FfiTransferSnapshot) -> Void = { _ in }
+
     private var isOnScreen = false
     /// Back on screen or signed in: renew, sync and connect.
     private var needsRefresh = false
@@ -236,6 +239,8 @@ final class SyncService {
             if revisions.changed(area: area, number: number) { syncSoon() }
         case .missed:
             syncSoon()
+        case .transfers(let snapshot):
+            onTransfers(snapshot)
         }
     }
 }
@@ -244,6 +249,7 @@ private enum LiveUpdate: Sendable {
     case connected(epoch: String, FfiDomainRevisions)
     case changed(area: String, number: UInt64)
     case missed
+    case transfers(FfiTransferSnapshot)
 }
 
 /// The core calls this on its own threads. Updates reach the main actor in the order they came.
@@ -262,7 +268,7 @@ private final class LiveUpdateListener: TransferEventListener {
 
     func onEventsLagged(skipped: UInt64) { send(.missed) }
 
-    func onTransfersChanged(snapshot: FfiTransferSnapshot) {}
+    func onTransfersChanged(snapshot: FfiTransferSnapshot) { send(.transfers(snapshot)) }
     func onTransferImported(item: String, title: String, batchId: String?) {}
     func onAcquireAndPlay(event: FfiAcquireAndPlayEvent) {}
     func onAutoDownload(event: FfiAutoDownloadEvent) {}

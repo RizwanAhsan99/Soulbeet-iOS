@@ -213,6 +213,20 @@ final class SyncServiceTests {
         try await eventually { count("disconnect") == 1 }
     }
 
+    @Test func passesTransfersOnWithoutASync() async throws {
+        var lists: [UInt32] = []
+        sync.onTransfers = { lists.append($0.activeCount) }
+        await session.start()
+        sync.screenChanged(isOnScreen: true)
+        try await eventually { core.listener != nil && count("sync") == 1 }
+        let listener = try #require(core.listener)
+        listener.onTransfersChanged(snapshot: .fake(active: 1))
+        listener.onTransfersChanged(snapshot: .fake(active: 2))
+        try await eventually { lists == [1, 2] }
+        try await quiet()
+        #expect(count("sync") == 1)
+    }
+
     @Test func followsAnnouncements() async throws {
         await session.start()
         sync.screenChanged(isOnScreen: true)

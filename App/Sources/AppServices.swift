@@ -17,6 +17,7 @@ final class AppServices {
     let edits: EditService
     let discoveryPlays: DiscoveryPlays
     let recorder: ListenRecorder
+    let transfers: TransferStore
     private let keeper: QueueKeeper
     private let controls: SystemControls
 
@@ -35,6 +36,9 @@ final class AppServices {
         library = LibraryStore { session.core }
         artwork = ArtworkStore { session.core }
         discoveryPlays = DiscoveryPlays { session.core }
+        let transfers = TransferStore { session.core }
+        self.transfers = transfers
+        sync.onTransfers = { transfers.received($0) }
         let downloads = DownloadService(session: session, connection: connection, library: library)
         self.downloads = downloads
         player = PlayerService(session: session, sync: sync, library: library, connection: connection, engine: engine)
@@ -55,6 +59,7 @@ final class AppServices {
         player.isDownloaded = { downloads.songIDs.contains($0) }
         follow({ connection.isOnline }) { isOnline in if isOnline { sync.syncSoon() } }
         session.beforeClosing = { [keeper, edits, recorder] in
+            transfers.close()
             // The last changes can still go out, and the next account must be able to sign in.
             if connection.settings.isOfflineOnly { sync.setOfflineOnly(false) }
             await edits.close()
@@ -172,7 +177,10 @@ final class AppServices {
     }
 
     /// Call when a library was opened.
-    func libraryOpened() async { await keeper.restore() }
+    func libraryOpened() async {
+        await keeper.restore()
+        await transfers.refresh()
+    }
 
     /// Call at the start and after every sync.
     func libraryChanged() async {

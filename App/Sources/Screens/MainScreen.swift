@@ -14,13 +14,13 @@ enum Route: Hashable {
 @Observable
 final class Navigator {
     enum Area: CaseIterable {
-        case home, discover, search, library
+        case home, discover, search, library, activity
 
         /// In Liquid Glass, search stands apart at the end. Classic has the order of Soulbeet's website.
         static func order(in look: Look) -> [Area] {
             switch look {
-            case .glass: [.home, .discover, .library, .search]
-            case .classic: [.home, .discover, .search, .library]
+            case .glass: [.home, .discover, .library, .activity, .search]
+            case .classic: [.home, .discover, .search, .library, .activity]
             }
         }
     }
@@ -62,6 +62,7 @@ struct MainScreen: View {
                     }
                     .aboveTabs(tint: tint) { isShowingPlayer = true }
                 }
+                .badge(area == .activity ? countText(services.transfers.badge).map { Text($0) } : nil)
             }
         }
         .shrinkingBar(look == .glass)
@@ -97,6 +98,7 @@ struct MainScreen: View {
         case .discover: DiscoverScreen(account: account)
         case .search: SearchScreen()
         case .library: LibraryScreen(account: account)
+        case .activity: ActivityScreen()
         }
     }
 }
@@ -113,6 +115,7 @@ extension Navigator.Area {
         case .discover: "Discover"
         case .search: "Search"
         case .library: "Library"
+        case .activity: "Activity"
         }
     }
 
@@ -122,6 +125,7 @@ extension Navigator.Area {
         case .discover: "sparkles"
         case .search: "magnifyingglass"
         case .library: "square.stack.fill"
+        case .activity: "waveform.path.ecg"
         }
     }
 }

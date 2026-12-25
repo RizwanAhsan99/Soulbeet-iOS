@@ -75,6 +75,12 @@ protocol SessionCore: AnyObject, Sendable {
     func cachePolicy() async throws -> FfiCachePolicy
     func setCachePolicy(policy: FfiCachePolicy) async throws
 
+    func transferSnapshot() async throws -> FfiTransferSnapshot
+    func stopDownloads(items: [String]) async throws
+    /// Off the list only. These two ask the server nothing.
+    func dismissTransfers(items: [String]) async throws -> UInt32
+    func clearTransferHistory(items: [String]) async throws -> UInt32
+
     func listDiscoveryTriage(pendingOnly: Bool) async throws -> [FfiDiscoveryTrack]
     /// Whether the account deletes library songs rated one star. Nil when nobody could ask, which does not mean no.
     func oneStarDeletion() -> Bool?
