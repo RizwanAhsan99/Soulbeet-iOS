@@ -23,6 +23,9 @@ final class AppSettings {
     var mobileQuality: MobileQuality { didSet { defaults?.set(mobileQuality.rawValue, forKey: "mobileQuality") } }
     /// Nothing leaves the phone. For checks, the launch argument "-offlineOnly YES" does the same until the next start.
     var isOfflineOnly: Bool { didSet { defaults?.set(isOfflineOnly, forKey: "offlineOnly") } }
+    var lookChoice: Look { didSet { defaults?.set(lookChoice.rawValue, forKey: "look") } }
+    /// The look that applies on this phone.
+    var look: Look { .shown(choice: lookChoice, supportsGlass: Look.supportsGlass) }
     @ObservationIgnored private let defaults: UserDefaults?
 
     /// Without defaults, the choices last as long as this object.
@@ -30,6 +33,7 @@ final class AppSettings {
         self.defaults = defaults
         mobileQuality = defaults?.string(forKey: "mobileQuality").flatMap(MobileQuality.init) ?? .medium
         isOfflineOnly = defaults.map(Self.isOfflineOnly) ?? false
+        lookChoice = defaults?.string(forKey: "look").flatMap(Look.init) ?? .glass
     }
 
     nonisolated static func isOfflineOnly(in defaults: UserDefaults) -> Bool { defaults.bool(forKey: "offlineOnly") }

@@ -146,16 +146,26 @@ extension MobileQuality {
 }
 
 private struct LicenseScreen: View {
-    private let text = Bundle.main.url(forResource: "LICENSE", withExtension: nil)
-        .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
-        // The file breaks its lines for a wide screen. Only empty lines separate paragraphs.
-        .map { $0.components(separatedBy: "\n\n").map { $0.replacing("\n", with: " ") }.joined(separator: "\n\n") }
+    private static let parts = [
+        ("Built on Soulbeet by Terry Raimondo", "LICENSE"), ("Font: Space Grotesk", "SpaceGrotesk-OFL.txt"),
+        ("Font: Commit Mono", "CommitMono-OFL.txt"),
+    ].map { (title: $0, text: text($1)) }
+
+    private static func text(_ file: String) -> String {
+        Bundle.main.url(forResource: file, withExtension: nil)
+            .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+            // The file breaks its lines for a wide screen. Only empty lines separate paragraphs.
+            .map { $0.components(separatedBy: "\n\n").map { $0.replacing("\n", with: " ") }.joined(separator: "\n\n") }
+            ?? ""
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Built on Soulbeet by Terry Raimondo").font(.headline)
-                Text(text ?? "")
+                ForEach(Self.parts, id: \.title) { part in
+                    Heading(part.title)
+                    Text(part.text).role(.small)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding()

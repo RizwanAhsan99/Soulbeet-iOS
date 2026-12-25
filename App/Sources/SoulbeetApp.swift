@@ -46,6 +46,12 @@ struct SoulbeetApp: App {
                 }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Palette.canvas)
+        .role(.body)
+        .foregroundStyle(Palette.text)
+        .tint(Palette.green)
+        .preferredColorScheme(.dark)
         .environment(services)
         .task {
             services.connection.start()
