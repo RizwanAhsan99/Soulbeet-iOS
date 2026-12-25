@@ -23,6 +23,7 @@ final class AppServices {
     let lyrics: LyricsStore
     let devices: DeviceService
     let mover: MusicMover
+    let remote: RemotePlayer
     private let arriving: ArrivingMusic
     private let keeper: QueueKeeper
     private let controls: SystemControls
@@ -57,10 +58,6 @@ final class AppServices {
         self.downloads = downloads
         player = PlayerService(session: session, sync: sync, library: library, connection: connection, engine: engine)
         edits = EditService(library: library, tell: { [player] in player.tell($0) }) { session.core }
-        edits.onDropped = { [player] id in
-            player.forget(id)
-            Task { await downloads.refresh() }
-        }
         downloads.onSaved = { [artwork, library] song in Task { await artwork.keepCovers(of: song, from: library) } }
         recorder = ListenRecorder(player: player, library: library) { session.core }
         sync.onSent = { [weak edits, weak recorder] in
@@ -77,9 +74,17 @@ final class AppServices {
         self.arriving = arriving
         let mover = MusicMover(devices: devices, arriving: arriving, player: player, reporter: reporter)
         self.mover = mover
+        let remote = RemotePlayer(devices: devices, arriving: arriving, mover: mover, player: player, library: library)
+        self.remote = remote
+        edits.onDropped = { [player] id in
+            player.forget(id)
+            remote.forget(id)
+            Task { await downloads.refresh() }
+        }
         player.isDownloaded = { downloads.songIDs.contains($0) }
         follow({ connection.isOnline }) { isOnline in if isOnline { sync.syncSoon() } }
         session.beforeClosing = { [keeper, edits, recorder] in
+            remote.close()
             await devices.close()
             arriving.close()
             mover.close()
@@ -100,6 +105,8 @@ final class AppServices {
     /// Whether the library was here before, so that an empty list means there is nothing to show.
     var hasSynced: Bool { hasSongs || sync.lastSync != nil }
     var isOffline: Bool { player.isOffline }
+    /// What the screen shows: the device that is controlled, or this iPhone.
+    var shown: any ShownPlayer { remote.device == nil ? player : remote }
     /// The server wants a new sign-in.
     var hasEnded: Bool { if case .ended = session.state { true } else { false } }
 
@@ -117,21 +124,32 @@ final class AppServices {
         _ songs: [FfiTrack], at index: Int? = nil, shuffled: Bool = false, playlist: String? = nil, from seconds: Double = 0
     ) {
         guard !songs.isEmpty else { return }
+        let source = playlist.map { PlaylistSource(id: $0, songIDs: songs.map(\.id)) }
+        // The other device does not need the songs that are on this iPhone.
+        if remote.device != nil {
+            return remote.play(songs, at: index ?? 0, shuffled: shuffled, source: source, from: seconds)
+        }
         if let index, isOutOfReach(songs[index]) { return player.tell("This song is not on your iPhone.") }
         guard let index = index ?? songs.firstIndex(where: { !isOutOfReach($0) }) else {
             return player.tell("These songs are not on your iPhone.")
         }
         arriving.musicChosen()
         mover.forget()
-        let source = playlist.map { PlaylistSource(id: $0, songIDs: songs.map(\.id)) }
         Task { await player.play(songs, at: index, shuffled: shuffled, source: source, from: seconds) }
     }
 
-    func isPlaying(_ mix: FfiPlaylist) -> Bool { player.isActive && player.source?.id == mix.id }
+    func add(_ songs: [FfiTrack], asNext: Bool) {
+        if asNext { shown.playNext(songs) } else { shown.addToQueue(songs) }
+        // Then it said already that nothing was changed.
+        if remote.isAway { return }
+        player.tell(asNext ? "Plays next." : "Added to the queue.")
+    }
+
+    func isPlaying(_ mix: FfiPlaylist) -> Bool { shown.isActive && shown.source?.id == mix.id }
 
     /// Starts a mix, or stops and goes on when it is in the player already.
     func play(mix: FfiPlaylist) {
-        if player.source?.id == mix.id, player.queue.current != nil { return player.togglePlay() }
+        if shown.source?.id == mix.id, shown.queue.current != nil { return shown.togglePlay() }
         Task {
             let songs = (try? await library.songs(ofPlaylist: mix.id)) ?? []
             guard !songs.isEmpty else { return player.tell("This playlist is empty.") }
@@ -141,7 +159,7 @@ final class AppServices {
 
     /// Goes on where an album or playlist was left.
     func resume(_ tile: FfiResumeTile) {
-        if isPlaying(tile) { return player.resume() }
+        if isPlaying(tile) { return shown.isActive ? () : shown.togglePlay() }
         Task {
             let songs = (try? await library.songs(of: tile)) ?? []
             guard !songs.isEmpty else {
@@ -154,9 +172,9 @@ final class AppServices {
 
     /// The tile can be some seconds behind the player.
     private func isPlaying(_ tile: FfiResumeTile) -> Bool {
-        guard !tile.finishing, let song = player.currentSong, song.id == tile.songId else { return false }
-        if tile.playlist { return player.source?.id == tile.collectionId }
-        return player.source == nil && song.albumId == tile.collectionId
+        guard !tile.finishing, let song = shown.currentSong, song.id == tile.songId else { return false }
+        if tile.playlist { return shown.source?.id == tile.collectionId }
+        return shown.source == nil && song.albumId == tile.collectionId
     }
 
     func download(_ target: FfiPinTarget) {
@@ -220,5 +238,6 @@ final class AppServices {
         await downloads.refresh(afterSync: sync.lastSync != nil)
         hasSongs = await library.hasSongs()
         await player.libraryChanged()
+        remote.libraryChanged()
     }
 }

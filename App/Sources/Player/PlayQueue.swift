@@ -62,6 +62,16 @@ struct PlayQueue: Equatable {
         self.repeatMode = repeatMode
     }
 
+    /// Shows the queue of another device. Songs that stay keep their identity, so that no row jumps.
+    mutating func follow(_ songIDs: [String], at index: Int, shuffled: Bool, repeatMode: RepeatMode) {
+        let isSame = { (one: Entry, other: Entry) in one.songID == other.songID }
+        let new = songIDs.map(Entry.init)
+        entries = entries.applying(new.difference(from: entries, by: isSame)) ?? new
+        currentIndex = entries.isEmpty ? nil : min(max(index, 0), entries.count - 1)
+        original = shuffled ? entries.map(\.id) : nil
+        self.repeatMode = repeatMode
+    }
+
     /// Keeps the song that plays and the ones before it.
     mutating func replaceUpcoming(_ songIDs: [String]) {
         guard let currentIndex else { return append(songIDs) }

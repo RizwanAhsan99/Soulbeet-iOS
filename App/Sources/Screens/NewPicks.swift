@@ -70,13 +70,13 @@ struct NewPicks: View {
     /// A song that plays hands over to the next one.
     private func skip(_ shown: ShownPick, _ deck: [WaitingSong]) {
         let next = shown.next(deck.map(\.id))
-        let isPlaying = services.player.isActive && services.player.currentSong?.id == deck[shown.at].song.id
+        let isPlaying = services.shown.isActive && services.shown.currentSong?.id == deck[shown.at].song.id
         saved = next
         if isPlaying { services.play(deck.map(\.song), at: next.at) }
     }
 
     private func play(_ card: WaitingSong, in deck: [WaitingSong]) {
-        if services.player.currentSong?.id == card.song.id { return services.player.togglePlay() }
+        if services.shown.currentSong?.id == card.song.id { return services.shown.togglePlay() }
         services.play(deck.map(\.song), at: deck.firstIndex(of: card))
     }
 }
@@ -139,7 +139,7 @@ private struct PickCard: View {
     }
 
     private var cover: some View {
-        let isPlaying = services.player.isActive && services.player.currentSong?.id == pick.song.id
+        let isPlaying = services.shown.isActive && services.shown.currentSong?.id == pick.song.id
         return Button(action: play) {
             CoverView(id: pick.song.coverArtId, side: 72)
                 .overlay {

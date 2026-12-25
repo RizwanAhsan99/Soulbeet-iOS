@@ -231,7 +231,11 @@ final class DeviceService {
         switch news {
         case .state(let state): received(state)
         case .event(.command(let sender, let command)): obey(command, from: sender)
-        case .event(.playbackUpdated(let id, let music)): if id != ownID { notify(.heard(id, music)) }
+        case .event(.playbackUpdated(let id, let music)):
+            guard id != ownID else { return }
+            // The next list may take a while.
+            if let index = devices.firstIndex(where: { $0.deviceId == id }) { devices[index].snapshot = music }
+            notify(.heard(id, music))
         case .event(.deviceList): break
         }
     }

@@ -17,7 +17,7 @@ struct NowPlayingScreen: View {
     @State private var isShowingLyrics = false
 
     var body: some View {
-        let player = services.player
+        let player = services.shown
         // The buttons to decide need room too.
         let isPick = player.currentSong.flatMap { services.edits.pick(for: $0) } != nil
         VStack(spacing: 0) {
@@ -135,11 +135,15 @@ struct NowPlayingScreen: View {
             .buttonStyle(.plain)
             .accessibilityLabel("More for \(song.title)")
         }
+        // Another device can play a song that this library does not have.
+        .opacity(services.shown.isInLibrary(song.id) ? 1 : 0)
+        .disabled(!services.shown.isInLibrary(song.id))
+        .accessibilityHidden(!services.shown.isInLibrary(song.id))
         .padding(.horizontal, -12)
     }
 
     private var controls: some View {
-        let player = services.player
+        let player = services.shown
         let queue = player.queue
         return HStack(spacing: 0) {
             Button { player.setShuffled(!queue.isShuffled) } label: {
@@ -177,7 +181,7 @@ struct NowPlayingScreen: View {
 
     /// What opens over the player.
     private var pages: some View {
-        let count = songCount(services.player.queue.entries.count)
+        let count = songCount(services.shown.queue.entries.count)
         return HStack(spacing: 0) {
             Button { isShowingLyrics = true } label: { pageLabel("Lyrics", icon: "quote.bubble") }
             Button { isShowingQueue = true } label: {

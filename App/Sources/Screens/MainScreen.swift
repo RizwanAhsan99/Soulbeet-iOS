@@ -66,7 +66,7 @@ struct MainScreen: View {
             }
         }
         .shrinkingBar(look == .glass)
-        .miniPlayer(isShown: services.player.queue.current != nil && look == .glass) { isShowingPlayer = true }
+        .miniPlayer(isShown: services.shown.queue.current != nil && look == .glass) { isShowingPlayer = true }
         .sheet(isPresented: $isShowingPlayer) {
             NowPlayingScreen(tint: tint) { route in
                 isShowingPlayer = false
@@ -84,8 +84,8 @@ struct MainScreen: View {
         .editQuestions(isInFront: !isShowingPlayer)
         .environment(navigator)
         .task { await services.libraryOpened() }
-        .task(id: services.player.currentSong?.coverArtId) {
-            tint = await services.artwork.tint(id: services.player.currentSong?.coverArtId)
+        .task(id: services.shown.currentSong?.coverArtId) {
+            tint = await services.artwork.tint(id: services.shown.currentSong?.coverArtId)
         }
         .task(id: services.sync.lastSync) { await services.libraryChanged() }
         // Another account starts at the top.

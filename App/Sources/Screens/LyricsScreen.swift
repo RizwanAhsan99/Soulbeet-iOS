@@ -12,7 +12,7 @@ struct LyricsScreen: View {
     }
 
     var body: some View {
-        let song = services.player.currentSong
+        let song = services.shown.currentSong
         NavigationStack {
             Group {
                 switch services.lyrics.state(of: song?.id) {
@@ -83,7 +83,7 @@ private struct TimedLyrics: View {
     }
 
     var body: some View {
-        let player = services.player
+        let player = services.shown
         GeometryReader { space in
             ScrollViewReader { reader in
                 ScrollView {
@@ -126,7 +126,7 @@ private struct TimedLyrics: View {
         let line = lyrics.lines[index]
         return Button {
             guard let start = line.start else { return }
-            services.player.seek(to: start)
+            services.shown.seek(to: start)
             current = index
             isFollowing = true
         } label: {

@@ -142,7 +142,7 @@ final class MusicMover {
         taken = nil
     }
 
-    func tellNotReached(_ name: String) { player.tell("Couldn’t reach \(name). Nothing was changed.") }
+    func tellNotReached(_ name: String) { player.tell(notReachedText(name)) }
 
     // MARK: Moving
 

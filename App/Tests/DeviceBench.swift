@@ -11,8 +11,11 @@ final class DeviceBench {
     let devices: DeviceService
     let arriving: ArrivingMusic
     let mover: MusicMover
+    let remote: RemotePlayer
     /// Milliseconds.
     var clock: UInt64 = 1_000_000
+    /// How much faster than in the app the waits are.
+    var speed: UInt64 = 50
     var core: FakeCore { bench.core }
     var player: PlayerService { bench.player }
     var engine: FakeEngine { bench.engine }
@@ -31,7 +34,10 @@ final class DeviceBench {
         // Ten seconds take 0.2.
         mover = MusicMover(
             devices: devices, arriving: arriving, player: bench.player, reporter: bench.reporter,
-            clock: { owner?.clock ?? 0 }, wait: { try await Task.sleep(for: .milliseconds($0 / 50)) })
+            clock: { owner?.clock ?? 0 }, wait: { try await Task.sleep(for: .milliseconds($0 / (owner?.speed ?? 50))) })
+        remote = RemotePlayer(
+            devices: devices, arriving: arriving, mover: mover, player: bench.player, library: bench.library,
+            clock: { owner?.clock ?? 0 }, wait: { try await Task.sleep(for: .milliseconds($0 / (owner?.speed ?? 50))) })
         owner = self
         devices.screenChanged(isOnScreen: true)
         try await bench.eventually { core.journal.all.contains("link 30") }

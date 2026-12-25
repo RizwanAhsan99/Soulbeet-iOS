@@ -7,12 +7,12 @@ struct BottomPanel: View {
     @Environment(AppServices.self) private var services
 
     var body: some View {
-        let hasPlayer = services.player.queue.current != nil
+        let hasPlayer = services.shown.queue.current != nil
         VStack(spacing: 0) {
             if hasPlayer {
                 PlayerRow(coverSide: 38, open: open).padding(.horizontal, 22).frame(minHeight: 50)
                 // A new song ends a drag that began in the one before.
-                ProgressBar().id(services.player.queue.current?.id).padding(.horizontal, 22)
+                ProgressBar().id(services.shown.queue.current?.id).padding(.horizontal, 22)
                 Rectangle().fill(Palette.border).frame(height: 1).padding(.horizontal, 22)
             }
             TabRow()

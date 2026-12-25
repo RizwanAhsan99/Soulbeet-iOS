@@ -6,7 +6,7 @@ struct PlayPauseButton: View {
     @Environment(AppServices.self) private var services
 
     var body: some View {
-        let player = services.player
+        let player = services.shown
         Button { player.togglePlay() } label: {
             ZStack {
                 switch player.state {
@@ -33,7 +33,7 @@ struct PlayerRow: View {
     @Environment(AppServices.self) private var services
 
     var body: some View {
-        let player = services.player
+        let player = services.shown
         HStack(spacing: 0) {
             Button(action: open) {
                 HStack(spacing: 10) {
@@ -50,7 +50,7 @@ struct PlayerRow: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityHint("Opens Now Playing")
-            if !isShort, let song = player.currentSong { HeartButton(song: song, size: 20) }
+            if !isShort, let song = player.currentSong, player.isInLibrary(song.id) { HeartButton(song: song, size: 20) }
             PlayPauseButton(size: 20)
             if isShort {
             } else if let song = player.currentSong, services.edits.pick(for: song) != nil {
@@ -161,7 +161,7 @@ private struct AboveTabs: ViewModifier {
                             // As with iOS's tabs, the keyboard covers it.
                             if !isTyping { BottomPanel(tint: tint, open: open) }
                         } else if #available(iOS 26.1, *) {
-                        } else if #available(iOS 26, *), services.player.queue.current != nil {
+                        } else if #available(iOS 26, *), services.shown.queue.current != nil {
                             GlassPlayer(open: open).padding(.vertical, 2).glassEffect(.regular, in: .capsule)
                                 .padding(.horizontal, 20).padding(.bottom, 8)
                         }
