@@ -162,6 +162,18 @@ struct PlayQueue: Equatable {
         nextIndex(isAutomatic: isAutomatic, where: canPlay).map { entries[$0] }
     }
 
+    /// What plays by itself after the current song, in order and at most so many.
+    func following(_ most: Int, where canPlay: (String) -> Bool = { _ in true }) -> [(entry: Entry, index: Int)] {
+        guard let currentIndex, most > 0 else { return [] }
+        if repeatMode == .one { return Array(repeating: (entries[currentIndex], currentIndex), count: most) }
+        var places = entries.indices.dropFirst(currentIndex + 1).filter { canPlay(entries[$0].songID) }
+        if repeatMode == .all {
+            let round = entries.indices.filter { canPlay(entries[$0].songID) }
+            while !round.isEmpty, places.count < most { places += round }
+        }
+        return places.prefix(most).map { (entries[$0], $0) }
+    }
+
     mutating func advance(isAutomatic: Bool, where canPlay: (String) -> Bool = { _ in true }) -> Entry? {
         guard let index = nextIndex(isAutomatic: isAutomatic, where: canPlay) else { return nil }
         currentIndex = index

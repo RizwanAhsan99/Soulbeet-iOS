@@ -556,4 +556,77 @@ final class PlayerServiceTests {
         player.replaceUpcoming([])
         #expect(player.queue.entries.map(\.songID) == ["a"] && engine.next == nil && player.state == .playing)
     }
+
+    // MARK: More than one song ahead
+
+    private var ahead: [String] { engine.upcoming.map { String($0.name.prefix(1)) } }
+
+    @Test func handsOverAsManySongsAsTheEngineWants() async throws {
+        engine.ahead = 3
+        await player.play(songs, at: 0, shuffled: false)
+        try await eventually { ahead == ["b", "c", "d"] }
+        #expect(engine.places == [1, 2, 3])
+        engine.pass(1)
+        #expect(player.currentSong?.id == "b")
+        try await eventually { ahead == ["c", "d", "e"] }
+        #expect(engine.loaded == ["a/original"])
+    }
+
+    @Test func songsThatWentByUnseenAreBehind() async throws {
+        engine.ahead = 3
+        await player.play(songs, at: 0, shuffled: false)
+        try await eventually { ahead.count == 3 }
+        engine.pass(3)
+        #expect(player.currentSong?.id == "d" && player.state == .playing)
+        try await eventually { ahead == ["e"] }
+        #expect(engine.loaded == ["a/original"])
+    }
+
+    @Test func aChangedQueueKeepsTheSongThatPlays() async throws {
+        engine.ahead = 3
+        await player.play(songs, at: 0, shuffled: false)
+        try await eventually { ahead.count == 3 }
+        let first = engine.upcoming[0].id
+        player.remove(player.queue.entries[2].id)
+        // The removed song and what came after it are gone at once.
+        #expect(ahead == ["b"])
+        try await eventually { ahead == ["b", "d", "e"] }
+        #expect(engine.upcoming[0].id == first)
+        player.setShuffled(true)
+        let order = player.queue.entries.dropFirst().map(\.songID)
+        try await eventually { ahead == order }
+        #expect(engine.loaded == ["a/original"] && player.currentSong?.id == "a" && player.state == .playing)
+    }
+
+    @Test func quickPressesOfNextStayInOrder() async throws {
+        engine.ahead = 3
+        await player.play(songs, at: 0, shuffled: false)
+        try await eventually { ahead.count == 3 }
+        player.next()
+        player.next()
+        player.next()
+        #expect(player.currentSong?.id == "d" && engine.loaded == ["a/original"])
+        try await eventually { ahead == ["e"] }
+    }
+
+    @Test func aSongAheadThatFailsComesInAnotherWay() async throws {
+        engine.ahead = 3
+        await player.play(songs, at: 0, shuffled: false)
+        try await eventually { ahead.count == 3 }
+        engine.onEvent?(.failed(engine.upcoming[1].id))
+        try await eventually { engine.upcoming.map(\.name) == ["b/original", "c/mp3320", "d/original"] }
+        engine.onEvent?(.failed(engine.upcoming[1].id))
+        #expect(ahead == ["b"])
+    }
+
+    @Test func repeatingOneSongFillsTheList() async throws {
+        engine.ahead = 3
+        await player.play(songs, at: 1, shuffled: false)
+        player.setRepeatMode(.one)
+        try await eventually { ahead == ["b", "b", "b"] }
+        #expect(Set(engine.upcoming.map(\.id)).count == 3)
+        engine.pass(1)
+        #expect(player.currentSong?.id == "b" && player.position == 0)
+        try await eventually { ahead == ["b", "b", "b"] }
+    }
 }

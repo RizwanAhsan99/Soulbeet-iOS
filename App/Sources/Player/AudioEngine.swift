@@ -1,4 +1,5 @@
 import AVFoundation
+import SoulbeetCore
 
 enum EngineEvent: Equatable {
     case playing
@@ -15,15 +16,32 @@ enum EngineEvent: Equatable {
     case reset
 }
 
-/// Plays one song and holds the next. The IDs tell which attempt an event belongs to.
+/// A song for an engine. Its source can hold the key of the music server, so it never describes itself.
+struct EngineSong: CustomStringConvertible, CustomReflectable {
+    /// The attempt that events belong to.
+    let id: UUID
+    let source: FfiPlaybackSource
+    let song: FfiTrack
+    /// In the queue.
+    let place: Int
+
+    var description: String { "EngineSong(\(song.id))" }
+    var customMirror: Mirror { Mirror(self, children: []) }
+}
+
+/// Plays one song and holds the ones that follow.
 @MainActor
 protocol AudioEngine: AnyObject {
     var onEvent: ((EngineEvent) -> Void)? { get set }
     var position: Double { get }
     var duration: Double? { get }
+    /// How many songs it wants to hold after the one that plays.
+    var ahead: Int { get }
     /// Replaces everything. Does not start by itself.
-    func load(_ asset: AVURLAsset, id: UUID, at seconds: Double)
-    func setNext(_ asset: AVURLAsset?, id: UUID?)
+    func load(_ song: EngineSong, at seconds: Double) throws
+    /// All songs that follow, in order. After an error, it holds none.
+    func setUpcoming(_ songs: [EngineSong]) throws
+    /// To the first of them.
     func skipToNext()
     func play()
     func pause()
@@ -47,8 +65,11 @@ final class QueueEngine: AudioEngine {
     private var watches: [NSKeyValueObservation] = []
     private var timer: Any?
     private var notifications: [any NSObjectProtocol] = []
+    private let storage: DownloadStorage
+    let ahead = 1
 
-    init() {
+    init(storage: DownloadStorage = CoreStore().storage) {
+        self.storage = storage
         watchPlayer()
         watchNotifications()
     }
@@ -61,6 +82,17 @@ final class QueueEngine: AudioEngine {
     var duration: Double? {
         guard let seconds = current?.item.duration.seconds, seconds.isFinite, seconds > 0 else { return nil }
         return seconds
+    }
+
+    func load(_ song: EngineSong, at seconds: Double) throws {
+        load(try makeAsset(song.source, storage: storage), id: song.id, at: seconds)
+    }
+
+    func setUpcoming(_ songs: [EngineSong]) throws {
+        guard let song = songs.first else { return setNext(nil, id: nil) }
+        guard song.id != next?.id else { return }
+        setNext(nil, id: nil)
+        setNext(try makeAsset(song.source, storage: storage), id: song.id)
     }
 
     func load(_ asset: AVURLAsset, id: UUID, at seconds: Double) {

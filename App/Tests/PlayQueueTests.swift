@@ -202,4 +202,21 @@ struct PlayQueueTests {
         queue.setShuffled(false)
         #expect(ids(queue) == ["b", "z"] && queue.current == playing)
     }
+
+    @Test func tellsWhatFollows() {
+        func following(_ mode: PlayQueue.RepeatMode, at index: Int = 1, _ most: Int = 5, hidden: Set<String> = []) -> [Int] {
+            var queue = PlayQueue()
+            queue.start(["a", "b", "c", "d"], at: index, shuffled: false)
+            queue.repeatMode = mode
+            let found = queue.following(most) { !hidden.contains($0) }
+            #expect(found.allSatisfy { queue.entries[$0.index] == $0.entry })
+            #expect(found.first?.entry == queue.next(isAutomatic: true) { !hidden.contains($0) })
+            return found.map(\.index)
+        }
+        #expect(following(.off) == [2, 3] && following(.off, 1) == [2] && following(.off, at: 3).isEmpty)
+        #expect(following(.all) == [2, 3, 0, 1, 2] && following(.all, at: 3, 2) == [0, 1])
+        #expect(following(.one) == [1, 1, 1, 1, 1])
+        #expect(following(.off, hidden: ["c"]) == [3] && following(.all, hidden: ["c", "a"]) == [3, 1, 3, 1, 3])
+        #expect(following(.all, hidden: ["a", "b", "c", "d"]).isEmpty && PlayQueue().following(3).isEmpty)
+    }
 }

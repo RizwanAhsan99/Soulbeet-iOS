@@ -1,4 +1,4 @@
-import AVFoundation
+import Foundation
 import Observation
 import SoulbeetCore
 
@@ -48,10 +48,13 @@ final class PlayerService {
         let id = UUID()
         let entry: PlayQueue.Entry
         let isFallback: Bool
-        var isFile = false
+        /// Known once the core was asked.
+        var song: EngineSong?
+        var isFile: Bool { if case .localFile = song?.source { true } else { false } }
     }
     private var current: Attempt?
-    private var upcoming: Attempt?
+    /// What the engine holds after it, in order.
+    private var upcoming: [Attempt] = []
     /// An answer that belongs to an older turn is ignored.
     private var turn = 0
     private var upcomingTurn = 0
@@ -66,20 +69,17 @@ final class PlayerService {
     private let library: LibraryStore
     private let connection: Connection
     private let engine: any AudioEngine
-    private let storage: DownloadStorage
     private let stallLimit: Duration
 
     init(
         session: SessionService, sync: SyncService, library: LibraryStore, connection: Connection,
-        engine: any AudioEngine = QueueEngine(), storage: DownloadStorage = CoreStore().storage,
-        stallLimit: Duration = .seconds(8)
+        engine: any AudioEngine = QueueEngine(), stallLimit: Duration = .seconds(8)
     ) {
         self.session = session
         self.sync = sync
         self.library = library
         self.connection = connection
         self.engine = engine
-        self.storage = storage
         self.stallLimit = stallLimit
         engine.onEvent = { [weak self] in self?.received($0) }
         follow({ [weak self] in self?.isOffline }) { [weak self] _ in self?.prepareNext() }
@@ -313,7 +313,7 @@ final class PlayerService {
         turn += 1
         upcomingTurn += 1
         current = nil
-        upcoming = nil
+        upcoming = []
         wantsToPlay = false
         engine.stop()
         let repeatMode = queue.repeatMode
@@ -339,11 +339,11 @@ final class PlayerService {
     // MARK: Loading
 
     private func moved(to entry: PlayQueue.Entry) {
-        guard let upcoming, upcoming.entry == entry, current != nil, wantsToPlay else { return startSoon() }
+        guard let next = upcoming.first, next.entry == entry, current != nil, wantsToPlay else { return startSoon() }
         turn += 1
         upcomingTurn += 1
-        current = upcoming
-        self.upcoming = nil
+        current = next
+        upcoming.removeFirst()
         newPlay()
         state = .loading
         engine.skipToNext()
@@ -363,17 +363,17 @@ final class PlayerService {
         upcomingTurn += 1
         let turn = turn
         current = nil
-        upcoming = nil
+        upcoming = []
         engine.pause()
         position = seconds
         state = wantsToPlay ? .loading : .paused
         var attempt = Attempt(entry: entry, isFallback: isFallback)
         do {
-            let asset = try await asset(for: entry, isFallback: isFallback)
-            guard turn == self.turn else { return }
-            attempt.isFile = asset.url.isFileURL
+            let source = try await source(for: entry, isFallback: isFallback)
+            guard turn == self.turn, let song = engineSong(attempt, source, at: queue.currentIndex) else { return }
+            attempt.song = song
+            try engine.load(song, at: seconds)
             current = attempt
-            engine.load(asset, id: attempt.id, at: seconds)
             if wantsToPlay { engine.play() }
         } catch {
             guard turn == self.turn else { return }
@@ -381,7 +381,11 @@ final class PlayerService {
         }
     }
 
-    private func asset(for entry: PlayQueue.Entry, isFallback: Bool) async throws -> AVURLAsset {
+    private func engineSong(_ attempt: Attempt, _ source: FfiPlaybackSource, at place: Int?) -> EngineSong? {
+        songs[attempt.entry.songID].map { EngineSong(id: attempt.id, source: source, song: $0, place: place ?? 0) }
+    }
+
+    private func source(for entry: PlayQueue.Entry, isFallback: Bool) async throws -> FfiPlaybackSource {
         do {
             return try await find(entry, isFallback: isFallback)
         } catch FfiError.NotConfigured {
@@ -391,39 +395,56 @@ final class PlayerService {
         }
     }
 
-    private func find(_ entry: PlayQueue.Entry, isFallback: Bool) async throws -> AVURLAsset {
+    private func find(_ entry: PlayQueue.Entry, isFallback: Bool) async throws -> FfiPlaybackSource {
         guard let core = session.core, let song = songs[entry.songID] else { throw PlaybackError.unusableAddress }
         let isLimited = connection.isLimited
         let mobile = connection.settings.mobileQuality
-        let source =
-            isFallback
+        return isFallback
             ? try await core.resolveStreamSource(trackId: song.id, profile: mp3Fallback(isLimited: isLimited, mobile: mobile))
             : try await core.resolvePlaybackSourceWithOffline(
                 trackId: song.id, profile: songFormat(for: song, isLimited: isLimited, mobile: mobile),
                 offlineOnly: isOffline && isDownloaded(song.id))
-        return try makeAsset(source, storage: storage)
     }
 
-    /// Early, because the server can need ten seconds to convert a song.
-    private func prepareNext(isFallback: Bool = false) {
+    /// Early, because the server can need ten seconds to convert a song. A song that failed comes in another way.
+    private func prepareNext(insteadOf failed: UUID? = nil) {
         guard current != nil else { return }
-        let entry = queue.next(isAutomatic: true, where: canPlay)
-        // Without a connection, a prepared stream is of no use.
-        if let upcoming, upcoming.entry == entry, !isFallback, upcoming.isFile || !isOffline { return }
+        var old = upcoming
+        let wanted = queue.following(engine.ahead, where: canPlay).map { entry, index in
+            // Without a connection, a prepared stream is of no use.
+            let place = old.firstIndex { $0.entry == entry && ($0.isFile || !isOffline) }
+            guard let known = place.map({ old.remove(at: $0) }) else {
+                return (attempt: Attempt(entry: entry, isFallback: false), index: index)
+            }
+            return (known.id == failed ? Attempt(entry: entry, isFallback: true) : known, index)
+        }
+        // A song that must not come any more goes at once.
+        let kept = zip(upcoming, wanted).prefix { $0.id == $1.attempt.id }.count
+        if kept == upcoming.count, kept == wanted.count { return }
         upcomingTurn += 1
+        if kept < upcoming.count { hold(Array(upcoming.prefix(kept))) }
+        guard kept < wanted.count else { return }
         let turn = upcomingTurn
-        if upcoming != nil {
-            upcoming = nil
-            engine.setNext(nil, id: nil)
-        }
-        guard let entry else { return }
         Task {
-            // When this fails, the song gets its real chance once it is due.
-            guard let asset = try? await asset(for: entry, isFallback: isFallback), turn == upcomingTurn else { return }
-            let attempt = Attempt(entry: entry, isFallback: isFallback, isFile: asset.url.isFileURL)
-            upcoming = attempt
-            engine.setNext(asset, id: attempt.id)
+            var ready = upcoming
+            for (attempt, index) in wanted.dropFirst(kept) {
+                var attempt = attempt
+                if attempt.song == nil {
+                    // When this fails, the song gets its real chance once it is due.
+                    let source = try? await source(for: attempt.entry, isFallback: attempt.isFallback)
+                    guard turn == upcomingTurn else { return }
+                    attempt.song = source.flatMap { engineSong(attempt, $0, at: index) }
+                }
+                guard attempt.song != nil else { break }
+                ready.append(attempt)
+            }
+            if ready.count > upcoming.count { hold(ready) }
         }
+    }
+
+    private func hold(_ attempts: [Attempt]) {
+        upcoming = attempts
+        do { try engine.setUpcoming(attempts.compactMap(\.song)) } catch { upcoming = [] }
     }
 
     // MARK: What happened
@@ -448,26 +469,26 @@ final class PlayerService {
             position = engine.position
             notify(.moved)
         case .started(let id):
-            guard let upcoming, upcoming.id == id else { return }
-            queue.jump(to: upcoming.entry.id)
-            current = upcoming
-            self.upcoming = nil
+            guard let index = upcoming.firstIndex(where: { $0.id == id }) else { return }
+            queue.jump(to: upcoming[index].entry.id)
+            current = upcoming[index]
+            upcoming.removeFirst(index + 1)
             upcomingTurn += 1
             newPlay()
         case .finished(let id):
             // With a prepared song, `started` follows.
-            guard id == current?.id, upcoming == nil else { return }
+            guard id == current?.id, upcoming.isEmpty else { return }
             guard queue.advance(isAutomatic: true, where: canPlay) != nil else { return end(isAutomatic: true) }
             newPlay()
             state = .loading
             Task { await start() }
         case .failed(let id):
-            if let upcoming, upcoming.id == id {
-                if upcoming.isFallback {
-                    self.upcoming = nil
-                    engine.setNext(nil, id: nil)
+            if let index = upcoming.firstIndex(where: { $0.id == id }) {
+                if upcoming[index].isFallback {
+                    upcomingTurn += 1
+                    hold(Array(upcoming.prefix(index)))
                 } else {
-                    prepareNext(isFallback: true)
+                    prepareNext(insteadOf: id)
                 }
             } else if let current, current.id == id {
                 self.current = nil
@@ -476,7 +497,7 @@ final class PlayerService {
             }
         case .reset:
             current = nil
-            upcoming = nil
+            upcoming = []
             if wantsToPlay { Task { await start(at: position) } }
         }
     }
@@ -500,7 +521,7 @@ final class PlayerService {
         let place = position
         engine.stop()
         current = nil
-        upcoming = nil
+        upcoming = []
         position = place
         guard wantsToPlay else { return stopPlaying() }
         Task { await continueOffline(after: attempt) }
@@ -561,7 +582,7 @@ final class PlayerService {
         turn += 1
         upcomingTurn += 1
         current = nil
-        upcoming = nil
+        upcoming = []
         wantsToPlay = false
         engine.pause()
         state = .paused
@@ -577,7 +598,7 @@ final class PlayerService {
         turn += 1
         upcomingTurn += 1
         current = nil
-        upcoming = nil
+        upcoming = []
         wantsToPlay = false
         engine.stop()
         if let first = queue.entries.first(where: { isShown($0.songID) }) { queue.jump(to: first.id) }
