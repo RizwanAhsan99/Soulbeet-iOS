@@ -213,6 +213,22 @@ final class SyncServiceTests {
         try await eventually { count("disconnect") == 1 }
     }
 
+    @Test func aNotificationDoesNotSyncTheLibrary() async throws {
+        var news = 0
+        sync.onInboxChanged = { news += 1 }
+        await session.start()
+        sync.screenChanged(isOnScreen: true)
+        try await eventually { core.listener != nil && count("sync") == 1 }
+        let listener = try #require(core.listener)
+        listener.onNotificationReceived(notification: .share("a"), rev: 3)
+        listener.onDomainChanged(domain: "notifications", rev: 3, curationPatch: nil, resourceId: nil)
+        try await eventually { news == 1 }
+        listener.onDomainChanged(domain: "notifications", rev: 4, curationPatch: nil, resourceId: nil)
+        try await eventually { news == 2 }
+        try await quiet()
+        #expect(news == 2 && count("sync") == 1)
+    }
+
     @Test func passesTransfersOnWithoutASync() async throws {
         var lists: [UInt32] = []
         sync.onTransfers = { lists.append($0.activeCount) }

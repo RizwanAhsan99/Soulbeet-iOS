@@ -301,6 +301,28 @@ struct SheetPictures {
     }
 
     @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func notifications(look: Look, size: DynamicTypeSize) async throws {
+        let stage = try await Stage(look: look) {
+            $0.notifications = [
+                .share("a", isAlbum: true, songs: 9, cover: "cover2"), .share("b", songs: 3, cover: "cover1"),
+                .share("c", isRead: true),
+            ]
+            $0.shares["batch"] = .fake(
+                [
+                    .fake("s1", title: "Morning Tide"), .fake("s2", title: "Echo"), .fake("x", title: "Kestrel", status: .indexing),
+                    .fake("y", title: "Under Glass", status: .removed),
+                ], isAlbum: true)
+        }
+        await stage.services.inbox.refresh()
+        let shared = NavigationStack { SharedMusicScreen(batchID: "batch") {} }
+        for (name, page) in [("notifications", AnyView(NotificationsScreen())), ("shared", AnyView(shared))] {
+            try await stage.show(page, size: size)
+            #expect(try stage.overflow().width <= 0.5, "\(name)")
+            try stage.save("\(name)-\(look)-\(size)")
+        }
+    }
+
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
     func otherPages(look: Look, size: DynamicTypeSize) async throws {
         let stage = try await Stage(look: look)
         stage.load(song: 1)

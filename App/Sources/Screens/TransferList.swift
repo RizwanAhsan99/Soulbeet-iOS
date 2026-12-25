@@ -63,16 +63,25 @@ struct TransferList: View {
     private var waitingText: String { "Waiting for the latest transfer list." }
 
     private func header(_ title: String, clears: Bool) -> some View {
-        HStack {
-            ListHeading(title)
-            Spacer(minLength: 8)
-            if clears {
-                Button("Clear History") { Task { await services.transfers.clearHistory() } }
-                    .role(.small, weight: .semibold).foregroundStyle(Palette.green).textCase(nil)
-                    .frame(minHeight: 44)
-                    .accessibilityHint("The music stays in your library.")
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                ListHeading(title)
+                Spacer(minLength: 8)
+                if clears { clearButton }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 0) {
+                ListHeading(title)
+                if clears { clearButton }
             }
         }
+    }
+
+    private var clearButton: some View {
+        Button("Clear History") { Task { await services.transfers.clearHistory() } }
+            .role(.small, weight: .semibold).foregroundStyle(Palette.green).textCase(nil).lineLimit(1)
+            .frame(minHeight: 44)
+            .accessibilityHint("The music stays in your library.")
     }
 
     private func row(_ group: FfiTransferGroup, canStop: Bool) -> some View {

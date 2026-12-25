@@ -73,6 +73,12 @@ final class FakeCore: SessionCore {
         var stopError: FfiError?
         /// The list from then on.
         var transfersAfterStop: FfiTransferSnapshot?
+
+        // Notifications, the newest first
+        var notifications: [FfiUserNotification] = []
+        var holdsNotifications = false
+        var notificationError: FfiError?
+        var shares: [String: FfiShareBatchDetail] = [:]
     }
 
     let journal: Journal
@@ -208,6 +214,50 @@ final class FakeCore: SessionCore {
 
     private static func name(_ profile: FfiAudioQualityProfile) -> String {
         if case .customTranscode(let format, let rate) = profile { "\(format)\(rate)" } else { "original" }
+    }
+
+    // MARK: Notifications
+
+    func listNotifications(limit: UInt32?, offset: UInt32?, unreadOnly: Bool?) async throws -> FfiNotificationListPage {
+        journal.add("inbox")
+        let answers = answers
+        while self.answers.holdsNotifications { try? await Task.sleep(for: .milliseconds(5)) }
+        if let error = answers.notificationError { throw error }
+        return FfiNotificationListPage(
+            items: answers.notifications, unreadCount: UInt64(answers.notifications.count { $0.readAt == nil }), nextCursor: nil,
+            newestId: answers.notifications.first?.id)
+    }
+
+    private func read(from first: Int, only ids: [String]? = nil) throws -> UInt64 {
+        if let error = answers.notificationError { throw error }
+        state.withLock { answers in
+            for index in answers.notifications.indices where index >= first {
+                if ids?.contains(answers.notifications[index].id) != false { answers.notifications[index].readAt = "now" }
+            }
+        }
+        return 1
+    }
+
+    func markNotificationsRead(ids: [String], all: Bool) async throws -> UInt64 {
+        journal.add("read \(ids.joined(separator: " "))")
+        return try read(from: 0, only: ids)
+    }
+
+    func markAllNotificationsRead(upTo: String?) async throws -> UInt64 {
+        journal.add("read all to \(upTo ?? "the end")")
+        return try read(from: answers.notifications.firstIndex { $0.id == upTo } ?? 0)
+    }
+
+    func dismissNotifications(ids: [String], all: Bool) async throws -> UInt64 {
+        journal.add("dismiss \(ids.joined(separator: " "))")
+        if let error = answers.notificationError { throw error }
+        state.withLock { $0.notifications.removeAll { ids.contains($0.id) } }
+        return 1
+    }
+
+    func getShareBatch(batchId: String, recipientUserId: String?) async throws -> FfiShareBatchDetail {
+        guard let share = answers.shares[batchId] else { throw FfiError.ServerHttp(status: 404, body: "") }
+        return share
     }
 
     // MARK: Transfers
@@ -640,5 +690,37 @@ extension FfiTransferSnapshot {
         FfiTransferSnapshot(
             connected: true, freshness: freshness, items: groups.flatMap(\.items), groups: groups, history: history,
             activeCount: active, needsAttentionCount: attention, lists: 1, onItsWay: nil, holdsRequests: false)
+    }
+}
+
+extension FfiUserNotification {
+    static func share(
+        _ id: String, from sender: String = "bob", isAlbum: Bool = false, songs: UInt32 = 1, isRead: Bool = false,
+        at time: String = "2026-12-20T10:00:00Z", cover: String? = nil
+    ) -> FfiUserNotification {
+        FfiUserNotification(
+            id: id, kind: "share", title: "", body: "",
+            sharePayload: FfiShareNotificationPayload(
+                batchId: "batch-\(id)", senderUserId: "u2", senderUsername: sender, isAlbum: isAlbum, trackCount: songs,
+                alreadyOwnedCount: 0, leadTitle: "Paper Lanterns", leadArtist: "Static Harbor", leadAlbum: "Paper Harbor",
+                leadSongId: "s1", coverArtId: cover),
+            createdAt: time, readAt: isRead ? time : nil)
+    }
+}
+
+extension FfiShareBatchTrack {
+    static func fake(_ id: String, title: String, status: FfiShareBatchTrackStatus = .ready) -> FfiShareBatchTrack {
+        FfiShareBatchTrack(
+            shareId: id, title: title, artist: "Static Harbor", album: "Paper Harbor", durationS: 200, songId: id,
+            albumId: "album2", coverArtId: "cover2", status: status)
+    }
+}
+
+extension FfiShareBatchDetail {
+    static func fake(_ tracks: [FfiShareBatchTrack], isAlbum: Bool = false) -> FfiShareBatchDetail {
+        FfiShareBatchDetail(
+            batchId: "batch", senderUsername: "bob", recipientUsernames: ["alice"], isRecipient: true,
+            createdAt: "2026-12-20T10:00:00Z", isAlbum: isAlbum, albumName: isAlbum ? "Paper Harbor" : nil,
+            albumId: isAlbum ? "album2" : nil, coverArtId: "cover2", alreadyOwnedCount: 0, indexingCount: 0, tracks: tracks)
     }
 }

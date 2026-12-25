@@ -24,6 +24,9 @@ final class SyncService {
     /// What the server downloads has changed.
     @ObservationIgnored var onTransfers: (FfiTransferSnapshot) -> Void = { _ in }
 
+    /// Notifications came, or were read on another device.
+    @ObservationIgnored var onInboxChanged: () -> Void = {}
+
     private var isOnScreen = false
     /// Back on screen or signed in: renew, sync and connect.
     private var needsRefresh = false
@@ -232,12 +235,16 @@ final class SyncService {
         follow()
         switch update {
         case .connected(let epoch, let numbers):
+            if revisions.inboxConnected(epoch: epoch, numbers.notifications) { onInboxChanged() }
             let hasChanges = revisions.connected(epoch: epoch, numbers)
             // A connection after a sync that failed is the sign that the server is back.
             if hasChanges || (status != .idle && status != .syncing) { syncSoon() }
         case .changed(let area, let number):
             if revisions.changed(area: area, number: number) { syncSoon() }
+        case .notified(let number):
+            if revisions.inboxChanged(number: number) { onInboxChanged() }
         case .missed:
+            onInboxChanged()
             syncSoon()
         case .transfers(let snapshot):
             onTransfers(snapshot)
@@ -248,6 +255,7 @@ final class SyncService {
 private enum LiveUpdate: Sendable {
     case connected(epoch: String, FfiDomainRevisions)
     case changed(area: String, number: UInt64)
+    case notified(UInt64)
     case missed
     case transfers(FfiTransferSnapshot)
 }
@@ -263,7 +271,7 @@ private final class LiveUpdateListener: TransferEventListener {
     }
 
     func onDomainChanged(domain: String, rev: UInt64, curationPatch: FfiCurationPatch?, resourceId: String?) {
-        send(.changed(area: domain, number: rev))
+        send(domain == "notifications" ? .notified(rev) : .changed(area: domain, number: rev))
     }
 
     func onEventsLagged(skipped: UInt64) { send(.missed) }
@@ -272,7 +280,7 @@ private final class LiveUpdateListener: TransferEventListener {
     func onTransferImported(item: String, title: String, batchId: String?) {}
     func onAcquireAndPlay(event: FfiAcquireAndPlayEvent) {}
     func onAutoDownload(event: FfiAutoDownloadEvent) {}
-    func onNotificationReceived(notification: FfiUserNotification, rev: UInt64) {}
+    func onNotificationReceived(notification: FfiUserNotification, rev: UInt64) { send(.notified(rev)) }
 
     private func send(_ update: LiveUpdate) {
         DispatchQueue.main.async { [deliver] in deliver(update) }

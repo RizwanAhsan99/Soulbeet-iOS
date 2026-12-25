@@ -215,7 +215,7 @@ struct PlayRow: View {
     }
 }
 
-private struct RoundButton: ViewModifier {
+struct RoundButton: ViewModifier {
     func body(content: Content) -> some View {
         content.foregroundStyle(Palette.text).frame(width: 48, height: 48).background(Palette.surfaceHigh, in: .circle)
     }

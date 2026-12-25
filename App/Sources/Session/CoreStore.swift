@@ -75,6 +75,13 @@ protocol SessionCore: AnyObject, Sendable {
     func cachePolicy() async throws -> FfiCachePolicy
     func setCachePolicy(policy: FfiCachePolicy) async throws
 
+    func listNotifications(limit: UInt32?, offset: UInt32?, unreadOnly: Bool?) async throws -> FfiNotificationListPage
+    func markNotificationsRead(ids: [String], all: Bool) async throws -> UInt64
+    /// Without a name, all of them.
+    func markAllNotificationsRead(upTo: String?) async throws -> UInt64
+    func dismissNotifications(ids: [String], all: Bool) async throws -> UInt64
+    func getShareBatch(batchId: String, recipientUserId: String?) async throws -> FfiShareBatchDetail
+
     func transferSnapshot() async throws -> FfiTransferSnapshot
     func stopDownloads(items: [String]) async throws
     /// Off the list only. These two ask the server nothing.
