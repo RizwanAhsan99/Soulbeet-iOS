@@ -105,6 +105,8 @@ final class PlayReporter {
     var counter = PlayCounter()
     /// The play that the next song continues, from before the app was closed.
     var resuming: FfiActiveDiscoveryPlay?
+    /// The play that was saved is over.
+    var onFresh: () -> Void = {}
 
     private var duration = 0.0
     private let player: PlayerService
@@ -122,6 +124,7 @@ final class PlayReporter {
         guard let id = counter.songID else { return }
         let isDiscovery = counter.isDiscovery
         counter.start(songID: id, isDiscovery: isDiscovery)
+        onFresh()
     }
 
     private func received(_ change: PlayerService.Change) {
