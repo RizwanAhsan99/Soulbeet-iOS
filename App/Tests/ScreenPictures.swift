@@ -35,7 +35,8 @@ final class Stage {
                 stepLimit: .milliseconds(200)), settings: settings, choices: nil,
             engine: engine)
         await services.session.start()
-        await services.sync.syncNow()
+        // A sync that is held never ends.
+        if answers.holdsSync { Task { [services] in await services.sync.syncNow() } } else { await services.sync.syncNow() }
     }
 
     isolated deinit {
@@ -105,6 +106,25 @@ final class Stage {
             all(window).compactMap { $0 as? UIScrollView }.max { $0.bounds.height < $1.bounds.height })
         let room = page.bounds.inset(by: page.adjustedContentInset)
         return CGSize(width: page.contentSize.width - room.width, height: page.contentSize.height - room.height)
+    }
+
+    /// The color at the left edge in the middle of the page, and how wide everything in another color is there.
+    func middle() throws -> (edge: [UInt8], width: Int) {
+        let image = try #require(picture(scale: 1)?.cgImage)
+        let (width, height) = (image.width, image.height)
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try #require(
+            CGContext(
+                data: &bytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        func color(_ x: Int, _ y: Int) -> [UInt8] { Array(bytes[(y * width + x) * 4..<(y * width + x) * 4 + 3]) }
+        let edge = color(4, height / 2)
+        let columns = (0..<width).filter { x in
+            (height * 2 / 5..<height * 3 / 5).contains { y in zip(color(x, y), edge).contains { abs(Int($0) - Int($1)) > 40 } }
+        }
+        return (edge, (columns.last ?? 0) - (columns.first ?? 0))
     }
 
     /// Into the folder named by PICTURES_DIR, for looking at it.
@@ -192,6 +212,21 @@ struct ScreenPictures {
         navigator.select(area)
         try await stage.show(MainScreen(account: stage.account, navigator: navigator))
         try stage.save("\(area)-\(look)")
+    }
+
+    /// Right after signing in there is nothing to show yet.
+    @Test(arguments: Look.allCases)
+    func firstSync(look: Look) async throws {
+        let stage = try await Stage(look: look) {
+            ($0.songs, $0.albums, $0.artists, $0.playlists, $0.tiles) = ([], [], [], [], [])
+            $0.holdsSync = true
+        }
+        // The spinner never stands still.
+        try await stage.show(MainScreen(account: stage.account), most: 8)
+        try stage.save("first-sync-\(look)")
+        let middle = try stage.middle()
+        #expect(zip(middle.edge, [0x0F, 0x05, 0x18] as [UInt8]).allSatisfy { abs(Int($0) - Int($1)) <= 3 }, "\(middle.edge)")
+        #expect(middle.width > 120)
     }
 
     @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])

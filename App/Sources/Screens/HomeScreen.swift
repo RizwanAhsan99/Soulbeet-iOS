@@ -44,6 +44,8 @@ struct HomeScreen: View {
                 }
             }
             .padding(.vertical, 12)
+            // Without anything to show, the page and its background would be as narrow as the nothing in it.
+            .frame(maxWidth: .infinity)
         }
         .overlay {
             if let error {
