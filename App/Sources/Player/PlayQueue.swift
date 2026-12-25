@@ -10,6 +10,8 @@ struct PlayQueue: Equatable {
 
     enum RepeatMode: String { case off, all, one }
 
+    init() {}
+
     /// In playing order.
     private(set) var entries: [Entry] = []
     private(set) var currentIndex: Int?
@@ -49,6 +51,34 @@ struct PlayQueue: Equatable {
         if isOrder { queue.original = songIDs.indices.filter(isLeft).map { all[$0].id } }
         queue.currentIndex = queue.entries.firstIndex { $0.id == all[playing].id }
         return (queue, playing == current)
+    }
+
+    // MARK: Other devices
+
+    /// A queue from another device. Devices send it as it was before shuffling, so it is shuffled again here.
+    init(arriving songIDs: [String], at index: Int, shuffled: Bool, repeatMode: RepeatMode) {
+        start(songIDs, at: index, shuffled: false)
+        setShuffled(shuffled)
+        self.repeatMode = repeatMode
+    }
+
+    /// Shows the queue of another device. Songs that stay keep their identity, so that no row jumps.
+    mutating func follow(_ songIDs: [String], at index: Int, shuffled: Bool, repeatMode: RepeatMode) {
+        let isSame = { (one: Entry, other: Entry) in one.songID == other.songID }
+        let new = songIDs.map(Entry.init)
+        entries = entries.applying(new.difference(from: entries, by: isSame)) ?? new
+        currentIndex = entries.isEmpty ? nil : min(max(index, 0), entries.count - 1)
+        original = shuffled ? entries.map(\.id) : nil
+        self.repeatMode = repeatMode
+    }
+
+    /// Keeps the song that plays and the ones before it.
+    mutating func replaceUpcoming(_ songIDs: [String]) {
+        guard let currentIndex else { return append(songIDs) }
+        entries.removeSubrange((currentIndex + 1)...)
+        let left = Set(entries.map(\.id))
+        original?.removeAll { !left.contains($0) }
+        append(songIDs)
     }
 
     // MARK: Changes

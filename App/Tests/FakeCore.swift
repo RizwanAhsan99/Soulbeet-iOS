@@ -79,6 +79,17 @@ final class FakeCore: SessionCore {
         var holdsNotifications = false
         var notificationError: FfiError?
         var shares: [String: FfiShareBatchDetail] = [:]
+
+        // Other devices
+        /// Used up one by one. After that, every try works.
+        var linkErrors: [FfiError] = []
+        var reports: [FfiPlaybackSnapshot] = []
+        var commands: [FfiConnectCommand] = []
+        var moved: [(to: String, music: FfiPlaybackSnapshot, id: String?)] = []
+        var cannotSend = false
+        /// Songs that only the server knows.
+        var songsOnServer: [FfiTrack] = []
+        var holdsLookups = false
     }
 
     let journal: Journal
@@ -90,6 +101,18 @@ final class FakeCore: SessionCore {
 
     private let listening = Mutex<(any TransferEventListener)?>(nil)
     var listener: (any TransferEventListener)? { listening.withLock { $0 } }
+
+    private let hearing = Mutex<(any CoreEventListener)?>(nil)
+    func hear(_ devices: [FfiConnectDevice], active: String? = nil, connected: Bool = true) {
+        let state = FfiConnectState(connected: connected, devices: devices, activeDeviceId: active, snapshots: [:])
+        hearing.withLock { $0 }?.onConnectStateChanged(state: state)
+    }
+    func hear(_ command: FfiConnectCommand, from id: String = "kitchen") {
+        hearing.withLock { $0 }?.onConnectEvent(event: .command(fromDeviceId: id, command: command))
+    }
+    func hear(_ music: FfiPlaybackSnapshot, from id: String = "kitchen") {
+        hearing.withLock { $0 }?.onConnectEvent(event: .playbackUpdated(deviceId: id, snapshot: music))
+    }
 
     init(_ journal: Journal = Journal(), answers: Answers = Answers()) {
         self.journal = journal
@@ -337,6 +360,48 @@ final class FakeCore: SessionCore {
     }
 
     func disconnectTransfersWs() async throws { journal.add("disconnect") }
+
+    // MARK: Other devices
+
+    func setEventListener(listener: any CoreEventListener) { hearing.withLock { $0 = listener } }
+
+    func connectWs(heartbeatIntervalSecs: UInt64) async throws {
+        journal.add("link \(heartbeatIntervalSecs)")
+        let error = state.withLock { $0.linkErrors.isEmpty ? nil : $0.linkErrors.removeFirst() }
+        if let error { throw error }
+    }
+
+    func disconnectWs() async throws { journal.add("unlink") }
+
+    func connectUpdateState(snapshot: FfiPlaybackSnapshot) async throws {
+        journal.add("report \(snapshot.songId ?? "-") \(snapshot.isPlaying)")
+        state.withLock { $0.reports.append(snapshot) }
+    }
+
+    func connectSendCommand(targetDeviceId: String, command: FfiConnectCommand) async throws {
+        if answers.cannotSend { throw FfiError.WebSocket(detail: "") }
+        journal.add("to \(targetDeviceId) \(command)")
+        state.withLock { $0.commands.append(command) }
+    }
+
+    func connectClaimActive() async throws {
+        if answers.cannotSend { throw FfiError.WebSocket(detail: "") }
+        journal.add("claim")
+    }
+
+    func connectRenameDevice(name: String) async throws { journal.add("name \(name)") }
+
+    func connectTransferPlaybackTo(targetDeviceId: String, snapshot: FfiPlaybackSnapshot, moveId: String?) async throws {
+        if answers.cannotSend { throw FfiError.WebSocket(detail: "") }
+        journal.add("move \(snapshot.songId ?? "-") to \(targetDeviceId)")
+        state.withLock { $0.moved.append((targetDeviceId, snapshot, moveId)) }
+    }
+
+    func syncSongById(songId: String) async throws -> FfiTrack? {
+        journal.add("look up \(songId)")
+        while answers.holdsLookups { try await Task.sleep(for: .milliseconds(5)) }
+        return answers.songsOnServer.first { $0.id == songId }
+    }
 
     func shutdown() async throws { journal.add("shutdown") }
 

@@ -81,6 +81,21 @@ struct QueueKeeperTests {
         #expect(bench.player.currentSong?.id == "c" && bench.player.position == 12.5)
     }
 
+    /// Otherwise the next start would continue a play that another device counts.
+    @Test func aFreshPlayReplacesTheSavedOne() async throws {
+        let bench = try await PlayerBench()
+        await bench.keeper.restore()
+        await bench.player.play(bench.songs, at: 0, shuffled: false)
+        try await bench.eventually { bench.player.state == .playing }
+        bench.player.pause()
+        await bench.keeper.finishSaving()
+        #expect(bench.core.answers.saved?.activePlay != nil)
+        bench.reporter.startFresh()
+        await bench.keeper.finishSaving()
+        #expect(bench.core.answers.saved?.activePlay == nil)
+        #expect(bench.core.answers.saved?.queueTrackIds == bench.songs.map(\.id))
+    }
+
     @Test func savesInOrder() async throws {
         let bench = try await PlayerBench()
         await bench.keeper.restore()

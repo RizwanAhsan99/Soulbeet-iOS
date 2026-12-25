@@ -104,4 +104,22 @@ struct PlayReporterTests {
         listen(bench, clock, seconds: 25)
         try await bench.eventually { plays(bench) == ["play a true"] }
     }
+
+    /// The music moved to another device, which counts from there.
+    @Test func aFreshStartCountsFromZero() async throws {
+        let clock = Clock()
+        let bench = try await bench(clock)
+        await bench.player.play(bench.songs, at: 0, shuffled: false)
+        try await Task.sleep(for: .milliseconds(50))
+        listen(bench, clock, seconds: 90)
+        bench.player.pause()
+        bench.reporter.startFresh()
+        #expect(bench.reporter.counter.snapshot == nil)
+        bench.player.resume()
+        listen(bench, clock, seconds: 90)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(plays(bench).isEmpty)
+        listen(bench, clock, seconds: 20)
+        try await bench.eventually { plays(bench) == ["play a true"] }
+    }
 }

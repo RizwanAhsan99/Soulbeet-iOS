@@ -21,7 +21,7 @@ struct ProgressBar<Middle: View>: View {
     @GestureState private var dragged: Double?
 
     var body: some View {
-        let player = services.player
+        let player = services.shown
         let length = max(player.duration, 1)
         let shown = min(dragged ?? player.position, length)
         VStack(spacing: 0) {

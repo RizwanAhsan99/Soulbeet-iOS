@@ -176,4 +176,30 @@ struct PlayQueueTests {
         queue.keepOnly(["c"])
         #expect(ids(queue) == ["b", "c"] && queue.current?.songID == "b")
     }
+
+    /// Other devices send the order before shuffling, so every other song can still come.
+    @Test func arrivingShuffledPlaysEveryOtherSong() {
+        var queue = PlayQueue(arriving: ["c", "a", "b"], at: 1, shuffled: true, repeatMode: .all)
+        #expect(ids(queue).first == "a" && Set(ids(queue)) == ["a", "b", "c"])
+        #expect(queue.isShuffled && queue.current?.songID == "a" && queue.repeatMode == .all)
+        queue.setShuffled(false)
+        #expect(ids(queue) == ["c", "a", "b"] && queue.current?.songID == "a")
+    }
+
+    @Test func arrivingOutsideTheQueueStaysInside() {
+        #expect(PlayQueue(arriving: ["a", "b"], at: 9, shuffled: false, repeatMode: .off).current?.songID == "b")
+        #expect(PlayQueue(arriving: [], at: 3, shuffled: true, repeatMode: .off).current == nil)
+    }
+
+    @Test func replacingWhatFollowsKeepsTheSong() {
+        var queue = queue(["a", "b", "c", "d"], at: 1)
+        let playing = queue.current
+        queue.replaceUpcoming(["x", "y"])
+        #expect(ids(queue) == ["a", "b", "x", "y"] && queue.current == playing)
+        queue.setShuffled(true)
+        queue.replaceUpcoming(["z"])
+        #expect(ids(queue) == ["b", "z"] && queue.current == playing)
+        queue.setShuffled(false)
+        #expect(ids(queue) == ["b", "z"] && queue.current == playing)
+    }
 }

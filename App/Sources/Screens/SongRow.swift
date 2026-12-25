@@ -54,7 +54,7 @@ struct SongRow: View {
 
     var body: some View {
         let isDimmed = services.isOutOfReach(song)
-        let isCurrent = isCurrent ?? (services.player.currentSong?.id == song.id)
+        let isCurrent = isCurrent ?? (services.shown.currentSong?.id == song.id)
         HStack(spacing: 0) {
             Button(action: play) { content }
                 .buttonStyle(.plain)
@@ -156,12 +156,10 @@ struct QueueActions: View {
 
     var body: some View {
         Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") {
-            services.player.playNext(songs)
-            services.player.tell("Plays next.")
+            services.add(songs, asNext: true)
         }
         Button("Add to Queue", systemImage: "text.line.last.and.arrowtriangle.forward") {
-            services.player.addToQueue(songs)
-            services.player.tell("Added to the queue.")
+            services.add(songs, asNext: false)
         }
     }
 }

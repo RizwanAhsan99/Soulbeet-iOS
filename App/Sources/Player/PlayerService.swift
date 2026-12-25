@@ -140,6 +140,25 @@ final class PlayerService {
         state = .paused
     }
 
+    /// Music from another device. It takes the place of whatever is in the queue.
+    func load(_ new: PlayQueue, songs: [FfiTrack], position: Double, isPlaying: Bool) {
+        guard new.current != nil else { return }
+        stopPlaying()
+        wasStoppedBySystem = false
+        queue = new
+        self.songs = Dictionary(songs.map { ($0.id, $0) }) { first, _ in first }
+        source = nil
+        failuresInARow = 0
+        tell(nil)
+        newPlay()
+        self.position = position
+        notify(.queue)
+        guard isPlaying else { return }
+        wantsToPlay = true
+        state = .loading
+        Task { await start(at: position) }
+    }
+
     func togglePlay() {
         if isActive { pause() } else { resume() }
     }
@@ -203,6 +222,13 @@ final class PlayerService {
 
     func addToQueue(_ new: [FfiTrack]) {
         add(new) { $0.append($1) }
+    }
+
+    /// Keeps the song that plays.
+    func replaceUpcoming(_ new: [FfiTrack]) {
+        guard new.isEmpty else { return add(new) { $0.replaceUpcoming($1) } }
+        queue.replaceUpcoming([])
+        queueChanged()
     }
 
     func move(fromOffsets source: IndexSet, toOffset target: Int) {

@@ -26,6 +26,15 @@ protocol SessionCore: AnyObject, Sendable {
     func setTransferListener(listener: any TransferEventListener)
     func connectTransfersWs() async throws
     func disconnectTransfersWs() async throws
+    func setEventListener(listener: any CoreEventListener)
+    func connectWs(heartbeatIntervalSecs: UInt64) async throws
+    func disconnectWs() async throws
+    func connectUpdateState(snapshot: FfiPlaybackSnapshot) async throws
+    func connectSendCommand(targetDeviceId: String, command: FfiConnectCommand) async throws
+    func connectClaimActive() async throws
+    func connectRenameDevice(name: String) async throws
+    func connectTransferPlaybackTo(targetDeviceId: String, snapshot: FfiPlaybackSnapshot, moveId: String?) async throws
+    func syncSongById(songId: String) async throws -> FfiTrack?
     func shutdown() async throws
 
     func listAlbums(artistId: String?) async throws -> [FfiAlbum]
@@ -140,7 +149,7 @@ struct CoreStore: CoreOpening {
                 soulbeetAuth: .sessionCookie(token: session.token),
                 navidrome: nil,
                 deviceId: Self.deviceID(),
-                deviceName: "iPhone",
+                deviceName: AppSettings.deviceName(in: defaults),
                 platform: .android,  // The core has no iOS type.
                 offlineOnly: AppSettings.isOfflineOnly(in: defaults),
                 cachePolicy: FfiCachePolicy(
@@ -175,7 +184,7 @@ struct CoreStore: CoreOpening {
         try folder.setResourceValues(values)
     }
 
-    private static func deviceID() -> String {
+    static func deviceID() -> String {
         if let saved = UserDefaults.standard.string(forKey: "deviceID") { return saved }
         let new = UUID().uuidString.lowercased()
         UserDefaults.standard.set(new, forKey: "deviceID")

@@ -13,7 +13,10 @@ struct SoulbeetApp: App {
             if NSClassFromString("XCTestCase") == nil { content }
         }
         .onChange(of: phase, initial: true) { services.screenChanged(isOnScreen: phase != .background) }
-        .onChange(of: services.session.state) { services.sync.sessionChanged() }
+        .onChange(of: services.session.state) {
+            services.sync.sessionChanged()
+            services.devices.sessionChanged()
+        }
     }
 
     private var content: some View {

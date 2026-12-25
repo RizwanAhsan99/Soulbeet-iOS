@@ -24,6 +24,7 @@ final class QueueKeeper {
         self.defaults = defaults
         self.core = core
         player.observe { [weak self] in self?.received($0) }
+        reporter.onFresh = { [weak self] in self?.save() }
     }
 
     /// Call when a library was opened.

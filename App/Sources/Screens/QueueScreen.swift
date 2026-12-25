@@ -5,26 +5,33 @@ struct QueueScreen: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        let player = services.player
-        let entries = player.queue.entries
-        let first = (player.queue.currentIndex ?? -1) + 1
+        let player = services.shown
+        let upcoming = player.upcoming
+        let first = player.queue.entries.count - upcoming.count
         NavigationStack {
             PlainList {
                 if let current = player.queue.current {
                     Section { row(current) } header: { ListHeading("Playing") }
                 }
-                if first < entries.count {
+                if !upcoming.isEmpty {
                     Section {
-                        ForEach(entries[first...]) { row($0) }
-                            .onMove { source, target in
-                                player.move(
-                                    fromOffsets: IndexSet(source.map { $0 + first }), toOffset: target + first)
-                            }
+                        ForEach(upcoming) { row($0) }
+                            .onMove(
+                                perform: player.canReorder
+                                    ? { source, target in
+                                        player.move(
+                                            fromOffsets: IndexSet(source.map { $0 + first }), toOffset: target + first)
+                                    } : nil
+                            )
                             .onDelete { offsets in
-                                for id in offsets.map({ entries[$0 + first].id }) { player.remove(id) }
+                                for id in offsets.map({ upcoming[$0].id }) { player.remove(id) }
                             }
                     } header: {
-                        ListHeading("Next")
+                        ListHeading(player.isOrderKnown ? "Next" : "Next, Shuffled")
+                    } footer: {
+                        if !player.isOrderKnown, let name = services.otherDeviceName {
+                            ListNote("\(name) decides which of these comes next.")
+                        }
                     }
                 }
             }
@@ -36,9 +43,9 @@ struct QueueScreen: View {
     }
 
     @ViewBuilder private func row(_ entry: PlayQueue.Entry) -> some View {
-        if let song = services.player.songs[entry.songID], !services.library.hidden.contains(song.id) {
-            SongRow(song: song, isCurrent: entry.id == services.player.queue.current?.id, hasMenu: false) {
-                services.player.jump(to: entry.id)
+        if let song = services.shown.songs[entry.songID], !services.library.hidden.contains(song.id) {
+            SongRow(song: song, isCurrent: entry.id == services.shown.queue.current?.id, hasMenu: false) {
+                services.shown.jump(to: entry.id)
             }
         }
     }

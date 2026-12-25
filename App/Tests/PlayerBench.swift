@@ -13,6 +13,7 @@ final class PlayerBench {
     let session: SessionService
     let sync: SyncService
     let connection = Connection()
+    let library: LibraryStore
     let player: PlayerService
     let reporter: PlayReporter
     let keeper: QueueKeeper
@@ -39,6 +40,7 @@ final class PlayerBench {
         self.session = session
         sync = SyncService(session: session, delay: .milliseconds(10))
         let library = LibraryStore { session.core }
+        self.library = library
         player = PlayerService(session: session, sync: sync, library: library, connection: connection, engine: engine)
         reporter = PlayReporter(player: player) { session.core }
         keeper = QueueKeeper(player: player, reporter: reporter, library: library, defaults: defaults) { session.core }
