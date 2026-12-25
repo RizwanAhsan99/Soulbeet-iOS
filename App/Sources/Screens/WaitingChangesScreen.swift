@@ -8,31 +8,30 @@ struct WaitingChangesScreen: View {
     @State private var isTrying = false
 
     var body: some View {
-        List {
+        CardList {
             Section {
                 ForEach(changes) { change in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(titles[change.songID] ?? "Song not in your library")
-                        Text(change.text).font(.subheadline).foregroundStyle(.secondary)
+                        Text(change.text).role(.small).foregroundStyle(Palette.textSecondary)
                         if change.hasFailed {
                             Label("Not accepted yet", systemImage: "exclamationmark.triangle")
-                                .font(.subheadline).foregroundStyle(.secondary)
+                                .role(.small).foregroundStyle(Palette.gold)
                         }
                     }
                     .accessibilityElement(children: .combine)
                 }
             } footer: {
-                if !changes.isEmpty { Text("These are sent when your server can be reached.") }
+                if !changes.isEmpty { ListNote("These are sent when your server can be reached.") }
             }
             if changes.contains(where: \.hasFailed) {
                 Button("Try Again") { Task { await tryAgain() } }.disabled(isTrying)
             }
         }
         .overlay {
-            if changes.isEmpty { ContentUnavailableView("Everything Is Sent", systemImage: "checkmark.circle") }
+            if changes.isEmpty { Message(title: "Everything Is Sent", icon: "checkmark.circle") }
         }
-        .navigationTitle("Waiting Changes")
-        .navigationBarTitleDisplayMode(.inline)
+        .pageTop("Waiting Changes")
         .task(id: changes) {
             let songs = (try? await services.library.songs(ids: changes.map(\.songID))) ?? []
             titles = Dictionary(songs.map { ($0.id, $0.title) }) { first, _ in first }

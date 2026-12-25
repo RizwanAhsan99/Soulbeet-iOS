@@ -4,6 +4,7 @@ import SwiftUI
 struct HomeScreen: View {
     let account: Account
     @Environment(AppServices.self) private var services
+    @Environment(Navigator.self) private var navigator
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var home: HomeContent?
     @State private var error: String?
@@ -20,22 +21,22 @@ struct HomeScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 if StatusNotes.isNeeded(services) {
-                    VStack(alignment: .leading, spacing: 12) { StatusNotes(isSigningIn: $isSigningIn) }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(16)
-                        .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 20))
-                        .padding(.horizontal, 16)
+                    StatusCard(isSigningIn: $isSigningIn).padding(.horizontal, 16)
                 }
                 if let home {
                     if !home.tiles.isEmpty { jumpBackIn(home.tiles) }
-                    if !home.albums.isEmpty {
-                        row("Recently Added", all: .albums) {
-                            ForEach(home.albums, id: \.id) { AlbumCard(album: $0, side: min(cardSide, 220)) }
+                    if let mix = home.mixes.seasonal { MixCard(mix: mix, shape: .strip).padding(.horizontal, 16) }
+                    if !services.edits.deck.isEmpty { reviewButton(services.edits.deck.count) }
+                    if !home.mixes.topMoments.isEmpty { mixes("Right Now", home.mixes.topMoments, shape: .wide) }
+                    if !home.mixes.dailyMixes.isEmpty { mixes("Daily Mixes", home.mixes.dailyMixes, shape: .small) }
+                    if !home.playlists.isEmpty {
+                        row("Playlists", all: .section(.playlists)) {
+                            ForEach(home.playlists, id: \.id) { PlaylistCard(playlist: $0, side: min(cardSide, 220)) }
                         }
                     }
-                    if !home.playlists.isEmpty {
-                        row("Playlists", all: .playlists) {
-                            ForEach(home.playlists, id: \.id) { PlaylistCard(playlist: $0, side: min(cardSide, 220)) }
+                    if !home.albums.isEmpty {
+                        row("Recently Added", all: .section(.albums)) {
+                            ForEach(home.albums, id: \.id) { AlbumCard(album: $0, side: min(cardSide, 220)) }
                         }
                     }
                 }
@@ -44,14 +45,12 @@ struct HomeScreen: View {
         }
         .overlay {
             if let error {
-                ContentUnavailableView("Could Not Read Your Library", systemImage: "exclamationmark.triangle",
-                    description: Text(error))
+                Message(title: "Could Not Read Your Library", icon: "exclamationmark.triangle", text: error)
             } else if home?.isEmpty == true {
                 NothingHere(text: "Your Library Is Empty", icon: "music.note.house")
             }
         }
-        .navigationTitle("Home")
-        .toolbar { Button("Settings", systemImage: "gearshape") { isShowingSettings = true } }
+        .pageTop("Home", .first) { Button("Settings", systemImage: "gearshape") { isShowingSettings = true } }
         .refreshable { await services.sync.syncNow() }
         .task(id: Request(moment: services.moment, places: services.recorder.version)) {
             do {
@@ -69,7 +68,7 @@ struct HomeScreen: View {
 
     private func jumpBackIn(_ tiles: [FfiResumeTile]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Jump Back In").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            Heading("Jump Back In")
             LazyVGrid(
                 columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: textSize.isAccessibilitySize ? 1 : 2),
                 spacing: 12
@@ -86,13 +85,46 @@ struct HomeScreen: View {
         textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout())
     }
 
-    private func row(_ title: LocalizedStringKey, all: Route, @ViewBuilder cards: () -> some View) -> some View {
+    private func reviewButton(_ count: Int) -> some View {
+        Button { navigator.select(.discover) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "sparkles").font(.system(size: 16))
+                Text(count == 1 ? "1 new song to review" : "\(count) new songs to review").role(.small, weight: .medium)
+                    .foregroundStyle(Palette.text)
+                Spacer(minLength: 0)
+                Image(systemName: "arrow.right").font(.system(size: 15, weight: .semibold))
+            }
+            .foregroundStyle(Palette.pink)
+            .multilineTextAlignment(.leading)
+            .padding(.horizontal, 14).padding(.vertical, 12)
+            .frame(minHeight: 52)
+            .background(Palette.pinkSurface, in: .rect(cornerRadius: Corner.md))
+            .overlay { RoundedRectangle(cornerRadius: Corner.md).strokeBorder(Palette.pink.opacity(0.35)) }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens Discover")
+        .padding(.horizontal, 16)
+    }
+
+    private func mixes(_ title: String, _ mixes: [FfiPlaylist], shape: MixCard.Shape) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Heading(title).padding(.horizontal, 16)
+            MixRow(mixes: mixes, shape: shape)
+        }
+    }
+
+    private func row(_ title: String, all: Route, @ViewBuilder cards: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             heading {
-                Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                Heading(title)
                 if !textSize.isAccessibilitySize { Spacer() }
-                NavigationLink(value: all) { Text("See All").frame(minWidth: 44, minHeight: 44).contentShape(.rect) }
-                    .accessibilityLabel(Text("See All, ") + Text(title))
+                NavigationLink(value: all) {
+                    Text("See All").role(.small, weight: .semibold).foregroundStyle(Palette.green)
+                        .frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+                }
+                .accessibilityLabel("See All, \(title)")
             }
             .padding(.horizontal, 16)
             ScrollView(.horizontal, showsIndicators: false) {
@@ -108,21 +140,36 @@ private struct ResumeTile: View {
     @Environment(Navigator.self) private var navigator
     @Environment(\.dynamicTypeSize) private var textSize
 
+    /// How much of the song was played.
+    private var progress: Double {
+        tile.durationMs > 0 ? min(max(Double(tile.positionMs) / Double(tile.durationMs), 0), 1) : 0
+    }
+
     var body: some View {
         let isDimmed = services.isOffline && !services.downloads.songIDs.contains(tile.songId)
         Button { services.resume(tile) } label: {
-            HStack(spacing: 10) {
-                CoverView(id: tile.coverArtId, side: 52, icon: tile.playlist ? "music.note.list" : "square.stack")
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(tile.title).font(.subheadline.weight(.medium)).lineLimit(textSize.isAccessibilitySize ? 3 : 2)
-                    Text(tile.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            HStack(spacing: 8) {
+                CoverView(id: tile.coverArtId, side: 48, icon: tile.playlist ? "music.note.list" : "square.stack")
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(tile.title).role(.small, weight: .semibold).foregroundStyle(Palette.text)
+                        .lineLimit(textSize.isAccessibilitySize ? 3 : 2).minimumScaleFactor(0.85)
+                    Text(tile.subtitle).role(.small).foregroundStyle(Palette.textSecondary).lineLimit(1)
                 }
                 Spacer(minLength: 0)
+                Image(systemName: "play.fill").font(.system(size: 11)).foregroundStyle(Palette.green)
             }
             .multilineTextAlignment(.leading)
-            .padding(6)
-            .frame(minHeight: 64)
-            .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 12))
+            .padding(8)
+            .frame(maxHeight: .infinity)
+            .overlay(alignment: .bottomLeading) {
+                GeometryReader { space in
+                    Rectangle().fill(Palette.green).frame(width: space.size.width * progress)
+                }
+                .frame(height: 3)
+            }
+            .background(Palette.surface)
+            .clipShape(.rect(cornerRadius: Corner.md))
+            .overlay { RoundedRectangle(cornerRadius: Corner.md).strokeBorder(Palette.border) }
             .contentShape(.rect(cornerRadius: 12))
         }
         .buttonStyle(.plain)
@@ -175,8 +222,8 @@ private struct Card: View {
         NavigationLink(value: route) {
             VStack(alignment: .leading, spacing: 2) {
                 CoverView(id: cover, side: side, icon: icon).padding(.bottom, 4)
-                Text(title).font(.subheadline.weight(.medium)).lineLimit(2)
-                Text(subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                Text(title).role(.small, weight: .semibold).foregroundStyle(Palette.text).lineLimit(2)
+                Text(subtitle).role(.small).foregroundStyle(Palette.textSecondary).lineLimit(1)
             }
             .multilineTextAlignment(.leading)
             .frame(width: side, alignment: .leading)

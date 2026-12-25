@@ -256,4 +256,51 @@ final class EditServiceTests {
         await edits.sendDrop()
         #expect(library.hidden.isEmpty && told == ["Your change could not be saved."])
     }
+
+    // MARK: The songs to review
+
+    @Test func aDroppedSongLeavesTheDeckUntilUndo() async throws {
+        await makeDiscovery()
+        #expect(edits.deck.map(\.id) == ["pick1"] && edits.deck.first?.song.id == "a")
+        edits.drop(try song)
+        #expect(edits.deck.isEmpty)
+        edits.undoDrop()
+        #expect(edits.deck.map(\.id) == ["pick1"] && changes.isEmpty)
+    }
+
+    @Test func favoriteAndKeepIsOneChangeWithoutAQuestion() async throws {
+        await makeDiscovery()
+        let song = try song
+        await edits.favoriteAndKeep(song)
+        #expect(changes == ["star a pick1"] && edits.question == nil && edits.isHearted(song))
+        #expect(told == ["“\(song.title)” stays in your library."])
+    }
+
+    @Test func theDeckHasOnlySongsThatCanBeDecidedHere() async throws {
+        core.answers.songs[0].isDiscovery = true
+        core.answers.songs[1].isDiscovery = true
+        core.answers.songs[1].isSeasonal = true
+        core.answers.triage = [
+            .fake("gone", song: "not-here"), .fake("none", song: nil), .fake("season", song: "b"), .fake("pick1", song: "a"),
+        ]
+        await edits.refresh()
+        #expect(edits.deck.map(\.id) == ["pick1"])
+    }
+
+    @Test func theNextAccountDoesNotSeeTheSongsOfThisOne() async throws {
+        await makeDiscovery()
+        let song = try song
+        await edits.setHeart(song, true)
+        await edits.close()
+        #expect(edits.deck.isEmpty && edits.pick(for: song) == nil && !edits.isHearted(song))
+    }
+
+    @Test func aSongDecidedElsewhereSendsNothing() async throws {
+        await makeDiscovery()
+        let song = try song
+        core.answers.triage = [.fake("pick1", song: "a", status: "promoted")]
+        await edits.favoriteAndKeep(song)
+        #expect(changes.isEmpty && edits.deck.isEmpty && !edits.isHearted(song))
+        #expect(told == ["“\(song.title)” no longer waits for a decision."])
+    }
 }

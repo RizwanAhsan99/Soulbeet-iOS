@@ -25,14 +25,13 @@ struct AlbumGrid: View {
     }
 }
 
-struct AlbumsScreen: View {
+struct AlbumsList: View {
     @Environment(AppServices.self) private var services
 
     var body: some View {
         Loaded(emptyText: "No Albums", emptyIcon: "square.stack", load: services.library.albums, isEmpty: \.isEmpty) {
             AlbumGrid(albums: $0)
         }
-        .navigationTitle("Albums")
     }
 }
 
@@ -43,24 +42,23 @@ struct ArtistRow: View {
         NavigationLink(value: Route.artist(id: artist.id)) {
             HStack(spacing: 12) {
                 CoverView(id: artist.coverArtId, side: 44, icon: "music.mic").clipShape(.circle)
-                Text(artist.name)
+                Text(artist.name).role(.body).foregroundStyle(Palette.text)
             }
         }
     }
 }
 
-struct ArtistsScreen: View {
+struct ArtistsList: View {
     @Environment(AppServices.self) private var services
 
     var body: some View {
-        Loaded(emptyText: "No Artists", emptyIcon: "music.mic", load: services.library.artists, isEmpty: \.isEmpty) {
-            List($0, id: \.id) { ArtistRow(artist: $0) }.listStyle(.plain)
+        Loaded(emptyText: "No Artists", emptyIcon: "music.mic", load: services.library.artists, isEmpty: \.isEmpty) { artists in
+            PlainList { ForEach(artists, id: \.id) { ArtistRow(artist: $0) } }
         }
-        .navigationTitle("Artists")
     }
 }
 
-struct SongsScreen: View {
+struct SongsList: View {
     private enum Order: String, CaseIterable {
         case title = "Title"
         case artist = "Artist"
@@ -80,19 +78,17 @@ struct SongsScreen: View {
 
     var body: some View {
         Loaded(emptyText: "No Songs", emptyIcon: "music.note", load: allSongs, isEmpty: \.isEmpty) { songs in
-            List {
-                PlayButtons(songs: songs)
+            PlainList {
+                PlayRow(songs: songs)
                 SongRows(songs: songs)
             }
-            .listStyle(.plain)
         }
         // A new order starts at the top again.
         .id(order)
-        .navigationTitle("Songs")
-        .toolbar {
+        .pageActions {
             Menu("Sort", systemImage: "arrow.up.arrow.down") {
                 Picker("Sort", selection: $order) {
-                    ForEach(Order.allCases, id: \.self) { Text(LocalizedStringKey($0.rawValue)).tag($0) }
+                    ForEach(Order.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
             }
         }
@@ -110,43 +106,58 @@ struct SongsScreen: View {
     }
 }
 
-struct PlaylistsScreen: View {
+struct PlaylistsList: View {
     @Environment(AppServices.self) private var services
 
     var body: some View {
         Loaded(
             emptyText: "No Playlists", emptyIcon: "music.note.list", load: services.library.playlists, isEmpty: \.isEmpty
-        ) {
-            List($0, id: \.id) { playlist in
-                NavigationLink(value: Route.playlist(id: playlist.id, name: playlist.name)) {
-                    HStack(spacing: 12) {
-                        CoverView(id: playlist.coverArtId, side: 56, icon: "music.note.list")
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(playlist.name)
-                            Text(songCount(Int(playlist.songCount))).font(.subheadline).foregroundStyle(.secondary)
-                        }
+        ) { playlists in
+            PlainList {
+                ForEach(playlists, id: \.id) { playlist in
+                    NavigationLink(value: Route.playlist(id: playlist.id, name: playlist.name)) {
+                        NamedRow(
+                            cover: playlist.coverArtId, icon: "music.note.list", name: playlist.name,
+                            detail: songCount(Int(playlist.songCount)), side: 52)
                     }
                 }
             }
-            .listStyle(.plain)
         }
-        .navigationTitle("Playlists")
     }
 }
 
-struct FavoritesScreen: View {
+/// A cover with a name and something about it.
+struct NamedRow: View {
+    let cover: String?
+    let icon: String
+    let name: String
+    let detail: String?
+    var side: CGFloat = 44
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        HStack(spacing: 12) {
+            // Large text needs the whole width.
+            if !textSize.isAccessibilitySize { CoverView(id: cover, side: side, icon: icon) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).role(.body).foregroundStyle(Palette.text)
+                if let detail { Text(detail).role(.small).foregroundStyle(Palette.textSecondary) }
+            }
+        }
+    }
+}
+
+struct FavoritesList: View {
     @Environment(AppServices.self) private var services
 
     var body: some View {
         Loaded(emptyText: "No Favorites", emptyIcon: "heart", load: services.library.favorites, isEmpty: \.isEmpty) {
             songs in
-            List {
-                PlayButtons(songs: songs)
+            PlainList {
+                PlayRow(songs: songs)
                 SongRows(songs: songs)
             }
-            .listStyle(.plain)
         }
-        .navigationTitle("Favorites")
     }
 }
 
@@ -169,39 +180,60 @@ struct SongRows: View {
     }
 }
 
-struct PlayButtons: View {
+/// Starts a list. With `download`, for an album or playlist, there is also a button for that.
+struct PlayRow: View {
     let songs: [FfiTrack]
     var playlist: String?
+    var download: (target: FfiPinTarget, name: String)?
     @Environment(AppServices.self) private var services
-    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        let layout =
-            textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
-        layout {
-            Button { services.play(songs, playlist: playlist) } label: {
-                Label("Play", systemImage: "play.fill").frame(maxWidth: .infinity)
+        HStack(spacing: 12) {
+            if let download {
+                shuffle
+                DownloadButton(target: download.target, name: download.name).font(.system(size: 20)).modifier(RoundButton())
+                Spacer()
+            } else {
+                ListLength(songs: songs)
+                Spacer()
+                shuffle
             }
-            Button { services.play(songs, shuffled: true, playlist: playlist) } label: {
-                Label("Shuffle", systemImage: "shuffle").frame(maxWidth: .infinity)
-            }
+            Button { services.play(songs, playlist: playlist) } label: { PlayCircle(size: 56) }.accessibilityLabel("Play")
         }
-        .buttonStyle(.bordered)
-        .controlSize(.large)
+        // Without it, a row of a list is one button.
+        .buttonStyle(.borderless)
         .listRowSeparator(.hidden)
         .disabled(songs.isEmpty)
+    }
+
+    private var shuffle: some View {
+        Button { services.play(songs, shuffled: true, playlist: playlist) } label: {
+            Image(systemName: "shuffle").font(.system(size: 18, weight: .medium))
+        }
+        .modifier(RoundButton())
+        .accessibilityLabel("Shuffle")
+    }
+}
+
+private struct RoundButton: ViewModifier {
+    func body(content: Content) -> some View {
+        content.foregroundStyle(Palette.text).frame(width: 48, height: 48).background(Palette.surfaceHigh, in: .circle)
+    }
+}
+
+private struct ListLength: View {
+    let songs: [FfiTrack]
+
+    var body: some View {
+        Text(listLength(count: songs.count, seconds: songs.reduce(0) { $0 + $1.durationSecs }))
+            .role(.mono).foregroundStyle(Palette.textSecondary)
     }
 }
 
 extension View {
     /// In the bar at the top.
-    fileprivate func collectionActions(_ target: FfiPinTarget, name: String, songs: [FfiTrack]) -> some View {
-        toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                DownloadButton(target: target, name: name)
-                Menu("More", systemImage: "ellipsis") { QueueActions(songs: songs) }
-            }
-        }
+    fileprivate func queueMenu(_ songs: [FfiTrack]) -> some View {
+        pageActions { Menu("More", systemImage: "ellipsis") { QueueActions(songs: songs) } }
     }
 }
 
@@ -210,12 +242,19 @@ private struct PageHeader: View {
     let subtitle: String?
     let coverID: String?
     let icon: String
+    let songs: [FfiTrack]
+    var mix: FfiPlaylist?
 
     var body: some View {
         VStack(spacing: 6) {
-            CoverView(id: coverID, side: 220, icon: icon).padding(.bottom, 6)
-            Text(title).font(.title2.bold())
-            if let subtitle { Text(subtitle).foregroundStyle(.secondary) }
+            CoverView(id: coverID, side: 220, icon: icon).padding(.bottom, 8)
+            if let mix, let tag = mixTag(mix) {
+                let style = mixStyle(mix.slug ?? "")
+                Tag(text: tag, color: style.tag, fill: style.tagFill).accessibilityLabel(tag.capitalized)
+            }
+            Text(title).role(.titleLarge).foregroundStyle(Palette.text)
+            if let subtitle, !subtitle.isEmpty { Text(subtitle).role(.body).foregroundStyle(Palette.textSecondary) }
+            ListLength(songs: songs)
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
@@ -235,11 +274,11 @@ struct AlbumScreen: View {
             load: { try await services.library.album(id: id) }, isEmpty: { $0 == nil }
         ) { found in
             if let found {
-                List {
+                PlainList {
                     PageHeader(
                         title: found.album.name, subtitle: subtitle(found.album), coverID: found.album.coverArtId,
-                        icon: "square.stack")
-                    PlayButtons(songs: found.songs)
+                        icon: "square.stack", songs: found.songs)
+                    PlayRow(songs: found.songs, download: (.album(id: found.album.id), found.album.name))
                     let discs = Dictionary(grouping: found.songs) { $0.discNumber ?? 1 }.sorted { $0.key < $1.key }
                     ForEach(discs, id: \.key) { disc in
                         Section {
@@ -247,15 +286,14 @@ struct AlbumScreen: View {
                                 songs: disc.value, showsNumbers: true, whole: found.songs,
                                 start: found.songs.count { ($0.discNumber ?? 1) < disc.key })
                         } header: {
-                            if discs.count > 1 { Text("Disc \(disc.key)") }
+                            if discs.count > 1 { ListHeading("Disc \(disc.key)") }
                         }
                     }
                 }
-                .listStyle(.plain)
-                .collectionActions(.album(id: found.album.id), name: found.album.name, songs: found.songs)
+                .queueMenu(found.songs)
             }
         }
-        .navigationBarTitleDisplayMode(.inline)
+        .pageTop("")
     }
 
     private func subtitle(_ album: FfiAlbum) -> String {
@@ -267,6 +305,7 @@ struct ArtistScreen: View {
     let id: String
     let albumID: String?
     @Environment(AppServices.self) private var services
+    @State private var name = ""
 
     var body: some View {
         Loaded(
@@ -274,9 +313,10 @@ struct ArtistScreen: View {
             load: { try await services.library.artist(id: id, albumID: albumID) }, isEmpty: { $0 == nil }
         ) { found in
             if let found {
-                AlbumGrid(albums: found.albums).navigationTitle(found.artist.name)
+                AlbumGrid(albums: found.albums).onAppear { name = found.artist.name }
             }
         }
+        .pageTop(name)
     }
 }
 
@@ -284,19 +324,25 @@ struct PlaylistScreen: View {
     let id: String
     let name: String
     @Environment(AppServices.self) private var services
+    /// The header has the name, too.
+    @State private var hasHeader = false
 
     var body: some View {
         Loaded(
             emptyText: "No Songs in This Playlist", emptyIcon: "music.note.list",
-            load: { try await services.library.songs(ofPlaylist: id) }, isEmpty: \.isEmpty
-        ) { songs in
-            List {
-                PlayButtons(songs: songs, playlist: id)
+            load: { try await services.library.playlist(id: id) }, isEmpty: \.songs.isEmpty
+        ) { playlist, songs in
+            PlainList {
+                PageHeader(
+                    title: playlist?.name ?? name, subtitle: shownComment(playlist?.comment), coverID: playlist?.coverArtId,
+                    icon: "music.note.list", songs: songs, mix: playlist)
+                PlayRow(songs: songs, playlist: id, download: (.playlist(id: id), playlist?.name ?? name))
                 SongRows(songs: songs, playlist: id)
             }
-            .listStyle(.plain)
-            .collectionActions(.playlist(id: id), name: name, songs: songs)
+            .queueMenu(songs)
+            .onAppear { hasHeader = true }
+            .onDisappear { hasHeader = false }
         }
-        .navigationTitle(name)
+        .pageTop(hasHeader ? "" : name)
     }
 }

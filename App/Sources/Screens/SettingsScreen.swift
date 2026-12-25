@@ -14,13 +14,19 @@ struct SettingsScreen: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section("Account") {
+            CardList {
+                Section {
                     LabeledContent("User", value: account.username)
                     LabeledContent("Server", value: account.server.host() ?? "")
+                    if let last = services.sync.lastSync {
+                        LabeledContent("Last Synced", value: last.formatted(.dateTime.hour().minute()))
+                    }
+                } header: {
+                    ListHeading("Account")
                 }
                 downloads
                 playback
+                appearance
                 discovery
                 if !changes.isEmpty {
                     Section {
@@ -31,17 +37,17 @@ struct SettingsScreen: View {
                         }
                     }
                 }
-                Section("About") {
+                Section {
                     LabeledContent("Version", value: version)
                     NavigationLink("License") { LicenseScreen() }
+                } header: {
+                    ListHeading("About")
                 }
                 Section {
-                    Button("Sign Out", role: .destructive) { Task { await askToLeave() } }.disabled(isLeaving)
+                    Button("Sign Out", role: .destructive) { Task { await askToLeave() } }.foregroundStyle(Palette.red).disabled(isLeaving)
                 }
             }
-            .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .pageTop("Settings", .sheet) { Button("Done") { dismiss() } }
         }
         .task(id: services.moment) {
             await loadChanges()
@@ -66,9 +72,9 @@ struct SettingsScreen: View {
                 "Download Favorites",
                 isOn: Binding { services.downloads.keepsFavorites } set: { services.setKeepsFavorites($0) })
         } header: {
-            Text("Downloads")
+            ListHeading("Downloads")
         } footer: {
-            Text(
+            ListNote(
                 favorites == 0
                     ? "Downloads songs as you add them to your favorites. On Wi-Fi only."
                     : "Downloads your \(favorites == 1 ? "favorite" : "\(favorites) favorites") now, and new ones as you add them. On Wi-Fi only.")
@@ -89,9 +95,29 @@ struct SettingsScreen: View {
                 "Offline Only",
                 isOn: Binding { services.connection.settings.isOfflineOnly } set: { services.sync.setOfflineOnly($0) })
         } header: {
-            Text("Playback")
+            ListHeading("Playback")
         } footer: {
-            Text("Offline Only plays only what is on your iPhone. Changes wait until you turn this off.")
+            ListNote("Offline Only plays only what is on your iPhone. Changes wait until you turn this off.")
+        }
+    }
+
+    /// Older phones have only one look.
+    @ViewBuilder private var appearance: some View {
+        if Look.supportsGlass {
+            Section {
+                Picker(
+                    "Look",
+                    selection: Binding { services.connection.settings.lookChoice } set: {
+                        services.connection.settings.lookChoice = $0
+                    }
+                ) {
+                    ForEach(Look.allCases, id: \.self) { Text($0.name).tag($0) }
+                }
+            } header: {
+                ListHeading("Appearance")
+            } footer: {
+                ListNote("Classic looks like Soulbeet on Android.")
+            }
         }
     }
 
@@ -100,11 +126,11 @@ struct SettingsScreen: View {
         return Section {
             Toggle("Count Plays", isOn: Binding { plays.isOn ?? false } set: { countPlays($0) })
                 .disabled(plays.isOn == nil || plays.isSaving || !services.connection.isOnline)
-            if let playsError { Text(playsError).font(.subheadline).foregroundStyle(.secondary) }
+            if let playsError { Text(playsError).role(.small).foregroundStyle(Palette.gold) }
         } header: {
-            Text("Discovery")
+            ListHeading("Discovery")
         } footer: {
-            Text("For your whole account, on every device.")
+            ListNote("For your whole account, on every device.")
         }
         .task(id: services.connection.isOnline) { await plays.load() }
     }
@@ -145,22 +171,40 @@ extension MobileQuality {
     fileprivate var name: String { bitRate.map { "MP3, \($0) kbps" } ?? "Original" }
 }
 
+extension Look {
+    fileprivate var name: String {
+        switch self {
+        case .glass: "Liquid Glass"
+        case .classic: "Classic"
+        }
+    }
+}
+
 private struct LicenseScreen: View {
-    private let text = Bundle.main.url(forResource: "LICENSE", withExtension: nil)
-        .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
-        // The file breaks its lines for a wide screen. Only empty lines separate paragraphs.
-        .map { $0.components(separatedBy: "\n\n").map { $0.replacing("\n", with: " ") }.joined(separator: "\n\n") }
+    private static let parts = [
+        ("Built on Soulbeet by Terry Raimondo", "LICENSE"), ("Font: Space Grotesk", "SpaceGrotesk-OFL.txt"),
+        ("Font: Commit Mono", "CommitMono-OFL.txt"),
+    ].map { (title: $0, text: text($1)) }
+
+    private static func text(_ file: String) -> String {
+        Bundle.main.url(forResource: file, withExtension: nil)
+            .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+            // The file breaks its lines for a wide screen. Only empty lines separate paragraphs.
+            .map { $0.components(separatedBy: "\n\n").map { $0.replacing("\n", with: " ") }.joined(separator: "\n\n") }
+            ?? ""
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Built on Soulbeet by Terry Raimondo").font(.headline)
-                Text(text ?? "")
+                ForEach(Self.parts, id: \.title) { part in
+                    Heading(part.title)
+                    Text(part.text).role(.small)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding()
         }
-        .navigationTitle("License")
-        .navigationBarTitleDisplayMode(.inline)
+        .pageTop("License")
     }
 }

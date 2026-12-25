@@ -22,10 +22,9 @@ final class AppServices {
 
     private var hasSongs = false
 
-    init() {
-        let session = SessionService()
+    init(session: SessionService = SessionService(), settings: AppSettings = AppSettings(defaults: .standard)) {
         self.session = session
-        let connection = Connection(settings: AppSettings(defaults: .standard))
+        let connection = Connection(settings: settings)
         self.connection = connection
         let sync = SyncService(session: session, connection: connection)
         self.sync = sync
@@ -55,7 +54,7 @@ final class AppServices {
         session.beforeClosing = { [keeper, edits, recorder] in
             // The last changes can still go out, and the next account must be able to sign in.
             if connection.settings.isOfflineOnly { sync.setOfflineOnly(false) }
-            await edits.sendDrop()
+            await edits.close()
             downloads.stop()
             await keeper.close()
             // Closing stopped the music, which records and sends the last place.
@@ -89,6 +88,18 @@ final class AppServices {
         }
         let source = playlist.map { PlaylistSource(id: $0, songIDs: songs.map(\.id)) }
         Task { await player.play(songs, at: index, shuffled: shuffled, source: source, from: seconds) }
+    }
+
+    func isPlaying(_ mix: FfiPlaylist) -> Bool { player.isActive && player.source?.id == mix.id }
+
+    /// Starts a mix, or stops and goes on when it is in the player already.
+    func play(mix: FfiPlaylist) {
+        if player.source?.id == mix.id, player.queue.current != nil { return player.togglePlay() }
+        Task {
+            let songs = (try? await library.songs(ofPlaylist: mix.id)) ?? []
+            guard !songs.isEmpty else { return player.tell("This playlist is empty.") }
+            play(songs, playlist: mix.id)
+        }
     }
 
     /// Goes on where an album or playlist was left.

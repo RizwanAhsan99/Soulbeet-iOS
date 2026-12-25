@@ -23,16 +23,14 @@ struct CodeScannerSheet: View {
                         Button("Open Settings") {
                             if let settings = URL(string: UIApplication.openSettingsURLString) { openURL(settings) }
                         }
+                        .buttonStyle(FilledButton())
                     }
                 case .missing:
                     unavailable("Scanning does not work on this device. Use the pairing code instead.") {}
                 }
             }
-            .navigationTitle("Scan a Code")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .pageTop("Scan a Code", .sheet) { Button("Cancel") { dismiss() } }
         }
         .task {
             guard DataScannerViewController.isSupported else { return camera = .missing }
@@ -47,21 +45,17 @@ struct CodeScannerSheet: View {
         .ignoresSafeArea(edges: .bottom)
         .overlay(alignment: .bottom) {
             Text(isWrongCode ? "This is not a Soulbeet code." : "Point the camera at the code on the Soulbeet website.")
+                .multilineTextAlignment(.center)
                 .padding()
-                .background(.regularMaterial, in: .rect(cornerRadius: 12))
+                .card(Palette.surfaceHighest)
                 .padding()
         }
     }
 
-    private func unavailable(_ text: LocalizedStringKey, @ViewBuilder actions: () -> some View) -> some View {
-        ContentUnavailableView {
-            Label("No Camera", systemImage: "camera")
-        } description: {
-            Text(text)
-            Text("Enter your server address first, then tap Use a Pairing Code.")
-        } actions: {
-            actions()
-        }
+    private func unavailable(_ text: String, @ViewBuilder actions: () -> some View) -> some View {
+        Message(
+            title: "No Camera", icon: "camera",
+            text: text + "\n\nEnter your server address first, then tap Use a Pairing Code.", actions: actions)
     }
 }
 

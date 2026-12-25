@@ -9,7 +9,7 @@ struct StorageRows: View {
     var body: some View {
         if let stats = services.downloads.stats {
             VStack(alignment: .leading, spacing: 8) {
-                Text("\(sizeText(stats.totalAudioBytes)) of \(sizeText(stats.maxAudioBytes)) used")
+                Text("\(sizeText(stats.totalAudioBytes)) of \(sizeText(stats.maxAudioBytes)) used").role(.mono)
                 ProgressView(value: min(1, Double(stats.totalAudioBytes) / Double(max(stats.maxAudioBytes, 1))))
                     .accessibilityHidden(true)
             }

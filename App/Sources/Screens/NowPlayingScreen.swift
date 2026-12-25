@@ -2,6 +2,8 @@ import SoulbeetCore
 import SwiftUI
 
 struct NowPlayingScreen: View {
+    /// The color of the cover.
+    let tint: RGB?
     /// Opens a page behind this screen.
     let open: (Route) -> Void
     @Environment(AppServices.self) private var services
@@ -11,113 +13,174 @@ struct NowPlayingScreen: View {
 
     var body: some View {
         let player = services.player
-        // Keep and Drop need room too.
+        // The buttons to decide need room too.
         let isPick = player.currentSong.flatMap { services.edits.pick(for: $0) } != nil
-        GeometryReader { space in
-            ScrollView {
-                VStack(spacing: isPick ? 14 : 24) {
-                    CoverView(
-                        id: player.currentSong?.coverArtId,
-                        side: max(0, min(space.size.width - 64, space.size.height * (textSize.isAccessibilitySize ? 0.2 : isPick ? 0.32 : 0.42))))
-                    if let song = player.currentSong {
-                        // Balanced, so that the title stays in the middle.
-                        HStack(spacing: 0) {
-                            Color.clear.frame(width: 48, height: 48)
-                            links(song).frame(maxWidth: .infinity)
-                            HeartButton(song: song)
+        VStack(spacing: 0) {
+            topBar
+            GeometryReader { space in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        CoverView(
+                            id: player.currentSong?.coverArtId,
+                            side: max(0, min(space.size.width - 48, space.size.height * (textSize.isAccessibilitySize ? 0.25 : isPick ? 0.32 : 0.42))),
+                            corner: Corner.lg
+                        )
+                        .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
+                        Spacer(minLength: 12)
+                        if let song = player.currentSong { about(song) }
+                        // A new song ends a drag that began in the one before.
+                        ProgressBar().id(player.queue.current?.id)
+                        Spacer(minLength: 8)
+                        if let song = player.currentSong {
+                            opinion(song, isPick: isPick)
+                            // Another song starts with fresh buttons.
+                            if isPick { DecisionRow(song: song).id(song.id).padding(.top, 8) }
                         }
-                        .padding(.horizontal, -12)
+                        Spacer(minLength: 12)
+                        controls
+                        Spacer(minLength: 8)
+                        queueButton
                     }
-                    // A new song ends a drag that began in the one before.
-                    ProgressBar().id(player.queue.current?.id)
-                    controls
-                    if let song = player.currentSong {
-                        RatingStars(song: song)
-                        if isPick {
-                            HStack(spacing: 16) { DecisionButtons(song: song) }.buttonStyle(.bordered).lineLimit(1)
-                                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-                        }
-                    }
-                    modes
+                    .padding(.horizontal, 24).padding(.top, 4).padding(.bottom, 8)
+                    .frame(maxWidth: .infinity, minHeight: space.size.height)
                 }
-                .padding(.horizontal, 32).padding(.vertical, 28)
-                .frame(maxWidth: .infinity, minHeight: space.size.height)
+                .scrollBounceBehavior(.basedOnSize)
             }
-            .scrollBounceBehavior(.basedOnSize)
+        }
+        .background {
+            ZStack {
+                Palette.canvas
+                if let tint { PanelGradient(tint: tint) }
+            }
+            .ignoresSafeArea()
         }
         .overlay(alignment: .bottom) { NoticeView() }
         .editQuestions(isInFront: !isShowingQueue)
-        .overlay(alignment: .topTrailing) {
-            Button { dismiss() } label: {
-                Image(systemName: "chevron.down").font(.system(size: 17, weight: .semibold)).frame(width: 48, height: 48)
-                    .contentShape(.rect)
-            }
-            .accessibilityLabel("Close")
-            .padding(4)
-        }
         .presentationDragIndicator(.visible)
         .sheet(isPresented: $isShowingQueue) { QueueScreen() }
         .onChange(of: player.queue.current == nil) { if player.queue.current == nil { dismiss() } }
     }
 
-    private func links(_ song: FfiTrack) -> some View {
+    private var topBar: some View {
+        HStack(spacing: 0) {
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.down").font(.system(size: 18, weight: .semibold)).frame(width: 48, height: 48)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close")
+            Text("Now Playing").role(.small, weight: .semibold).foregroundStyle(Palette.textOnTint)
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                .frame(maxWidth: .infinity)
+                .accessibilityAddTraits(.isHeader)
+            // As wide as the button, so that the text stays in the middle.
+            Color.clear.frame(width: 48, height: 48).accessibilityHidden(true)
+        }
+        .padding(.horizontal, 12).padding(.top, 8)
+    }
+
+    private func about(_ song: FfiTrack) -> some View {
         // High enough to tap, with the two texts close together.
-        VStack(spacing: 4) {
+        VStack(alignment: .leading, spacing: 2) {
             Button { song.albumId.map { open(.album(id: $0)) } } label: {
-                Text(song.title).font(.title2.bold()).frame(minHeight: 44, alignment: .bottom).contentShape(.rect)
+                Text(song.title).role(.titleLarge).foregroundStyle(Palette.text)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .bottomLeading).contentShape(.rect)
             }
             .disabled(song.albumId == nil)
             .accessibilityHint("Opens the album")
             Button { song.artistId.map { open(.artist(id: $0, albumID: song.albumId)) } } label: {
-                Text(song.artistName).font(.title3).foregroundStyle(.secondary)
-                    .frame(minHeight: 44, alignment: .top).contentShape(.rect)
+                Text(song.albumName.isEmpty ? song.artistName : "\(song.artistName) · \(song.albumName)")
+                    .role(.body).foregroundStyle(Palette.textOnTint)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .topLeading).contentShape(.rect)
             }
             .disabled(song.artistId == nil)
             .accessibilityHint("Opens the artist")
-            if song.isDiscovery { DiscoveryLabel(song: song).padding(.top, 4) }
+            HStack(spacing: 6) {
+                if services.downloads.songIDs.contains(song.id) {
+                    Tag(text: "DOWNLOADED", color: Palette.green, fill: Palette.greenSurface).accessibilityLabel("Downloaded")
+                }
+                if song.isDiscovery { DiscoveryLabel(song: song) }
+            }
+            // Into the room below the short line above.
+            .padding(.top, textSize.isAccessibilitySize ? 0 : -14)
         }
         .buttonStyle(.plain)
-        .multilineTextAlignment(.center)
-        .lineLimit(textSize.isAccessibilitySize ? 2 : 3)
+        .multilineTextAlignment(.leading)
+        .lineLimit(2)
         // Any larger, and the buttons would leave the screen.
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 
-    private var controls: some View {
-        HStack(spacing: 36) {
-            Button { services.player.previous() } label: {
-                Image(systemName: "backward.fill").font(.system(size: 28)).frame(width: 52, height: 52).contentShape(.rect)
+    /// Favorite & Keep takes the place of the heart while a song waits for a decision.
+    private func opinion(_ song: FfiTrack, isPick: Bool) -> some View {
+        HStack(spacing: 0) {
+            if isPick { Color.clear.frame(width: 48, height: 48).accessibilityHidden(true) } else { HeartButton(song: song) }
+            Spacer(minLength: 0)
+            RatingStars(song: song)
+            Spacer(minLength: 0)
+            Menu {
+                SongMenu(song: song, open: open)
+            } label: {
+                Image(systemName: "ellipsis").font(.system(size: 20, weight: .medium)).foregroundStyle(Palette.textOnTint)
+                    .frame(width: 48, height: 48).contentShape(.rect)
             }
-            .accessibilityLabel("Previous")
-            PlayPauseButton(size: 40)
-            Button { services.player.next() } label: {
-                Image(systemName: "forward.fill").font(.system(size: 28)).frame(width: 52, height: 52).contentShape(.rect)
-            }
-            .accessibilityLabel("Next")
+            .buttonStyle(.plain)
+            .accessibilityLabel("More for \(song.title)")
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, -12)
     }
 
-    private var modes: some View {
+    private var controls: some View {
         let player = services.player
         let queue = player.queue
-        return HStack {
+        return HStack(spacing: 0) {
             Button { player.setShuffled(!queue.isShuffled) } label: {
                 Image(systemName: "shuffle").modeStyle(isOn: queue.isShuffled)
             }
             .accessibilityLabel("Shuffle")
             .accessibilityValue(queue.isShuffled ? "On" : "Off")
-            Spacer()
+            Spacer(minLength: 0)
+            Button { player.previous() } label: {
+                Image(systemName: "backward.fill").font(.system(size: 26)).frame(width: 52, height: 52).contentShape(.rect)
+            }
+            .accessibilityLabel("Previous")
+            Spacer(minLength: 0)
+            Button { player.togglePlay() } label: {
+                PlayCircle(isPlaying: player.isActive, size: 64, isLoading: player.state == .loading)
+            }
+            .accessibilityLabel(player.isActive ? "Pause" : "Play")
+            .accessibilityValue(player.state == .loading ? "Loading" : "")
+            Spacer(minLength: 0)
+            Button { player.next() } label: {
+                Image(systemName: "forward.fill").font(.system(size: 26)).frame(width: 52, height: 52).contentShape(.rect)
+            }
+            .accessibilityLabel("Next")
+            Spacer(minLength: 0)
             Button { player.setRepeatMode(queue.repeatMode.following) } label: {
                 Image(systemName: queue.repeatMode == .one ? "repeat.1" : "repeat").modeStyle(isOn: queue.repeatMode != .off)
             }
             .accessibilityLabel("Repeat")
             .accessibilityValue(queue.repeatMode.name)
-            Spacer()
-            Button { isShowingQueue = true } label: { Image(systemName: "list.bullet").modeStyle(isOn: false) }
-                .accessibilityLabel("Queue")
         }
         .buttonStyle(.plain)
+        .foregroundStyle(Palette.text)
+        .padding(.horizontal, -8)
+    }
+
+    private var queueButton: some View {
+        Button { isShowingQueue = true } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "list.bullet").font(.system(size: 15, weight: .medium))
+                Text("Queue").role(.small, weight: .semibold)
+                Text(songCount(services.player.queue.entries.count)).role(.mono)
+            }
+            .foregroundStyle(Palette.textOnTint)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 44)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -142,64 +205,9 @@ extension PlayQueue.RepeatMode {
 extension Image {
     fileprivate func modeStyle(isOn: Bool) -> some View {
         font(.system(size: 20, weight: .medium))
-            .foregroundStyle(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+            .foregroundStyle(isOn ? Palette.green : Palette.textOnTint)
             .frame(width: 48, height: 48)
-            .background(isOn ? AnyShapeStyle(.tint.opacity(0.15)) : AnyShapeStyle(.clear), in: .circle)
+            .background(isOn ? Palette.greenSurface : .clear, in: .circle)
             .contentShape(.rect)
-    }
-}
-
-func scrubTarget(at x: Double, width: Double, length: Double) -> Double {
-    width > 0 ? min(max(x / width, 0), 1) * length : 0
-}
-
-/// Not a `Slider`: on iOS 27 that does not report when the finger lets go.
-private struct ProgressBar: View {
-    @Environment(AppServices.self) private var services
-    /// Where the finger is. The music moves when it lets go. Resets itself, even if iOS cancels the touch.
-    @GestureState private var dragged: Double?
-
-    var body: some View {
-        let player = services.player
-        let length = max(player.duration, 1)
-        let shown = min(dragged ?? player.position, length)
-        VStack(spacing: 0) {
-            GeometryReader { space in
-                let width = space.size.width
-                ZStack(alignment: .leading) {
-                    Capsule().fill(.quaternary)
-                    Capsule().fill(dragged == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
-                        .frame(width: width * shown / length)
-                }
-                .frame(height: dragged == nil ? 7 : 12)
-                .frame(maxHeight: .infinity)
-                .contentShape(.rect)
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .updating($dragged) { touch, dragged, _ in
-                            dragged = scrubTarget(at: touch.location.x, width: width, length: length)
-                        }
-                        .onEnded { player.seek(to: scrubTarget(at: $0.location.x, width: width, length: length)) }
-                )
-                .animation(.snappy(duration: 0.2), value: dragged == nil)
-            }
-            .frame(height: 44)
-            HStack {
-                Text(playingTime(Int64(shown)))
-                Spacer()
-                Text(playingTime(Int64(player.duration)))
-            }
-            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-        }
-        .accessibilityElement()
-        .accessibilityLabel("Position")
-        .accessibilityValue("\(spokenTime(Int64(shown))) of \(spokenTime(Int64(length)))")
-        .accessibilityAdjustableAction { direction in
-            switch direction {
-            case .increment: player.seek(to: player.position + 10)
-            case .decrement: player.seek(to: player.position - 10)
-            @unknown default: break
-            }
-        }
     }
 }

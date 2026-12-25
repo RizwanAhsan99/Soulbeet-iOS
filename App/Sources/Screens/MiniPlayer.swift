@@ -24,7 +24,9 @@ struct PlayPauseButton: View {
     }
 }
 
-struct MiniPlayer: View {
+/// The song that plays and its buttons, for the bars of both looks.
+struct PlayerRow: View {
+    let coverSide: CGFloat
     let open: () -> Void
     @Environment(AppServices.self) private var services
 
@@ -33,29 +35,42 @@ struct MiniPlayer: View {
         HStack(spacing: 0) {
             Button(action: open) {
                 HStack(spacing: 10) {
-                    CoverView(id: player.currentSong?.coverArtId, side: 32)
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(player.currentSong?.title ?? "").font(.subheadline.weight(.medium))
-                        Text(player.currentSong?.artistName ?? "").font(.caption).foregroundStyle(.secondary)
+                    CoverView(id: player.currentSong?.coverArtId, side: coverSide)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(player.currentSong?.title ?? "").role(.body, weight: .semibold).foregroundStyle(Palette.text)
+                        Text(player.currentSong?.artistName ?? "").role(.small).foregroundStyle(Palette.textOnTint)
                     }
                     .lineLimit(1)
                     Spacer(minLength: 0)
                 }
+                .frame(minHeight: 44)
                 .contentShape(.rect)
             }
             .accessibilityElement(children: .combine)
             .accessibilityHint("Opens Now Playing")
+            if let song = player.currentSong { HeartButton(song: song, size: 20) }
             PlayPauseButton(size: 20)
-            Button { player.next() } label: {
-                Image(systemName: "forward.fill").font(.system(size: 18)).frame(width: 44, height: 44).contentShape(.rect)
+            if let song = player.currentSong, services.edits.pick(for: song) != nil {
+                // Every song starts its own wait, so that two quick taps drop one song only.
+                DropButton(song: song).id(song.id)
+            } else {
+                Button { player.next() } label: {
+                    Image(systemName: "forward.fill").font(.system(size: 18)).frame(width: 44, height: 44).contentShape(.rect)
+                }
+                .accessibilityLabel("Next")
             }
-            .accessibilityLabel("Next")
         }
         .buttonStyle(.plain)
-        .padding(.leading, 14).padding(.trailing, 10)
+        .foregroundStyle(Palette.text)
         // The bar has a fixed height.
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
+}
+
+/// For the bar that iOS keeps above the tabs.
+private struct GlassPlayer: View {
+    let open: () -> Void
+    var body: some View { PlayerRow(coverSide: 32, open: open).padding(.leading, 14).padding(.trailing, 10) }
 }
 
 /// What the player wants to say. VoiceOver reads it from `MainScreen`.
@@ -68,7 +83,7 @@ struct NoticeView: View {
             if let song = services.edits.dropped {
                 HStack(spacing: 16) {
                     Text(droppedText(song))
-                    Button("Undo") { services.edits.undoDrop() }.fontWeight(.semibold)
+                    Button("Undo") { services.edits.undoDrop() }.role(.body, weight: .bold)
                 }
                 .noticeStyle()
             } else if let notice = services.player.notice {
@@ -84,39 +99,65 @@ func droppedText(_ song: FfiTrack) -> String { "Dropped “\(song.title)”." }
 
 extension View {
     fileprivate func noticeStyle() -> some View {
-        font(.subheadline)
+        role(.body)
             .multilineTextAlignment(.center)
             .padding(.horizontal, 16).padding(.vertical, 10)
-            .background(.regularMaterial, in: .rect(cornerRadius: 16))
+            .card(Palette.surfaceHighest, corner: Corner.lg)
             .padding(.horizontal, 16).padding(.bottom, 8)
             .transition(.opacity)
     }
 
-    /// Notices, and before iOS 26.1 also the mini player. After that, iOS has a place for it.
-    func aboveTabs(open: @escaping () -> Void) -> some View { modifier(AboveTabs(open: open)) }
+    /// Notices, and what the look needs above or in the place of iOS's tabs.
+    func aboveTabs(tint: RGB?, open: @escaping () -> Void) -> some View { modifier(AboveTabs(tint: tint, open: open)) }
 
+    /// iOS has a place for the player above its own tabs since version 26.1.
     @ViewBuilder
     func miniPlayer(isShown: Bool, open: @escaping () -> Void) -> some View {
         if #available(iOS 26.1, *) {
-            tabViewBottomAccessory(isEnabled: isShown) { MiniPlayer(open: open) }
+            tabViewBottomAccessory(isEnabled: isShown) { GlassPlayer(open: open) }
         } else {
             self
         }
     }
 }
 
+extension EnvironmentValues {
+    /// What the app's own bar covers at the bottom. A page in a `NavigationStack` does not learn it from around the stack.
+    @Entry var bottomRoom: CGFloat = 0
+}
+
 private struct AboveTabs: ViewModifier {
+    let tint: RGB?
     let open: () -> Void
     @Environment(AppServices.self) private var services
+    @State private var isTyping = false
+    @State private var barHeight: CGFloat = 0
 
     func body(content: Content) -> some View {
-        content.safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 0) {
-                NoticeView()
-                if #unavailable(iOS 26.1), services.player.queue.current != nil {
-                    MiniPlayer(open: open).padding(.vertical, 8).background(.bar)
+        let isClassic = services.connection.settings.look == .classic
+        content
+            .toolbarVisibility(isClassic ? .hidden : .automatic, for: .tabBar)
+            .environment(\.bottomRoom, barHeight)
+            .overlay(alignment: .bottom) {
+                VStack(spacing: 0) {
+                    NoticeView()
+                    VStack(spacing: 0) {
+                        if isClassic {
+                            // As with iOS's tabs, the keyboard covers it.
+                            if !isTyping { BottomPanel(tint: tint, open: open) }
+                        } else if #available(iOS 26.1, *) {
+                        } else if #available(iOS 26, *), services.player.queue.current != nil {
+                            GlassPlayer(open: open).padding(.vertical, 2).glassEffect(.regular, in: .capsule)
+                                .padding(.horizontal, 20).padding(.bottom, 8)
+                        }
+                    }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
                 }
+                // VoiceOver reads the page first.
+                .accessibilityElement(children: .contain)
+                .accessibilitySortPriority(-1)
             }
-        }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in isTyping = true }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in isTyping = false }
     }
 }

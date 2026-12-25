@@ -9,12 +9,12 @@ struct QueueScreen: View {
         let entries = player.queue.entries
         let first = (player.queue.currentIndex ?? -1) + 1
         NavigationStack {
-            List {
+            PlainList {
                 if let current = player.queue.current {
-                    Section("Playing") { row(current) }
+                    Section { row(current) } header: { ListHeading("Playing") }
                 }
                 if first < entries.count {
-                    Section("Next") {
+                    Section {
                         ForEach(entries[first...]) { row($0) }
                             .onMove { source, target in
                                 player.move(
@@ -23,15 +23,14 @@ struct QueueScreen: View {
                             .onDelete { offsets in
                                 for id in offsets.map({ entries[$0 + first].id }) { player.remove(id) }
                             }
+                    } header: {
+                        ListHeading("Next")
                     }
                 }
             }
-            .listStyle(.plain)
-            .navigationTitle("Queue")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) { EditButton() }
-                ToolbarItem(placement: .confirmationAction) { Button("Close", systemImage: "xmark") { dismiss() } }
+            .pageTop("Queue", .sheet) {
+                EditButton()
+                Button("Close", systemImage: "xmark") { dismiss() }
             }
         }
     }

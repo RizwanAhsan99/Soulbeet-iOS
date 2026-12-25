@@ -1,0 +1,293 @@
+import SoulbeetCore
+import SwiftUI
+import Testing
+
+@testable import Soulbeet
+
+/// The whole app with stand-in music, in a window of its own.
+@MainActor
+final class Stage {
+    let core = FakeCore()
+    let services: AppServices
+    let account: Account
+    private let folder = URL.temporaryDirectory.appending(path: "Stage-\(UUID().uuidString)")
+    private var window: UIWindow?
+
+    init(look: Look = .glass, prepare: (inout FakeCore.Answers) -> Void = { _ in }) async throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var answers = core.answers
+        try Self.addMusic(to: &answers, covers: folder)
+        prepare(&answers)
+        core.answers = answers
+        let store = SessionStore(service: folder.lastPathComponent, mark: folder.appending(path: "installed"))
+        _ = try store.load()
+        let server = try #require(URL(string: "https://example.com"))
+        account = Account(server: server, userID: "u1", username: "alice")
+        try store.save(SavedSession(account: account, token: "old", renewedAt: .now, isLeaving: false))
+        let settings = AppSettings()
+        settings.lookChoice = look
+        services = AppServices(
+            session: SessionService(store: store, cores: FakeCores(core), stepLimit: .milliseconds(200)), settings: settings)
+        await services.session.start()
+        await services.sync.syncNow()
+    }
+
+    isolated deinit {
+        window?.isHidden = true
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    func show(_ view: some View, size: DynamicTypeSize = .large) async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(
+            rootView: view.appStyle().environment(services).environment(Navigator()).environment(\.dynamicTypeSize, size))
+        window.isHidden = false
+        self.window = window
+        try await settle()
+    }
+
+    /// As after a restart: in the player, but not playing.
+    func load(song index: Int) {
+        let songs = core.answers.songs
+        var queue = PlayQueue()
+        queue.start(songs.map(\.id), at: index, shuffled: false)
+        services.player.restore(queue, songs: songs, position: 60)
+    }
+
+    /// Waits until two pictures in a row are the same.
+    func settle() async throws {
+        var last: Data?
+        for _ in 0..<40 {
+            try await Task.sleep(for: .milliseconds(150))
+            let next = picture()?.pngData()
+            if next != nil, next == last { return }
+            last = next
+        }
+    }
+
+    func picture() -> UIImage? {
+        guard let window else { return nil }
+        return UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+    }
+
+    /// Scrolls the page in front to its end and tells how much of the page the bars cover there.
+    func coveredAtTheEnd() throws -> CGFloat {
+        func all(_ view: UIView) -> [UIView] { [view] + view.subviews.flatMap(all) }
+        let window = try #require(window)
+        let page = try #require(
+            all(window).compactMap { $0 as? UIScrollView }
+                .filter { $0.contentSize.height > $0.bounds.height && $0.window != nil && !$0.isHidden }.first)
+        // Lists learn the real size of their rows on the way.
+        for _ in 0..<10 {
+            page.contentOffset.y = page.contentSize.height + page.adjustedContentInset.bottom - page.bounds.height
+            page.layoutIfNeeded()
+        }
+        let end = page.convert(CGPoint(x: 0, y: page.contentSize.height), to: window).y
+        return window.bounds.height - end
+    }
+
+    /// How much wider and higher the page in front is than its room.
+    func overflow() throws -> CGSize {
+        func all(_ view: UIView) -> [UIView] { [view] + view.subviews.flatMap(all) }
+        let window = try #require(window)
+        let page = try #require(
+            all(window).compactMap { $0 as? UIScrollView }.max { $0.bounds.height < $1.bounds.height })
+        let room = page.bounds.inset(by: page.adjustedContentInset)
+        return CGSize(width: page.contentSize.width - room.width, height: page.contentSize.height - room.height)
+    }
+
+    /// Into the folder named by PICTURES_DIR, for looking at it.
+    func save(_ name: String) throws {
+        let data = try #require(picture()?.pngData())
+        guard let folder = ProcessInfo.processInfo.environment["PICTURES_DIR"] else { return }
+        try data.write(to: URL(filePath: folder).appending(path: name + ".png"))
+    }
+
+    private static func addMusic(to answers: inout FakeCore.Answers, covers: URL) throws {
+        let colors: [UIColor] = [.systemOrange, .systemTeal, .systemIndigo, .white, .systemYellow, .systemRed]
+        for (index, color) in colors.enumerated() {
+            let image = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 300)).image { context in
+                color.setFill()
+                context.fill(CGRect(x: 0, y: 0, width: 300, height: 300))
+                UIColor.black.withAlphaComponent(0.7).setFill()
+                context.cgContext.fillEllipse(in: CGRect(x: 60, y: 60, width: 180, height: 180))
+            }
+            let file = covers.appending(path: "cover\(index).png")
+            try image.pngData()?.write(to: file)
+            answers.covers["cover\(index)"] = file.path
+        }
+        let names = ["Glass Atlas", "Night Owls", "Paper Harbor", "Long Way Down", "Kopper", "Red Letter"]
+        answers.albums = names.enumerated().map { index, name in
+            var album = FfiAlbum.fake("album\(index)", artist: "artist\(index)", cover: "cover\(index)", created: "2026-12-0\(index + 1)")
+            album.name = name
+            album.artistName = "Static Harbor"
+            album.year = 2020
+            return album
+        }
+        answers.artists = names.indices.map { FfiArtist.fake("artist\($0)", name: "Static Harbor") }
+        answers.playlists = [
+            .mix("winter_holiday", kind: "seasonal", cover: "cover5"), .mix("drive", cover: "cover0"),
+            .mix("late_night", cover: "cover2"), .mix("rainy_day"), .mix("taste_island_core_1", cover: "cover3"),
+            .mix("taste_island_core_2", cover: "cover4"), .mix("taste_island_core_3", cover: "cover5"),
+            .own("Road Trip", cover: "cover1"), .own("Sunday Dinner", songs: 1), .own("For the Long Way Home", cover: "cover4")]
+        let mixNames = ["Christmas Mix", "Drive Mix", "Late Night", "Rainy Day", "Indie Rock & Friends", "Electronic", "Jazz"]
+        for (index, name) in mixNames.enumerated() { answers.playlists[index].name = name }
+        answers.tiles = (0..<5).map { index in
+            FfiResumeTile(
+                playlist: false, collectionId: "album\(index)", title: names[index], subtitle: "Morning Tide",
+                coverArtId: "cover\(index)", slug: nil, kind: nil, songId: "s\(index)", index: 0,
+                positionMs: UInt64(index) * 30_000, durationMs: 150_000, finishing: false)
+        }
+        answers.playlists += [
+            .mix("focus", cover: "cover1"), .mix("balanced", kind: "discovery", cover: "cover2"),
+            .mix("deep_cuts", kind: "discovery", cover: "cover0"), .mix("forgotten_gems", cover: "cover3"),
+            .mix("fresh_arrivals", cover: "cover4"), .mix("decade_90s", cover: "cover5"), .mix("decade_2000s"),
+            .mix("taste_island_specialty_kids", cover: "cover1"),
+        ]
+        answers.listsSongs = true
+        let titles = [
+            "Morning Tide", "A Very Long Song Title That Does Not Fit on One Line at All", "Echo", "Kestrel", "Under Glass",
+            "Lanterns",
+        ]
+        answers.songs = (0..<24).map { index in
+            var song = FfiTrack.fake("s\(index)", album: "album\(index % 6)", seconds: Int64(150 + index * 7))
+            song.title = titles[index % 6]
+            song.artistName = "Static Harbor"
+            song.artistId = "artist\(index % 6)"
+            song.albumName = names[index % 6]
+            song.coverArtId = "cover\(index % 6)"
+            song.starred = index % 4 == 0
+            song.userRating = Int64(index % 6)
+            song.isDiscovery = (6...8).contains(index)
+            return song
+        }
+        answers.triage = (6...8).map { index in
+            let expires = Date.now.addingTimeInterval(Double(index - 6) * 3 * 86_400 + 7_200).formatted(.iso8601)
+            var row = FfiDiscoveryTrack.fake("pick\(index)", song: "s\(index)", expires: expires)
+            row.mixSlug = index == 7 ? "deep_cuts" : "balanced"
+            if index < 8 { row.reasonJson = #"{"summary":"Because you often play Static Harbor in the evening"}"# }
+            return row
+        }
+    }
+}
+
+@MainActor
+@Suite(.timeLimit(.minutes(2)))
+struct ScreenPictures {
+    @Test(arguments: Look.allCases, [Navigator.Area.home, .discover, .search, .library])
+    func tabs(look: Look, area: Navigator.Area) async throws {
+        let stage = try await Stage(look: look)
+        let navigator = Navigator()
+        navigator.select(area)
+        try await stage.show(MainScreen(account: stage.account, navigator: navigator))
+        try stage.save("\(area)-\(look)")
+    }
+
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func discover(look: Look, size: DynamicTypeSize) async throws {
+        let stage = try await Stage(look: look)
+        let navigator = Navigator()
+        navigator.select(.discover)
+        try await stage.show(MainScreen(account: stage.account, navigator: navigator), size: size)
+        try stage.save("discover-top-\(look)-\(size)")
+        _ = try stage.coveredAtTheEnd()
+        try await stage.settle()
+        try stage.save("discover-end-\(look)-\(size)")
+    }
+
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func bars(look: Look, size: DynamicTypeSize) async throws {
+        for (name, index) in [("song", 1), ("bright", 3)] {
+            let stage = try await Stage(look: look)
+            stage.load(song: index)
+            try await stage.show(MainScreen(account: stage.account), size: size)
+            try stage.save("bar-\(name)-\(look)-\(size)")
+        }
+    }
+
+    @Test(arguments: Look.allCases)
+    func collections(look: Look) async throws {
+        let stage = try await Stage(look: look)
+        let sections = LibrarySection.allCases.map { ($0.rawValue, Route.section($0)) }
+        let pages = [
+            ("album", Route.album(id: "album1")), ("artist", .artist(id: "artist1", albumID: "album1")),
+            ("playlist", .playlist(id: "Road Trip", name: "Road Trip")),
+        ]
+        for (name, route) in pages + sections {
+            let navigator = Navigator()
+            navigator.open(route)
+            try await stage.show(MainScreen(account: stage.account, navigator: navigator))
+            try stage.save("\(name)-\(look)")
+        }
+    }
+
+    /// Under the bars, there must be room for the last row of a page.
+    @Test(arguments: Look.allCases, [Route.section(.songs), .album(id: "album1")])
+    func theLastRowCanBeReached(look: Look, route: Route) async throws {
+        let stage = try await Stage(look: look)
+        stage.load(song: 1)
+        let navigator = Navigator()
+        navigator.open(route)
+        try await stage.show(MainScreen(account: stage.account, navigator: navigator), size: .accessibility3)
+        let covered = try stage.coveredAtTheEnd()
+        #expect(covered >= (look == .classic ? 150 : 130))
+        try stage.save("end-\(look)-\(route == .section(.songs) ? "songs" : "album")")
+    }
+
+    /// A library song with a long title, a new song with a long title, and a new song on its last day.
+    @Test(arguments: [1, 7, 6], [DynamicTypeSize.large, .accessibility5])
+    func nowPlaying(song: Int, size: DynamicTypeSize) async throws {
+        let stage = try await Stage()
+        stage.core.answers.files = ["s1"]
+        await stage.services.downloads.refresh()
+        await stage.services.edits.refresh()
+        #expect((stage.services.edits.pick(for: stage.core.answers.songs[song]) != nil) == (song != 1))
+        stage.load(song: song)
+        // A sheet leaves some of the screen free.
+        try await stage.show(NowPlayingScreen(tint: RGB(0x30B0C7)) { _ in }.padding(.top, 12), size: size)
+        let overflow = try stage.overflow()
+        #expect(overflow.width <= 0.5)
+        if size == .large { #expect(overflow.height <= 0.5, "It must fit without scrolling.") }
+        try stage.save("player-\(song)-\(size)")
+    }
+
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func otherPages(look: Look, size: DynamicTypeSize) async throws {
+        let stage = try await Stage(look: look)
+        stage.load(song: 1)
+        let signIn = stage.services.signIn
+        let changes = [
+            WaitingChange(id: 1, songID: "s1", text: "Added to favorites", hasFailed: true),
+            WaitingChange(id: 2, songID: "s2", text: "Rated 4 stars", hasFailed: false),
+        ]
+        let pages: [(String, AnyView)] = [
+            ("queue", AnyView(QueueScreen())), ("settings", AnyView(SettingsScreen(account: stage.account))),
+            ("signin", AnyView(SignInScreen(model: signIn))),
+            ("who", AnyView(NavigationStack { SignInForm(model: signIn) })),
+            ("scanner", AnyView(CodeScannerSheet { _ in })), ("broken", AnyView(CannotOpenScreen(text: "The file is damaged."))),
+            ("changes", AnyView(NavigationStack { WaitingChangesScreen(changes: changes) {} })),
+            ("sent", AnyView(NavigationStack { WaitingChangesScreen(changes: []) {} })),
+        ]
+        for (name, page) in pages {
+            try await stage.show(page, size: size)
+            #expect(try stage.overflow().width <= 0.5, "\(name)")
+            try stage.save("\(name)-\(look)-\(size)")
+        }
+    }
+
+    @Test func anotherLookKeepsTabAndPages() async throws {
+        let stage = try await Stage()
+        let navigator = Navigator()
+        navigator.select(.discover)
+        navigator.open(.album(id: "album1"))
+        try await stage.show(MainScreen(account: stage.account, navigator: navigator))
+        for look in [Look.classic, .glass] {
+            stage.services.connection.settings.lookChoice = look
+            try await stage.settle()
+            #expect(navigator.area == .discover && navigator.path(of: .discover) == [.album(id: "album1")])
+        }
+    }
+}

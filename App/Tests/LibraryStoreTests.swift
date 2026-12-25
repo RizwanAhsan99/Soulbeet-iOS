@@ -112,6 +112,26 @@ struct LibraryStoreTests {
         #expect(try await library.home().albums.map(\.id) == ["old", "undated"])
     }
 
+    @Test func homeShowsEveryPlaylistOnce() async throws {
+        core.answers.playlists = [.mix("drive"), .own("Road Trip"), .mix("taste_island_core_1")]
+        let home = try await library.home()
+        #expect(home.mixes.topMoments.count == 1 && home.mixes.dailyMixes.count == 1)
+        #expect(home.playlists.map(\.name) == ["Road Trip"])
+        #expect(!home.isEmpty)
+        // A library with nothing but mixes is not empty.
+        core.answers.playlists = [.mix("drive")]
+        #expect(try await library.home().isEmpty == false)
+    }
+
+    @Test func mixesGetTheCoverOfTheirFirstSong() async throws {
+        var songs = [FfiTrack.fake("a"), .fake("b")]
+        songs[0].coverArtId = nil
+        songs[1].coverArtId = "cover-b"
+        core.answers.songs = songs
+        core.answers.playlists = [.mix("drive"), .own("Road Trip", cover: "own"), .own("Empty", songs: 0)]
+        #expect(try await library.playlists().map(\.coverArtId) == ["cover-b", "own", nil])
+    }
+
     /// The same cases as in Soulbeet's own test.
     @Test func resumesAtTheSongAndNeverAtTheWrongPlace() {
         func place(_ tile: FfiResumeTile, _ ids: [String]) -> [Double] {

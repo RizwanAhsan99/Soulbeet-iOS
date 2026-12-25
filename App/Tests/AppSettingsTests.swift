@@ -10,12 +10,13 @@ struct AppSettingsTests {
         let defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
         let settings = AppSettings(defaults: defaults)
-        #expect(settings.mobileQuality == .medium && !settings.isOfflineOnly)
+        #expect(settings.mobileQuality == .medium && !settings.isOfflineOnly && settings.lookChoice == .glass)
         #expect(!AppSettings.isOfflineOnly(in: defaults))
         settings.mobileQuality = .low
         settings.isOfflineOnly = true
+        settings.lookChoice = .classic
         let next = AppSettings(defaults: defaults)
-        #expect(next.mobileQuality == .low && next.isOfflineOnly)
+        #expect(next.mobileQuality == .low && next.isOfflineOnly && next.lookChoice == .classic)
         #expect(AppSettings.isOfflineOnly(in: defaults))
     }
 

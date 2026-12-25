@@ -73,13 +73,16 @@ struct CoreStoreTests {
         try await store.open(session).shutdown()
         var database: OpaquePointer?
         try #require(sqlite3_open(store.data.appending(path: "library.sqlite").path, &database) == SQLITE_OK)
+        // Closing does not wait for every background task of the core. The core itself waits as long.
+        sqlite3_busy_timeout(database, 5_000)
         let rows = """
             INSERT INTO tracks (id, title, artist_name, album_name, is_discovery, updated_at)
             VALUES ('a', 'Song', 'Artist', 'Album', 1, 0);
             INSERT INTO discovery_tracks (id, song_id, artist, title, status, updated_at)
             VALUES ('pick', 'a', 'Artist', 'Song', 'pending', 0);
             """
-        #expect(sqlite3_exec(database, rows, nil, nil, nil) == SQLITE_OK)
+        let result = sqlite3_exec(database, rows, nil, nil, nil)
+        #expect(result == SQLITE_OK, "\(result)")
         sqlite3_close(database)
 
         let core = try await store.open(session)
