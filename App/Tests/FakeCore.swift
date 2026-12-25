@@ -1,0 +1,107 @@
+import Foundation
+import SoulbeetCore
+import Synchronization
+
+@testable import Soulbeet
+
+/// What happened, in order.
+final class Journal: Sendable {
+    private let lines = Mutex<[String]>([])
+    var all: [String] { lines.withLock { $0 } }
+    func add(_ line: String) { lines.withLock { $0.append(line) } }
+}
+
+final class FakeCore: SessionCore {
+    struct Answers: Sendable {
+        var bootstrap: Result<FfiClientBootstrap?, FfiError> = .success(.with(navidrome: .fake))
+        var drain: Result<Void, FfiError> = .success(())
+        var drainHangs = false
+        var summary: Result<FfiOutboxSummary, FfiError> = .success(
+            FfiOutboxSummary(pendingCount: 0, deadLetterCount: 0, oldestPendingAt: nil, lastError: nil))
+        var downloads = 0
+    }
+
+    let journal: Journal
+    private let state: Mutex<Answers>
+    var answers: Answers {
+        get { state.withLock { $0 } }
+        set { state.withLock { $0 = newValue } }
+    }
+
+    init(_ journal: Journal = Journal(), answers: Answers = Answers()) {
+        self.journal = journal
+        state = Mutex(answers)
+    }
+
+    func setSoulbeetAuth(auth: FfiSoulbeetAuth) async throws {
+        if case .sessionCookie(let token) = auth { journal.add("auth \(token)") }
+    }
+
+    func fetchBootstrap() async throws -> FfiClientBootstrap? {
+        journal.add("bootstrap")
+        return try answers.bootstrap.get()
+    }
+
+    func setNavidromeCredentials(creds: FfiNavidromeCredentials) async throws { journal.add("navidrome") }
+
+    func drainOutboxLast() async throws {
+        journal.add("drain")
+        // Like the core, this does not notice that nobody waits any more.
+        if answers.drainHangs { try? await Task.detached { try await Task.sleep(for: .seconds(4)) }.value }
+        try answers.drain.get()
+    }
+
+    func outboxSummary() async throws -> FfiOutboxSummary { try answers.summary.get() }
+
+    func listOfflineTracks() async throws -> [FfiDownloadOutcome] {
+        (0..<answers.downloads).map {
+            FfiDownloadOutcome(
+                trackId: "\($0)", localPath: "", format: "flac", bitRate: nil, sizeBytes: 1, pinned: true,
+                pinSource: nil, downloadedAt: 0, lastAccessedAt: 0)
+        }
+    }
+
+    func shutdown() async throws { journal.add("shutdown") }
+}
+
+final class FakeCores: CoreOpening {
+    let core: FakeCore
+    private let failure = Mutex<FfiError?>(nil)
+    private let deletionFails = Mutex(false)
+    var openError: FfiError? {
+        get { failure.withLock { $0 } }
+        set { failure.withLock { $0 = newValue } }
+    }
+    var cannotDelete: Bool {
+        get { deletionFails.withLock { $0 } }
+        set { deletionFails.withLock { $0 = newValue } }
+    }
+
+    init(_ core: FakeCore) { self.core = core }
+
+    func open(_ session: SavedSession) async throws -> any SessionCore {
+        core.journal.add("open \(session.account.username) \(session.token)")
+        if let openError { throw openError }
+        return core
+    }
+
+    func deleteEverything() throws {
+        if cannotDelete { throw CocoaError(.fileWriteNoPermission) }
+        core.journal.add("delete")
+    }
+}
+
+extension FfiNavidromeCredentials {
+    static let fake = FfiNavidromeCredentials(
+        baseUrl: "https://example.com", username: "alice", subsonicSalt: "", subsonicToken: "", apiVersion: "1.16.1",
+        clientName: "Soulbeet")
+}
+
+extension FfiClientBootstrap {
+    static func with(navidrome: FfiNavidromeCredentials?) -> FfiClientBootstrap {
+        FfiClientBootstrap(
+            userId: "u1", username: "alice", isAdmin: false, navidrome: navidrome, promoteThreshold: 4,
+            autoDeleteEnabled: nil, discoveryEnabled: true, locale: nil, scrobbleDiscoveryPreviews: nil,
+            scrobbleDiscoveryGeneration: nil)
+    }
+}

@@ -1,0 +1,81 @@
+import Foundation
+import SoulbeetCore
+
+/// The core's calls that a session needs. Tests put their own core behind it.
+protocol SessionCore: AnyObject, Sendable {
+    func setSoulbeetAuth(auth: FfiSoulbeetAuth) async throws
+    func fetchBootstrap() async throws -> FfiClientBootstrap?
+    func setNavidromeCredentials(creds: FfiNavidromeCredentials) async throws
+    func drainOutboxLast() async throws
+    func outboxSummary() async throws -> FfiOutboxSummary
+    func listOfflineTracks() async throws -> [FfiDownloadOutcome]
+    func shutdown() async throws
+}
+
+extension SoulbeetCoreHandle: SessionCore {}
+
+protocol CoreOpening: Sendable {
+    /// Opens the library of this account. Needs no connection.
+    func open(_ session: SavedSession) async throws -> any SessionCore
+    /// Only while no core is open.
+    func deleteEverything() throws
+}
+
+struct CoreStore: CoreOpening {
+    var data = URL.applicationSupportDirectory.appending(path: "Soulbeet", directoryHint: .isDirectory)
+    var artwork = URL.cachesDirectory.appending(path: "Artwork", directoryHint: .isDirectory)
+
+    func open(_ session: SavedSession) async throws -> any SessionCore {
+        try prepareFolder()
+        let core = try await SoulbeetCoreHandle.open(
+            config: FfiClientConfig(
+                dbPath: data.appending(path: "library.sqlite").path,
+                cacheDir: data.appending(path: "Cache").path,
+                coverArtDir: artwork.path,
+                soulbeetBaseUrl: session.account.server.absoluteString,
+                soulbeetAuth: .sessionCookie(token: session.token),
+                navidrome: nil,
+                deviceId: Self.deviceID(),
+                deviceName: "iPhone",
+                platform: .android,  // The core has no iOS type.
+                offlineOnly: false,
+                cachePolicy: FfiCachePolicy(
+                    maxBytes: 4_294_967_296,
+                    coverArtMaxBytes: 268_435_456,
+                    wifiOnlyAutoCache: true,
+                    prefetchQueueCount: 0,
+                    autoPinStarred: false,
+                    autoPinWeeklyRadar: false,
+                    autoPinActiveSeasonal: false,
+                    autoPinDriveMix: false)))
+        // Before anything else: the core must never look for downloads without it.
+        core.setSharedAudioStorage(
+            storage: DownloadStorage(folder: data.appending(path: "Audio", directoryHint: .isDirectory)))
+        _ = try? await core.enforceCacheBudget()
+        return core
+    }
+
+    func deleteEverything() throws {
+        for folder in [data, artwork] {
+            do { try FileManager.default.removeItem(at: folder) } catch CocoaError.fileNoSuchFile {}
+        }
+    }
+
+    /// Not in backups, and readable while the phone is locked.
+    private func prepareFolder() throws {
+        try FileManager.default.createDirectory(
+            at: data, withIntermediateDirectories: true,
+            attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+        var folder = data
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try folder.setResourceValues(values)
+    }
+
+    private static func deviceID() -> String {
+        if let saved = UserDefaults.standard.string(forKey: "deviceID") { return saved }
+        let new = UUID().uuidString.lowercased()
+        UserDefaults.standard.set(new, forKey: "deviceID")
+        return new
+    }
+}
