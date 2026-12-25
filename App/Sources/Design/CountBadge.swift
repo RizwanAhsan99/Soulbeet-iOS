@@ -22,15 +22,22 @@ struct CountBadge: View {
 /// An icon at the top of a page, with a number.
 struct CountedIcon: View {
     let icon: String
-    let count: Int
-    @Environment(AppServices.self) private var services
+    var count = 0
 
     var body: some View {
-        let side: CGFloat? = services.connection.settings.look == .classic ? 44 : nil
         // The bar has a fixed height, so the icon does not grow with the text.
         Image(systemName: icon).font(.system(size: 20))
             .overlay(alignment: .topTrailing) { CountBadge(count: count).fixedSize().offset(x: 10, y: -9) }
-            // In Liquid Glass, iOS gives the buttons their size.
-            .frame(minWidth: side, minHeight: side).contentShape(.rect)
+            .frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+    }
+}
+
+/// Icons at the top of a page. In Liquid Glass, iOS would put a wide gap between them.
+struct IconRow<Icons: View>: View {
+    @ViewBuilder let icons: () -> Icons
+    @Environment(AppServices.self) private var services
+
+    var body: some View {
+        if services.connection.settings.look == .classic { icons() } else { HStack(spacing: 0) { icons() } }
     }
 }

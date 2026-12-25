@@ -53,12 +53,16 @@ struct HomeScreen: View {
             }
         }
         .pageTop("Home", .first) {
-            Button { isShowingTransfers = true } label: { CountedIcon(icon: "arrow.down.circle", count: services.transfers.badge) }
+            IconRow {
+                Button { isShowingTransfers = true } label: {
+                    CountedIcon(icon: "arrow.down.circle", count: services.transfers.badge)
+                }
                 .accessibilityLabel("Transfers").accessibilityValue(countText(services.transfers.badge) ?? "")
-            Button { isShowingNotifications = true } label: { CountedIcon(icon: "bell", count: services.inbox.unread) }
-                .accessibilityLabel("Notifications")
-                .accessibilityValue(services.inbox.unread > 0 ? "\(services.inbox.unread) unread" : "")
-            Button("Settings", systemImage: "gearshape") { isShowingSettings = true }
+                Button { isShowingNotifications = true } label: { CountedIcon(icon: "bell", count: services.inbox.unread) }
+                    .accessibilityLabel("Notifications")
+                    .accessibilityValue(services.inbox.unread > 0 ? "\(services.inbox.unread) unread" : "")
+                Button { isShowingSettings = true } label: { CountedIcon(icon: "gearshape") }.accessibilityLabel("Settings")
+            }
         }
         .refreshable { await services.sync.syncNow() }
         .task(id: Request(moment: services.moment, places: services.recorder.version)) {

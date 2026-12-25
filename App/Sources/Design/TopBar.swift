@@ -35,17 +35,12 @@ private struct PageTop<Actions: View>: ViewModifier {
             .safeAreaPadding(.bottom, kind == .sheet ? 0 : room)
             .page()
             .navigationTitle(title)
-            .navigationBarTitleDisplayMode(isClassic || kind != .first ? .inline : .large)
+            .navigationBarTitleDisplayMode(.inline)
             .navigationBarBackButtonHidden(isClassic && kind == .pushed)
             .toolbar {
-                if isClassic, kind == .first {
+                if kind == .first {
                     ToolbarItem(placement: .topBarLeading) { FirstPageTitle(title: title) }.withoutGlass()
                     ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
-                } else if #available(iOS 26, *), kind == .first {
-                    ToolbarItem(placement: .largeTitle) {
-                        Text(title).role(.display).foregroundStyle(Palette.text)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
                 } else {
                     ToolbarItem(placement: .principal) { InlineTitle(title: title) }
                 }
@@ -59,17 +54,6 @@ private struct PageTop<Actions: View>: ViewModifier {
             .pageActions(actions)
             .toolbarBackground(isClassic ? .visible : .automatic, for: .navigationBar)
             .toolbarBackground(Palette.canvas, for: .navigationBar)
-            .overlay(alignment: .topLeading) {
-                // VoiceOver does not find the large title above, so this stands in its place.
-                if !isClassic, kind == .first, #available(iOS 26, *) {
-                    Color.clear.frame(width: 160, height: 44).offset(y: -48)
-                        .allowsHitTesting(false)
-                        .accessibilityElement()
-                        .accessibilityLabel(title)
-                        .accessibilityAddTraits(.isHeader)
-                        .accessibilitySortPriority(1)
-                }
-            }
             .overlay(alignment: .top) {
                 if isClassic { Rectangle().fill(Palette.border).frame(height: 1).accessibilityHidden(true) }
             }
