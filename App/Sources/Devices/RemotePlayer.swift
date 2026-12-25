@@ -65,6 +65,8 @@ final class RemotePlayer: ShownPlayer {
         player.observe { [weak self] in
             if case .state = $0, let self, self.player.isActive { stopControlling() }
         }
+        // The other device is out of reach on purpose, and downloaded songs have to play here.
+        follow({ devices.reach == .offlineOnly }) { [weak self] in if $0 { self?.stopControlling() } }
         follow({ library.version }) { [weak self] _ in self?.libraryChanged() }
         follow({ library.hidden }) { [weak self] in
             // Undo is still possible, so the song stays in the queue.

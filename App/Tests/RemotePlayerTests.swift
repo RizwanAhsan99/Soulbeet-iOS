@@ -230,6 +230,15 @@ struct RemotePlayerTests {
 
     // MARK: A device that is away
 
+    /// Otherwise no downloaded song could start.
+    @Test func offlineOnlyEndsControl() async throws {
+        await player.play(all.bench.songs, at: 0, shuffled: false)
+        try await control()
+        all.bench.connection.settings.isOfflineOnly = true
+        try await all.eventually { remote.device == nil }
+        #expect(player.state == .paused && player.currentSong?.id == "a")
+    }
+
     @Test func anAwayDeviceKeepsItsSongOnScreen() async throws {
         try await control()
         all.hear([.fake("office")])
