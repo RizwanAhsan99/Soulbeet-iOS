@@ -103,7 +103,6 @@ struct SignInForm: View {
         } message: {
             Text("On the Soulbeet website, open Settings and choose Link a Device.")
         }
-        .onAppear { model.openBrowser = { try await browser.open($0) } }
     }
 
     private func signInWithPassword() {
@@ -111,7 +110,11 @@ struct SignInForm: View {
         signIn(.password(username: model.username, password: password))
     }
 
-    private func signIn(_ way: SignInModel.Way) { Task { await model.signIn(way) } }
+    private func signIn(_ way: SignInModel.Way) {
+        // Not in onAppear: the page has no window yet then, and the browser cannot open without one.
+        model.openBrowser = { try await browser.open($0) }
+        Task { await model.signIn(way) }
+    }
 }
 
 /// Signs in again to an ended session, or to another account.
