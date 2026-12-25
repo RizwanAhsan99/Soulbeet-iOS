@@ -84,6 +84,14 @@ struct SpeakerRows: View {
         .font(.system(size: 14)).foregroundStyle(Palette.textSecondary)
         .padding(.horizontal, 16).padding(.bottom, 10)
         .frame(minHeight: 44)
+        // The slider itself would read out every digit.
+        .accessibilityElement()
+        .accessibilityLabel("Volume of \(speaker.name)")
+        .accessibilityValue(volume.formatted(.percent.precision(.fractionLength(0))))
+        .accessibilityAdjustableAction { direction in
+            let step = direction == .increment ? 0.05 : -0.05
+            services.cast.setVolume(min(max(volume + step, 0), 1))
+        }
     }
 
     private var applesList: some View {
