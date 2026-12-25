@@ -78,6 +78,11 @@ func sorted(_ songs: [FfiTrack], by order: ListOrder, given: GivenOrder) -> [Ffi
     }
 }
 
+/// The same, but away from the main thread: thousands of songs take long enough to stop an animation.
+func sortedAside(_ songs: [FfiTrack], by order: ListOrder, given: GivenOrder) async -> [FfiTrack] {
+    sorted(songs, by: order, given: given)
+}
+
 /// The newest download comes first in `albums`.
 func sorted(_ albums: [FfiAlbum], by order: ListOrder) -> [FfiAlbum] {
     switch order.key {

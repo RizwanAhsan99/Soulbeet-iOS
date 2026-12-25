@@ -115,10 +115,12 @@ final class ListenRecorder {
     /// A song that was added to the queue does not belong to the playlist. It counts for its album.
     private func position(of place: Place) async -> (playlist: String?, index: Int) {
         let id = place.song.id
-        if let source = place.source, let first = source.songIDs.firstIndex(of: id) {
+        if let source = place.source, source.songIDs.contains(id) {
+            // Other devices count in the server's order, which can be another one than here.
+            let ids = (try? await library.songs(in: .playlist(id: source.id)).map(\.id)) ?? []
             // A playlist can hold a song twice.
-            let isSamePlace = source.songIDs.indices.contains(place.queueIndex) && source.songIDs[place.queueIndex] == id
-            return (source.id, isSamePlace ? place.queueIndex : first)
+            let isSamePlace = ids.indices.contains(place.queueIndex) && ids[place.queueIndex] == id
+            return (source.id, isSamePlace ? place.queueIndex : ids.firstIndex(of: id) ?? 0)
         }
         let album = try? await library.songs(in: .album(id: place.song.albumId ?? ""))
         return (nil, album?.firstIndex { $0.id == id } ?? 0)

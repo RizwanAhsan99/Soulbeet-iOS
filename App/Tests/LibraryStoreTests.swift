@@ -1,3 +1,4 @@
+import Foundation
 import SoulbeetCore
 import Testing
 
@@ -107,9 +108,11 @@ struct LibraryStoreTests {
 
     // MARK: Home
 
-    private func tile(_ song: String, at index: UInt32 = 2, finishing: Bool = false, playlist: Bool = false) -> FfiResumeTile {
+    private func tile(
+        _ song: String, at index: UInt32 = 2, finishing: Bool = false, playlist: Bool = false, of collection: String = "x"
+    ) -> FfiResumeTile {
         FfiResumeTile(
-            playlist: playlist, collectionId: "x", title: "X", subtitle: "", coverArtId: nil, slug: nil, kind: nil,
+            playlist: playlist, collectionId: collection, title: "X", subtitle: "", coverArtId: nil, slug: nil, kind: nil,
             songId: song, index: index, positionMs: 42_500, durationMs: 120_000, finishing: finishing)
     }
 
@@ -156,6 +159,44 @@ struct LibraryStoreTests {
         #expect(place(tile("song", finishing: true), ["a", "song", "c"]) == [2, 0])
         #expect(place(tile("song", finishing: true), ["a", "song"]) == [0, 0])
         #expect(place(tile("song"), []) == [0, 0])
+    }
+
+    private func playlist(_ playlist: FfiPlaylist, _ ids: [String]) {
+        core.answers.songs = Set(ids).sorted().map { .fake($0) }
+        core.answers.playlists = [playlist]
+        core.answers.members[.playlist(id: playlist.id)] = ids
+    }
+
+    @Test func aPlaylistStartsWithTheNewest() async throws {
+        playlist(.own("p"), ["b", "a", "b", "c"])
+        #expect(try await library.songs(ofPlaylist: "p").map(\.id) == ["c", "b", "a", "b"])
+        #expect(try await library.playlist(id: "p").songs.map(\.id) == ["c", "b", "a", "b"])
+        // Downloads, the player and the places on the server need the server's order.
+        #expect(try await library.songs(in: .playlist(id: "p")).map(\.id) == ["b", "a", "b", "c"])
+    }
+
+    @Test func mixesKeepTheirOrder() async throws {
+        playlist(.mix("drive"), ["b", "a", "c"])
+        #expect(try await library.songs(ofPlaylist: "drive").map(\.id) == ["b", "a", "c"])
+        var smart = FfiPlaylist.own("smart")
+        smart.isSmart = true
+        playlist(smart, ["b", "a", "c"])
+        #expect(try await library.playlist(id: "smart").songs.map(\.id) == ["b", "a", "c"])
+    }
+
+    @Test func aPlaylistFollowsItsOwnChoice() async throws {
+        let account = Account(server: URL(filePath: "/"), userID: "u1", username: "alice")
+        let choices = ListChoices { account }
+        let library = LibraryStore(choices: choices) { [core] in core }
+        playlist(.own("p"), ["b", "c", "a"])
+        choices.choose(.title, for: .playlist(id: "p", isMix: false))
+        #expect(try await library.songs(ofPlaylist: "p").map(\.id) == ["a", "b", "c"])
+        // Goes on with the next one of that order.
+        let songs = try await library.songs(of: tile("b", finishing: true, playlist: true, of: "p"))
+        #expect(songs.map(\.id) == ["a", "b", "c"])
+        #expect(start(of: tile("b", finishing: true, playlist: true, of: "p"), in: songs.map(\.id)).index == 2)
+        choices.choose(.custom, for: .playlist(id: "p", isMix: false))
+        #expect(try await library.songs(ofPlaylist: "p").map(\.id) == ["b", "c", "a"])
     }
 
     @Test func aTileOpensItsSongs() async throws {

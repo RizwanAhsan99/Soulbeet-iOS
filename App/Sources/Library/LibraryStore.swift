@@ -11,9 +11,13 @@ final class LibraryStore {
     private(set) var version = 0
     /// Songs that are about to be dropped. They are left out of every list.
     var hidden: Set<String> = [] { didSet { if hidden != oldValue { changed() } } }
+    private let choices: ListChoices
     private let core: () -> (any SessionCore)?
 
-    init(core: @escaping () -> (any SessionCore)?) { self.core = core }
+    init(choices: ListChoices = ListChoices { nil }, core: @escaping () -> (any SessionCore)?) {
+        self.choices = choices
+        self.core = core
+    }
 
     func changed() { version += 1 }
     private func shown(_ songs: [FfiTrack]) -> [FfiTrack] { hidden.isEmpty ? songs : songs.filter { !hidden.contains($0.id) } }
@@ -70,11 +74,19 @@ final class LibraryStore {
     }
 
     func playlist(id: String) async throws -> (playlist: FfiPlaylist?, songs: [FfiTrack]) {
-        (try await playlists().first { $0.id == id }, try await songs(ofPlaylist: id))
+        let playlist = try await playlists().first { $0.id == id }
+        return (playlist, try await songs(ofPlaylist: id, isMix: playlist?.isMix ?? false))
     }
 
+    /// In the order the user chose for this playlist.
     func songs(ofPlaylist id: String) async throws -> [FfiTrack] {
-        shown(try await core()?.listTracksByPlaylist(playlistId: id) ?? [])
+        let playlist = try await core()?.listPlaylists().first { $0.id == id }
+        return try await songs(ofPlaylist: id, isMix: playlist?.isMix ?? false)
+    }
+
+    private func songs(ofPlaylist id: String, isMix: Bool) async throws -> [FfiTrack] {
+        let songs = shown(try await songs(in: .playlist(id: id)))
+        return await sortedAside(songs, by: choices.order(of: .playlist(id: id, isMix: isMix)), given: .oldestFirst)
     }
 
     // MARK: Home
@@ -90,10 +102,11 @@ final class LibraryStore {
     }
 
     func songs(of tile: FfiResumeTile) async throws -> [FfiTrack] {
-        shown(try await songs(in: tile.playlist ? .playlist(id: tile.collectionId) : .album(id: tile.collectionId)))
+        if tile.playlist { return try await songs(ofPlaylist: tile.collectionId) }
+        return shown(try await songs(in: .album(id: tile.collectionId)))
     }
 
-    /// Also the hidden ones, because they may come back.
+    /// Also the hidden ones, because they may come back. A playlist is in the server's order here.
     func songs(in target: FfiPinTarget) async throws -> [FfiTrack] {
         switch target {
         case .track(let id): try await songs(ids: [id])

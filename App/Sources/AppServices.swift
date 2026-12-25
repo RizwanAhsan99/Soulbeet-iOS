@@ -41,13 +41,14 @@ final class AppServices {
         let sync = SyncService(session: session, connection: connection)
         self.sync = sync
         signIn = SignInModel(session: session)
-        choices = ListChoices(defaults: defaults) {
+        let choices = ListChoices(defaults: defaults) {
             switch session.state {
             case .signedIn(let account), .ended(let account): account
             case .opening, .signedOut, .failed: nil
             }
         }
-        library = LibraryStore { session.core }
+        self.choices = choices
+        library = LibraryStore(choices: choices) { session.core }
         artwork = ArtworkStore { session.core }
         discoveryPlays = DiscoveryPlays { session.core }
         let transfers = TransferStore { session.core }

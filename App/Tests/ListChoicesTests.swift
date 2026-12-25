@@ -33,6 +33,10 @@ final class ListChoicesTests {
         #expect(choices.order(of: .playlist(id: "m", isMix: true)) == ListOrder(key: .custom))
         #expect(choices.order(of: .songs) == ListOrder(key: .title))
         #expect(choices.order(of: .downloaded) == ListOrder(key: .recentlyDownloaded))
+        // A page has to read a mix again when its first choice is the default of a playlist.
+        #expect(choices.chosen(for: .playlist(id: "m", isMix: true)) == nil)
+        choices.choose(.recentlyAdded, for: .playlist(id: "m", isMix: true))
+        #expect(choices.chosen(for: .playlist(id: "m", isMix: false)) == ListOrder(key: .recentlyAdded))
     }
 
     @Test func theSameAgainReverses() {

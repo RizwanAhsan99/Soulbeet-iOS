@@ -124,7 +124,7 @@ struct FavoritesList: View {
         let order = services.choices.order(of: .favorites)
         Loaded(
             emptyText: "No Favorites", emptyIcon: "heart", order: order,
-            load: { sorted(try await services.library.favorites(), by: order, given: .newestFirst) }, isEmpty: \.isEmpty
+            load: { await sortedAside(try await services.library.favorites(), by: order, given: .newestFirst) }, isEmpty: \.isEmpty
         ) { songs in
             PlainList {
                 PlayRow(songs: songs)
@@ -304,6 +304,7 @@ struct PlaylistScreen: View {
     var body: some View {
         Loaded(
             emptyText: "No Songs in This Playlist", emptyIcon: "music.note.list",
+            order: services.choices.chosen(for: .playlist(id: id, isMix: false)),
             load: { try await services.library.playlist(id: id) }, isEmpty: \.songs.isEmpty
         ) { playlist, songs in
             PlainList {
@@ -311,6 +312,7 @@ struct PlaylistScreen: View {
                     title: playlist?.name ?? name, subtitle: shownComment(playlist?.comment), coverID: playlist?.coverArtId,
                     icon: "music.note.list", songs: songs, mix: playlist)
                 PlayRow(songs: songs, playlist: id, download: (.playlist(id: id), playlist?.name ?? name))
+                SortRow(list: .playlist(id: id, isMix: playlist?.isMix ?? false))
                 SongRows(songs: songs, playlist: id)
             }
             .queueMenu(songs)

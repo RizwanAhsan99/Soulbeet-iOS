@@ -143,7 +143,7 @@ struct QueueKeeperTests {
         next.core.answers.saved = bench.core.answers.saved
         next.core.answers.members[.playlist(id: "p")] = ["b", "a"]
         await next.keeper.restore()
-        #expect(next.player.source == PlaylistSource(id: "p", songIDs: ["a", "b"]))
+        #expect(next.player.source == PlaylistSource(id: "p", songIDs: ["b", "a"]))
     }
 
     @Test func aPlaylistThatIsGoneIsForgotten() async throws {

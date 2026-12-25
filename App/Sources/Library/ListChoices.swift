@@ -36,13 +36,16 @@ final class ListChoices {
 
     // MARK: Sorting
 
-    func order(of list: SortedList) -> ListOrder {
+    func order(of list: SortedList) -> ListOrder { chosen(for: list) ?? list.standard }
+
+    /// Nil as long as the user chose nothing.
+    func chosen(for list: SortedList) -> ListOrder? {
         let text = mine.orders[list.name] ?? ""
         let isReversed = text.hasPrefix("-")
         if let key = SortKey(rawValue: isReversed ? String(text.dropFirst()) : text), list.options.contains(key) {
             return ListOrder(key: key, isReversed: isReversed)
         }
-        return list == .songs && text.isEmpty ? oldSongOrder ?? list.standard : list.standard
+        return list == .songs && text.isEmpty ? oldSongOrder : nil
     }
 
     /// The same option again turns the list around.

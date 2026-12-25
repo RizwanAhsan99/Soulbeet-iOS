@@ -419,7 +419,7 @@ final class FakeCore: SessionCore {
     func listTracksByPlaylist(playlistId: String) async throws -> [FfiTrack] {
         let answers = answers
         guard let members = answers.members[.playlist(id: playlistId)] else { return answers.songs }
-        return answers.songs.filter { members.contains($0.id) }
+        return members.compactMap { id in answers.songs.first { $0.id == id } }
     }
 
     /// Like the core: each song once.
