@@ -16,19 +16,7 @@ struct AlbumGrid: View {
                     spacing: 20
                 ) {
                     ForEach(albums, id: \.id) { album in
-                        NavigationLink(value: Route.album(id: album.id)) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                CoverView(id: album.coverArtId, side: side, icon: "square.stack")
-                                    .padding(.bottom, 4)
-                                Text(album.name).font(.subheadline.weight(.medium)).lineLimit(2)
-                                Text(album.artistName).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                            }
-                            .multilineTextAlignment(.leading)
-                            .frame(width: side, alignment: .leading)
-                            .contentShape(.rect)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityElement(children: .combine)
+                        AlbumCard(album: album, side: side)
                     }
                 }
                 .padding(16)

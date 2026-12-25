@@ -66,6 +66,8 @@ final class AppServices {
     /// Whether the library was here before, so that an empty list means there is nothing to show.
     var hasSynced: Bool { hasSongs || sync.lastSync != nil }
     var isOffline: Bool { player.isOffline }
+    /// The server wants a new sign-in.
+    var hasEnded: Bool { if case .ended = session.state { true } else { false } }
 
     /// Lists load again when this changes.
     struct Moment: Equatable {
@@ -87,6 +89,26 @@ final class AppServices {
         }
         let source = playlist.map { PlaylistSource(id: $0, songIDs: songs.map(\.id)) }
         Task { await player.play(songs, at: index, shuffled: shuffled, source: source, from: seconds) }
+    }
+
+    /// Goes on where an album or playlist was left.
+    func resume(_ tile: FfiResumeTile) {
+        if isPlaying(tile) { return player.resume() }
+        Task {
+            let songs = (try? await library.songs(of: tile)) ?? []
+            guard !songs.isEmpty else {
+                return player.tell(tile.playlist ? "This playlist is empty." : "This album is empty.")
+            }
+            let place = start(of: tile, in: songs.map(\.id))
+            play(songs, at: place.index, playlist: tile.playlist ? tile.collectionId : nil, from: place.seconds)
+        }
+    }
+
+    /// The tile can be some seconds behind the player.
+    private func isPlaying(_ tile: FfiResumeTile) -> Bool {
+        guard !tile.finishing, let song = player.currentSong, song.id == tile.songId else { return false }
+        if tile.playlist { return player.source?.id == tile.collectionId }
+        return player.source == nil && song.albumId == tile.collectionId
     }
 
     func download(_ target: FfiPinTarget) {

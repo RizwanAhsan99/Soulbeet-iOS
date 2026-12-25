@@ -12,14 +12,16 @@ enum Route: Hashable {
 @MainActor
 @Observable
 final class Navigator {
-    enum Area { case library, search }
-    var area = Area.library
+    enum Area { case home, library, search }
+    var area = Area.home
+    var homePath: [Route] = []
     var libraryPath: [Route] = []
     var searchPath: [Route] = []
 
     /// In the tab that is open.
     func open(_ route: Route) {
         switch area {
+        case .home: homePath.append(route)
         case .library: libraryPath.append(route)
         case .search: searchPath.append(route)
         }
@@ -34,6 +36,12 @@ struct MainScreen: View {
 
     var body: some View {
         TabView(selection: $navigator.area) {
+            Tab("Home", systemImage: "house.fill", value: .home) {
+                NavigationStack(path: $navigator.homePath) {
+                    HomeScreen(account: account).routes()
+                }
+                .aboveTabs { isShowingPlayer = true }
+            }
             Tab("Library", systemImage: "square.stack.fill", value: .library) {
                 NavigationStack(path: $navigator.libraryPath) {
                     LibraryScreen(account: account).routes()
