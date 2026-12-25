@@ -32,7 +32,7 @@ final class Stage {
             session: SessionService(
                 store: store, cores: FakeCores(core),
                 client: { _ in SignInClient(server: website.url, configuration: StubServer.configuration) },
-                stepLimit: .milliseconds(200)), settings: settings,
+                stepLimit: .milliseconds(200)), settings: settings, choices: nil,
             engine: engine)
         await services.session.start()
         await services.sync.syncNow()

@@ -1,0 +1,132 @@
+import Foundation
+import SoulbeetCore
+
+/// What a list can be sorted by.
+enum SortKey: String {
+    case recentlyAdded, recentlyDownloaded, title, artist, album, year
+    /// The order on the server.
+    case custom
+
+    var title: String {
+        switch self {
+        case .recentlyAdded: "Recently Added"
+        case .recentlyDownloaded: "Recently Downloaded"
+        case .title: "Title"
+        case .artist: "Artist"
+        case .album: "Album"
+        case .year: "Year"
+        case .custom: "Custom Order"
+        }
+    }
+}
+
+/// Dates and years start with the newest, names with A.
+struct ListOrder: Equatable {
+    var key: SortKey
+    var isReversed = false
+}
+
+/// The lists that can be sorted. Each has its own choice.
+enum SortedList: Hashable {
+    case songs, favorites, downloaded
+    case playlist(id: String, isMix: Bool)
+
+    var options: [SortKey] {
+        switch self {
+        case .songs: [.title, .artist, .album, .recentlyAdded]
+        case .favorites: [.recentlyAdded, .title, .artist, .album]
+        case .downloaded: [.recentlyDownloaded, .title, .artist, .album, .year]
+        case .playlist: [.recentlyAdded, .title, .artist, .album, .custom]
+        }
+    }
+
+    /// The songs of a mix came all at once, so that the last one is not the newest.
+    var standard: ListOrder {
+        if case .playlist(_, isMix: true) = self { return ListOrder(key: .custom) }
+        return ListOrder(key: options[0])
+    }
+}
+
+extension FfiPlaylist {
+    /// Filled by the server and not by the user.
+    var isMix: Bool { isSmart || !(slug ?? "").isEmpty }
+}
+
+/// How the songs came from the core.
+enum GivenOrder { case oldestFirst, newestFirst }
+
+func sorted(_ songs: [FfiTrack], by order: ListOrder, given: GivenOrder) -> [FfiTrack] {
+    /// Keeps an album together, also one of many artists.
+    func album(_ a: FfiTrack, _ b: FfiTrack) -> ComparisonResult {
+        first(
+            names(a.albumName, b.albumName), values(a.albumId ?? "", b.albumId ?? ""), values(a.discNumber ?? 0, b.discNumber ?? 0),
+            values(a.trackNumber ?? 0, b.trackNumber ?? 0))
+    }
+    switch order.key {
+    case .recentlyAdded, .recentlyDownloaded:
+        return (given == .oldestFirst) != order.isReversed ? songs.reversed() : songs
+    case .custom:
+        return order.isReversed ? songs.reversed() : songs
+    case .title:
+        return songs.sorted(order, { names($0.title, $1.title) }) { first(names($0.artistName, $1.artistName), album($0, $1)) }
+    case .artist:
+        return songs.sorted(order, { names($0.artistName, $1.artistName) }) { first(album($0, $1), names($0.title, $1.title)) }
+    case .album:
+        return songs.sorted(order, { names($0.albumName, $1.albumName) }) { first(album($0, $1), names($0.title, $1.title)) }
+    case .year:
+        return years(songs, order, \.year) { first(album($0, $1), names($0.title, $1.title)) }
+    }
+}
+
+/// The newest download comes first in `albums`.
+func sorted(_ albums: [FfiAlbum], by order: ListOrder) -> [FfiAlbum] {
+    switch order.key {
+    case .recentlyAdded, .recentlyDownloaded, .custom: order.isReversed ? albums.reversed() : albums
+    case .title, .album: albums.sorted(order, { names($0.name, $1.name) }) { names($0.artistName, $1.artistName) }
+    case .artist: albums.sorted(order, { names($0.artistName, $1.artistName) }) { names($0.name, $1.name) }
+    case .year: years(albums, order, \.year) { names($0.name, $1.name) }
+    }
+}
+
+/// The newest download comes first in `playlists`. They have no artist, album or year.
+func sorted(_ playlists: [FfiPlaylist], by order: ListOrder) -> [FfiPlaylist] {
+    switch order.key {
+    case .recentlyAdded, .recentlyDownloaded, .custom: order.isReversed ? playlists.reversed() : playlists
+    case .title, .artist, .album, .year: playlists.sorted(order, { names($0.name, $1.name) }) { _, _ in .orderedSame }
+    }
+}
+
+// MARK: Comparing
+
+/// As in the Finder: large and small letters are the same, and 2 comes before 10.
+private func names(_ a: String, _ b: String) -> ComparisonResult { a.localizedStandardCompare(b) }
+
+private func values<Value: Comparable>(_ a: Value, _ b: Value) -> ComparisonResult {
+    a < b ? .orderedAscending : a > b ? .orderedDescending : .orderedSame
+}
+
+/// The first one that is not equal.
+private func first(_ results: ComparisonResult...) -> ComparisonResult { results.first { $0 != .orderedSame } ?? .orderedSame }
+
+/// The newest first. Those without a year come last in both directions.
+private func years<Item>(
+    _ items: [Item], _ order: ListOrder, _ year: (Item) -> Int64?, then: (Item, Item) -> ComparisonResult
+) -> [Item] {
+    let known = items.filter { year($0) ?? 0 > 0 }, unknown = items.filter { year($0) ?? 0 <= 0 }
+    return known.sorted(order, { values(year($1) ?? 0, year($0) ?? 0) }, then: then)
+        + unknown.sorted(ListOrder(key: order.key), { _, _ in .orderedSame }, then: then)
+}
+
+extension Array {
+    /// Reversing turns only the chosen key around. Equal ones keep the order of `then`, and after that their own.
+    fileprivate func sorted(
+        _ order: ListOrder, _ key: (Element, Element) -> ComparisonResult, then: (Element, Element) -> ComparisonResult
+    ) -> [Element] {
+        enumerated().sorted { a, b in
+            let result = key(a.element, b.element)
+            if result != .orderedSame { return (result == .orderedAscending) != order.isReversed }
+            let next = then(a.element, b.element)
+            return next == .orderedSame ? a.offset < b.offset : next == .orderedAscending
+        }.map(\.element)
+    }
+}
