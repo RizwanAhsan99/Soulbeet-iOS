@@ -31,6 +31,8 @@ final class PlayerService {
     /// Stopped by iOS, for example for a call. False as soon as the listener decides something.
     private(set) var wasStoppedBySystem = false
     private(set) var position = 0.0
+    /// Between two reports of the engine, too. Does not tell when it changes.
+    var exactPosition: Double { state == .playing && current != nil ? engine.position : position }
     /// Something the listener should know. Goes away after a few seconds.
     private(set) var notice: String?
     /// Whether a song is on this phone.

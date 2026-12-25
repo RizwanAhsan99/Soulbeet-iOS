@@ -14,6 +14,7 @@ struct NowPlayingScreen: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     @State private var isShowingQueue = false
+    @State private var isShowingLyrics = false
 
     var body: some View {
         let player = services.player
@@ -45,7 +46,7 @@ struct NowPlayingScreen: View {
                         Spacer(minLength: 12)
                         controls
                         Spacer(minLength: 8)
-                        queueButton
+                        pages
                     }
                     .padding(.horizontal, 24).padding(.top, 4).padding(.bottom, 8)
                     .frame(maxWidth: .infinity, minHeight: space.size.height)
@@ -61,9 +62,10 @@ struct NowPlayingScreen: View {
             .ignoresSafeArea()
         }
         .overlay(alignment: .bottom) { NoticeView() }
-        .editQuestions(isInFront: !isShowingQueue)
+        .editQuestions(isInFront: !isShowingQueue && !isShowingLyrics)
         .presentationDragIndicator(.visible)
         .sheet(isPresented: $isShowingQueue) { QueueScreen() }
+        .sheet(isPresented: $isShowingLyrics) { LyricsScreen() }
         .onChange(of: player.queue.current == nil) { if player.queue.current == nil { dismiss() } }
     }
 
@@ -173,20 +175,35 @@ struct NowPlayingScreen: View {
         .padding(.horizontal, -8)
     }
 
-    private var queueButton: some View {
-        Button { isShowingQueue = true } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "list.bullet").font(.system(size: 15, weight: .medium))
-                Text("Queue").role(.small, weight: .semibold)
-                Text(songCount(services.player.queue.entries.count)).role(.mono)
+    /// What opens over the player.
+    private var pages: some View {
+        let count = songCount(services.player.queue.entries.count)
+        return HStack(spacing: 0) {
+            Button { isShowingLyrics = true } label: { pageLabel("Lyrics", icon: "quote.bubble") }
+            Button { isShowingQueue = true } label: {
+                ViewThatFits(in: .horizontal) {
+                    pageLabel("Queue", icon: "list.bullet", detail: count)
+                    pageLabel("Queue", icon: "list.bullet")
+                }
             }
-            .foregroundStyle(Palette.textOnTint)
-            .padding(.horizontal, 16)
-            .frame(minHeight: 44)
-            .contentShape(.rect)
+            .accessibilityLabel("Queue")
+            .accessibilityValue(count)
         }
         .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
+        // Side by side, there is no room for more.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+    }
+
+    private func pageLabel(_ title: String, icon: String, detail: String? = nil) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon).font(.system(size: 15, weight: .medium))
+            Text(title).role(.small, weight: .semibold)
+            if let detail { Text(detail).role(.mono) }
+        }
+        .lineLimit(1)
+        .foregroundStyle(Palette.textOnTint)
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .contentShape(.rect)
     }
 }
 

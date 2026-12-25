@@ -20,6 +20,7 @@ final class AppServices {
     let transfers: TransferStore
     let inbox: Inbox
     let activity: ServerActivity
+    let lyrics: LyricsStore
     private let keeper: QueueKeeper
     private let controls: SystemControls
 
@@ -43,8 +44,11 @@ final class AppServices {
         sync.onTransfers = { transfers.received($0) }
         let inbox = Inbox(connection: connection) { session.core }
         self.inbox = inbox
-        let activity = ServerActivity(reader: ServerReader(session: session, connection: connection))
+        let reader = ServerReader(session: session, connection: connection)
+        let activity = ServerActivity(reader: reader)
         self.activity = activity
+        let lyrics = LyricsStore(reader: reader)
+        self.lyrics = lyrics
         sync.onInboxChanged = { Task { await inbox.refresh() } }
         let downloads = DownloadService(session: session, connection: connection, library: library)
         self.downloads = downloads
@@ -69,6 +73,7 @@ final class AppServices {
             transfers.close()
             inbox.close()
             activity.close()
+            lyrics.close()
             // The last changes can still go out, and the next account must be able to sign in.
             if connection.settings.isOfflineOnly { sync.setOfflineOnly(false) }
             await edits.close()

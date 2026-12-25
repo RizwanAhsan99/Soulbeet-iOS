@@ -326,6 +326,25 @@ struct SheetPictures {
     }
 
     @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func lyrics(look: Look, size: DynamicTypeSize) async throws {
+        let words = ["Lanterns on the water", "and a very long line that does not fit into one row of the page", "", "Low tide, slow light"]
+        let timed = (0..<24).map { #"{"start_ms":\#($0 * 5000),"text":"\#(words[$0 % 4])"}"# }.joined(separator: ",")
+        let plain = words.map { #"{"text":"\#($0)"}"# }.joined(separator: ",")
+        let answers = [
+            "timed": #"[{"synced":true,"lines":[\#(timed)]}]"#, "plain": #"[{"synced":false,"lines":[\#(plain)]}]"#, "none": "[]",
+        ]
+        for (name, answer) in answers {
+            let stage = try await Stage(look: look, pages: ["/api/client/lyrics": answer])
+            // At 60 seconds, which is the 13th line.
+            stage.load(song: 0)
+            await stage.services.lyrics.show(stage.core.answers.songs[0])
+            try await stage.show(LyricsScreen(), size: size)
+            #expect(try stage.overflow().width <= 0.5, "\(name)")
+            try stage.save("lyrics-\(name)-\(look)-\(size)")
+        }
+    }
+
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
     func notifications(look: Look, size: DynamicTypeSize) async throws {
         let stage = try await Stage(look: look) {
             $0.notifications = [

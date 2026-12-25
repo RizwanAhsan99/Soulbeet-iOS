@@ -53,6 +53,17 @@ final class PlayerServiceTests {
         try await eventually { engine.next?.name == "c/original" }
     }
 
+    /// The engine reports its place only twice a second, which is too rare for lyrics.
+    @Test func knowsTheExactPlaceWhilePlaying() async throws {
+        await player.play(songs, at: 0, shuffled: false)
+        engine.position = 12.3
+        #expect(player.state == .playing && player.exactPosition == 12.3)
+        player.pause()
+        let paused = player.position
+        engine.position = 50
+        #expect(player.exactPosition == paused)
+    }
+
     @Test func movesOnByItself() async throws {
         await player.play(songs, at: 0, shuffled: false)
         try await eventually { engine.next != nil }
