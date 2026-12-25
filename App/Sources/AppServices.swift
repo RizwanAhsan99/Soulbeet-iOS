@@ -21,6 +21,7 @@ final class AppServices {
     let inbox: Inbox
     let activity: ServerActivity
     let lyrics: LyricsStore
+    let devices: DeviceService
     private let keeper: QueueKeeper
     private let controls: SystemControls
 
@@ -67,9 +68,13 @@ final class AppServices {
         let reporter = PlayReporter(player: player) { session.core }
         keeper = QueueKeeper(player: player, reporter: reporter, library: library) { session.core }
         controls = SystemControls(player: player, artwork: artwork)
+        let devices = DeviceService(
+            session: session, sync: sync, player: player, reporter: reporter, connection: connection)
+        self.devices = devices
         player.isDownloaded = { downloads.songIDs.contains($0) }
         follow({ connection.isOnline }) { isOnline in if isOnline { sync.syncSoon() } }
         session.beforeClosing = { [keeper, edits, recorder] in
+            await devices.close()
             transfers.close()
             inbox.close()
             activity.close()
@@ -183,6 +188,7 @@ final class AppServices {
     func screenChanged(isOnScreen: Bool) {
         sync.screenChanged(isOnScreen: isOnScreen)
         downloads.screenChanged(isOnScreen: isOnScreen)
+        devices.screenChanged(isOnScreen: isOnScreen)
         edits.isOnScreen = isOnScreen
         guard !isOnScreen else { return }
         keeper.save()

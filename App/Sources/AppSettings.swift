@@ -26,6 +26,8 @@ final class AppSettings {
     var lookChoice: Look { didSet { defaults?.set(lookChoice.rawValue, forKey: "look") } }
     /// The look that applies on this phone.
     var look: Look { .shown(choice: lookChoice, supportsGlass: Look.supportsGlass) }
+    /// How other devices show this iPhone. iOS tells apps no better name.
+    var deviceName: String { didSet { defaults?.set(deviceName, forKey: "deviceName") } }
     @ObservationIgnored private let defaults: UserDefaults?
 
     /// Without defaults, the choices last as long as this object.
@@ -34,6 +36,11 @@ final class AppSettings {
         mobileQuality = defaults?.string(forKey: "mobileQuality").flatMap(MobileQuality.init) ?? .medium
         isOfflineOnly = defaults.map(Self.isOfflineOnly) ?? false
         lookChoice = defaults?.string(forKey: "look").flatMap(Look.init) ?? .glass
+        deviceName = defaults.map(Self.deviceName) ?? "iPhone"
+    }
+
+    nonisolated static func deviceName(in defaults: UserDefaults) -> String {
+        defaults.string(forKey: "deviceName") ?? "iPhone"
     }
 
     nonisolated static func isOfflineOnly(in defaults: UserDefaults) -> Bool { defaults.bool(forKey: "offlineOnly") }
