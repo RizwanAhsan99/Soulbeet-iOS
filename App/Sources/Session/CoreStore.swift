@@ -13,6 +13,11 @@ protocol SessionCore: AnyObject, Sendable {
     func syncNow(forceFull: Bool) async throws -> FfiSyncReport
     func drainOutbox() async throws -> FfiDrainReport
     func setOfflineOnly(offlineOnly: Bool)
+    /// How far an album or playlist was heard.
+    func recordListen(listen: FfiListen) async throws
+    func resumeTiles() async throws -> [FfiResumeTile]
+    /// Exchanges the places with the server.
+    func syncResumePoints() async throws
     func pendingOutbox() async throws -> [FfiOutboxRow]
     /// Changes the core gave up on.
     func deadLetterOutbox() async throws -> [FfiOutboxRow]

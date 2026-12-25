@@ -34,6 +34,12 @@ final class QueueKeeper {
         }
         let saved = try? await core.loadPlaybackSession()
         let songs = (try? await library.songs(ids: saved?.queueTrackIds ?? [])) ?? []
+        var source: PlaylistSource?
+        if let playlist = saved?.sourceLabel, let songs = try? await library.songs(in: .playlist(id: playlist)),
+            !songs.isEmpty
+        {
+            source = PlaylistSource(id: playlist, songIDs: songs.map(\.id))
+        }
         guard self.core() === core else { return }
         defer { isReady = true }
         guard let saved, player.queue.current == nil,
@@ -42,7 +48,7 @@ final class QueueKeeper {
                 shuffleOrder: saved.shuffleOrder.map(Int.init), keeping: Set(songs.map(\.id)))
         else { return }
         reporter.resuming = isSameSong ? saved.activePlay : nil
-        player.restore(queue, songs: songs, position: isSameSong ? Double(saved.positionMs) / 1000 : 0)
+        player.restore(queue, songs: songs, position: isSameSong ? Double(saved.positionMs) / 1000 : 0, source: source)
     }
 
     func save() {
@@ -51,7 +57,8 @@ final class QueueKeeper {
         let queue = player.queue.saved
         let session = FfiPersistedPlaybackSession(
             queueTrackIds: queue.songIDs, currentIndex: UInt32(queue.currentIndex),
-            positionMs: UInt64(max(0, player.position) * 1000), isPlaying: player.state == .playing, sourceLabel: nil,
+            positionMs: UInt64(max(0, player.position) * 1000), isPlaying: player.state == .playing,
+            sourceLabel: player.source?.id,
             updatedAt: Int64(Date.now.timeIntervalSince1970), shuffleOrder: queue.shuffleOrder.map(UInt32.init),
             endlessIndices: [], pickIndices: [], activePlay: reporter.counter.snapshot)
         // One after the other, so that the newest is the last.

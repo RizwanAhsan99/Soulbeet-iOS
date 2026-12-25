@@ -16,6 +16,7 @@ final class AppServices {
     let player: PlayerService
     let edits: EditService
     let discoveryPlays: DiscoveryPlays
+    let recorder: ListenRecorder
     private let keeper: QueueKeeper
     private let controls: SystemControls
 
@@ -41,18 +42,24 @@ final class AppServices {
             Task { await downloads.refresh() }
         }
         downloads.onSaved = { [artwork, library] song in Task { await artwork.keepCovers(of: song, from: library) } }
-        sync.onSent = { [weak edits] in await edits?.tellRefused() }
+        recorder = ListenRecorder(player: player, library: library) { session.core }
+        sync.onSent = { [weak edits, weak recorder] in
+            await edits?.tellRefused()
+            await recorder?.send()
+        }
         let reporter = PlayReporter(player: player) { session.core }
         keeper = QueueKeeper(player: player, reporter: reporter, library: library) { session.core }
         controls = SystemControls(player: player, artwork: artwork)
         player.isDownloaded = { downloads.songIDs.contains($0) }
         follow({ connection.isOnline }) { isOnline in if isOnline { sync.syncSoon() } }
-        session.beforeClosing = { [keeper, edits] in
+        session.beforeClosing = { [keeper, edits, recorder] in
             // The last changes can still go out, and the next account must be able to sign in.
             if connection.settings.isOfflineOnly { sync.setOfflineOnly(false) }
             await edits.sendDrop()
             downloads.stop()
             await keeper.close()
+            // Closing stopped the music, which records and sends the last place.
+            await recorder.finishWriting()
         }
     }
 
@@ -69,14 +76,17 @@ final class AppServices {
 
     func isOutOfReach(_ song: FfiTrack) -> Bool { isOffline && !downloads.songIDs.contains(song.id) }
 
-    /// Without an index, it begins with the first song that can play.
-    func play(_ songs: [FfiTrack], at index: Int? = nil, shuffled: Bool = false) {
+    /// Without an index, it begins with the first song that can play. Name the playlist if these are its songs.
+    func play(
+        _ songs: [FfiTrack], at index: Int? = nil, shuffled: Bool = false, playlist: String? = nil, from seconds: Double = 0
+    ) {
         guard !songs.isEmpty else { return }
         if let index, isOutOfReach(songs[index]) { return player.tell("This song is not on your iPhone.") }
         guard let index = index ?? songs.firstIndex(where: { !isOutOfReach($0) }) else {
             return player.tell("These songs are not on your iPhone.")
         }
-        Task { await player.play(songs, at: index, shuffled: shuffled) }
+        let source = playlist.map { PlaylistSource(id: $0, songIDs: songs.map(\.id)) }
+        Task { await player.play(songs, at: index, shuffled: shuffled, source: source, from: seconds) }
     }
 
     func download(_ target: FfiPinTarget) {
@@ -121,6 +131,7 @@ final class AppServices {
         edits.isOnScreen = isOnScreen
         guard !isOnScreen else { return }
         keeper.save()
+        Task { await recorder.flush() }
         Task { await edits.sendDrop() }
     }
 

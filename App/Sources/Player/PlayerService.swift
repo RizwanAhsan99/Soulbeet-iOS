@@ -38,6 +38,8 @@ final class PlayerService {
     var isOffline: Bool { !connection.isOnline || sync.isServerAway }
     /// The songs of the queue.
     private(set) var songs: [String: FfiTrack] = [:]
+    /// Nil for albums and other lists.
+    private(set) var source: PlaylistSource?
 
     /// One try to play a song.
     private struct Attempt {
@@ -107,7 +109,10 @@ final class PlayerService {
 
     // MARK: Controls
 
-    func play(_ new: [FfiTrack], at index: Int, shuffled: Bool) async {
+    /// Begins at `seconds`, unless that song cannot play and another one takes its place.
+    func play(
+        _ new: [FfiTrack], at index: Int, shuffled: Bool, source: PlaylistSource? = nil, from seconds: Double = 0
+    ) async {
         guard !new.isEmpty else { return }
         songs = Dictionary(new.map { ($0.id, $0) }) { first, _ in first }
         let repeatMode = queue.repeatMode
@@ -115,17 +120,19 @@ final class PlayerService {
         queue.repeatMode = repeatMode
         failuresInARow = 0
         wantsToPlay = true
+        self.source = source
         newPlay()
-        await start()
+        await start(at: queue.current?.songID == new[index].id ? seconds : 0)
     }
 
     /// Brings back a saved queue, unless something plays already.
-    func restore(_ saved: PlayQueue, songs: [FfiTrack], position: Double) {
+    func restore(_ saved: PlayQueue, songs: [FfiTrack], position: Double, source: PlaylistSource? = nil) {
         guard queue.current == nil else { return }
         let repeatMode = queue.repeatMode
         queue = saved
         queue.repeatMode = repeatMode
         self.songs = Dictionary(songs.map { ($0.id, $0) }) { first, _ in first }
+        self.source = source
         newPlay()
         self.position = position
         state = .paused
@@ -285,6 +292,7 @@ final class PlayerService {
         queue = PlayQueue()
         queue.repeatMode = repeatMode
         songs = [:]
+        source = nil
         tell(nil)
         newPlay()
         state = .stopped

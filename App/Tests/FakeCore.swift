@@ -39,6 +39,7 @@ final class FakeCore: SessionCore {
         var history: FfiDiscoveryHistory?
         var historyError: FfiError?
         var waiting: [FfiOutboxRow] = []
+        var tiles: [FfiResumeTile] = []
 
         // Downloads
         var members: [FfiPinTarget: [String]] = [:]
@@ -333,6 +334,14 @@ final class FakeCore: SessionCore {
         journal.add("save \(session.queueTrackIds.joined()) \(session.currentIndex) \(session.positionMs)")
         state.withLock { $0.saved = session }
     }
+
+    func recordListen(listen: FfiListen) async throws {
+        let place = listen.playlistId.map { "playlist:\($0)" } ?? "album"
+        journal.add("heard \(listen.songId) \(place) #\(listen.index) \(listen.positionMs)")
+    }
+
+    func resumeTiles() async throws -> [FfiResumeTile] { answers.tiles }
+    func syncResumePoints() async throws { journal.add("send places") }
 
     func loadPlaybackSession() async throws -> FfiPersistedPlaybackSession? { answers.saved }
     func classifyDiscovery(trackId: String) async throws -> Bool? { answers.isDiscovery }

@@ -114,4 +114,30 @@ struct QueueKeeperTests {
         #expect(!steps[stopped...].contains { $0.hasPrefix("save") })
         #expect(bench.player.state == .stopped)
     }
+
+    @Test func remembersThePlaylist() async throws {
+        let bench = try await PlayerBench()
+        bench.core.answers.members[.playlist(id: "p")] = ["a", "b"]
+        await bench.keeper.restore()
+        await bench.player.play(
+            Array(bench.songs.prefix(2)), at: 0, shuffled: false, source: PlaylistSource(id: "p", songIDs: ["a", "b"]))
+        await bench.keeper.finishSaving()
+        #expect(bench.core.answers.saved?.sourceLabel == "p")
+
+        let next = try await PlayerBench()
+        next.core.answers.saved = bench.core.answers.saved
+        next.core.answers.members[.playlist(id: "p")] = ["b", "a"]
+        await next.keeper.restore()
+        #expect(next.player.source == PlaylistSource(id: "p", songIDs: ["a", "b"]))
+    }
+
+    @Test func aPlaylistThatIsGoneIsForgotten() async throws {
+        let bench = try await PlayerBench()
+        var session = saved(["a", "b"], at: 0)
+        session.sourceLabel = "p"
+        bench.core.answers.saved = session
+        bench.core.answers.members[.playlist(id: "p")] = []
+        await bench.keeper.restore()
+        #expect(bench.player.currentSong?.id == "a" && bench.player.source == nil)
+    }
 }
