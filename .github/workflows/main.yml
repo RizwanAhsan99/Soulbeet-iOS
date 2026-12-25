@@ -188,4 +188,7 @@ jobs:
         run: |
           (cd release && sha256sum --check SHA256SUMS.txt)
           scripts/release-notes.sh "$TAG" "$GITHUB_SHA" | tee notes.md
+          # Signing apps read it at releases/latest/download/apps.json, so every release needs one.
+          scripts/make-source.py "release/soulbeet-$TAG.ipa" "$TAG" notes.md > apps.json
+          mv apps.json release/
           gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --notes-file notes.md release/*
