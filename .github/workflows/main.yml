@@ -47,7 +47,7 @@ jobs:
       # The script names Soulbeet's commit, so a new one gets a new core.
       - name: Look for the finished core
         id: core
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: |
             SoulbeetCore/client_coreFFI.xcframework
@@ -59,6 +59,16 @@ jobs:
         run: |
           rustup toolchain install 1.91 --profile minimal --target aarch64-apple-ios,aarch64-apple-ios-sim
           scripts/build-core.sh
+
+      # At once: a failed test must not cost the core.
+      - name: Keep the core
+        if: steps.core.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            SoulbeetCore/client_coreFFI.xcframework
+            SoulbeetCore/Sources/SoulbeetCore/Generated
+          key: ${{ steps.core.outputs.cache-primary-key }}
 
       - name: Install XcodeGen
         run: brew install --quiet xcodegen
