@@ -19,6 +19,7 @@ enum ActivitySection: String, MenuSection {
 
 struct ActivityScreen: View {
     @State var section = ActivitySection.transfers
+    @Environment(Navigator.self) private var navigator
 
     var body: some View {
         Group {
@@ -32,5 +33,6 @@ struct ActivityScreen: View {
         }
         .pinnedAtTop { SectionMenu(section: $section) }
         .pageTop("Activity", .first)
+        .onChange(of: navigator.transfersAsked) { section = .transfers }
     }
 }

@@ -106,8 +106,67 @@ struct TransferStoreTests {
         #expect(transferText(.fake("g", notes: [.needAttention(songs: 1)])) == "1 needs attention")
         #expect(transferText(.fake("g", .failed, notes: [.problem(problem: .diskFull)])) == "The server is out of space")
         #expect(transferText(.fake("g", .completed, ending: .inLibrary)) == "In library")
-        #expect(transferText(.fake("g", .needsSource)) == "Choose a source on the Soulbeet website.")
-        #expect(transferText(.fake("g", .needsMatch)) == "Choose a match on the Soulbeet website.")
+        #expect(transferText(.fake("g", .needsSource)) == "Choose a source")
+        #expect(transferText(.fake("g", .needsMatch)) == "Choose a match")
+        var sent = FfiTransferGroup.fake("g", .needsMatch)
+        sent.importSent = true
+        #expect(transferText(sent) == "Importing…")
+    }
+
+    // MARK: Sources and matches
+
+    private var kept: FfiTransferGroup {
+        var group = FfiTransferGroup.fake("g", .needsMatch, isAlbum: true, items: [.fake("a", .needsMatch, canCancel: false)])
+        group.keptItem = "a"
+        group.main = .chooseMatch
+        group.menu = [.matchAgain, .currentTags, .details, .discard]
+        return group
+    }
+
+    private var waiting: FfiTransferGroup {
+        var group = FfiTransferGroup.fake("w", .needsSource)
+        group.waiting = FfiWaiting(
+            jobId: "j1", target: .song(title: "Tide", artist: "Harbor", album: nil, recordingMbid: nil, seconds: nil), nameKey: "k")
+        group.main = .pickSource
+        group.menu = [.tryAgain, .removeFromList]
+        return group
+    }
+
+    @Test func offersCurrentTagsOnlyWhenTheMenuDoes() {
+        #expect(transferSteps(kept) == [.chooseMatch, .matchAgain, .currentTags])
+        var group = kept
+        group.menu = []
+        #expect(transferSteps(group) == [.chooseMatch])
+        // Both open the same page.
+        group.main = .editTags
+        group.menu = [.chooseMatch, .tryAgain]
+        #expect(transferSteps(group) == [.editTags, .tryAgain])
+        #expect(transferSteps(waiting) == [.pickSource, .tryAgain, .removeFromList])
+        #expect(transferSteps(.fake("g")).isEmpty)
+    }
+
+    /// An old list could ask for something twice.
+    @Test func heldActionsAreOff() {
+        var group = kept
+        group.held = [.currentTags]
+        #expect(!isHeld(.chooseMatch, in: group) && isHeld(.currentTags, in: group))
+        group.importSent = true
+        #expect(isHeld(.chooseMatch, in: group))
+    }
+
+    @Test func importsWithoutChoosing() async {
+        let store = await open(.fake([kept]))
+        await store.importKept(kept, as: .asIs)
+        #expect(core.journal.all == ["import a \(FfiImportChoice.asIs) nil"] && store.failure == nil)
+        core.answers.matchErrors = [.TransferRefused(reason: .movedOn, gone: false)]
+        await store.importKept(kept, as: .auto)
+        #expect(store.failure == "This download may already be finished, or handled on another device.")
+    }
+
+    @Test func takesAWaitingSongOffTheList() async {
+        let store = await open(.fake([waiting]))
+        await store.dismissWaiting(waiting)
+        #expect(core.journal.all == ["dismiss waiting j1"])
     }
 
     @Test func countsStopAtNine() {

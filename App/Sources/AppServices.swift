@@ -24,6 +24,11 @@ final class AppServices {
     let lyrics: LyricsStore
     let devices: DeviceService
     let mover: MusicMover
+    let catalog: CatalogStore
+    let requests: MusicRequests
+    /// Where the source of a download is chosen.
+    let picks: SourcePicks
+    let direct: DirectSearch
     let remote: RemotePlayer
     private let arriving: ArrivingMusic
     private let keeper: QueueKeeper
@@ -53,9 +58,10 @@ final class AppServices {
         discoveryPlays = DiscoveryPlays { session.core }
         let transfers = TransferStore { session.core }
         self.transfers = transfers
-        sync.onTransfers = { transfers.received($0) }
         let inbox = Inbox(connection: connection) { session.core }
         self.inbox = inbox
+        let catalog = CatalogStore(library: library, connection: connection) { session.core }
+        self.catalog = catalog
         let reader = ServerReader(session: session, connection: connection)
         let activity = ServerActivity(reader: reader)
         self.activity = activity
@@ -66,6 +72,7 @@ final class AppServices {
         self.downloads = downloads
         player = PlayerService(session: session, sync: sync, library: library, connection: connection, engine: engine)
         edits = EditService(library: library, tell: { [player] in player.tell($0) }) { session.core }
+        catalog.tell = { [player] in player.tell($0) }
         downloads.onSaved = { [artwork, library] song in Task { await artwork.keepCovers(of: song, from: library) } }
         recorder = ListenRecorder(player: player, library: library) { session.core }
         sync.onSent = { [weak edits, weak recorder] in
@@ -84,6 +91,37 @@ final class AppServices {
         self.mover = mover
         let remote = RemotePlayer(devices: devices, arriving: arriving, mover: mover, player: player, library: library)
         self.remote = remote
+        let requests = MusicRequests(
+            server: CatalogServer(session: session, connection: connection), connection: connection, owned: { catalog.owned },
+            choices: { arriving.turn + remote.starts }
+        ) { session.core }
+        self.requests = requests
+        let picks = SourcePicks { session.core }
+        self.picks = picks
+        let direct = DirectSearch { session.core }
+        self.direct = direct
+        sync.onTransfers = {
+            transfers.received($0)
+            requests.received($0)
+        }
+        sync.onSongNews = { requests.received($0) }
+        sync.onAlbumNews = { requests.received($0) }
+        requests.tell = { [player] in player.tell($0) }
+        requests.play = { [weak self] song in
+            self?.library.changed()
+            self?.play([song])
+        }
+        for page in [picks, direct.picks] {
+            page.tell = { [player] in player.tell($0) }
+            page.whyHeld = { requests.whyHeld }
+            page.openTransfers = { requests.openTransfers() }
+        }
+        picks.onQueued = { requests.queued($0, $1) }
+        requests.offerSources = { picks.open($0, found: $1) }
+        requests.sync = {
+            await sync.syncNow()
+            await catalog.refreshOwned()
+        }
         edits.onDropped = { [player] id in
             player.forget(id)
             remote.forget(id)
@@ -100,6 +138,10 @@ final class AppServices {
             inbox.close()
             activity.close()
             lyrics.close()
+            catalog.close()
+            requests.close()
+            picks.close()
+            direct.close()
             // The last changes can still go out, and the next account must be able to sign in.
             if connection.settings.isOfflineOnly { sync.setOfflineOnly(false) }
             await edits.close()
@@ -151,6 +193,12 @@ final class AppServices {
         // Then it said already that nothing was changed.
         if remote.isAway { return }
         player.tell(asNext ? "Plays next." : "Added to the queue.")
+    }
+
+    /// The one button of an album in the catalog.
+    func press(_ album: FfiOnlineAlbumMatch) {
+        guard requests.slot(of: album) == .ready, let mine = catalog.owned.album(album) else { return requests.get(album) }
+        Task { play((try? await library.album(id: mine.id)?.songs) ?? []) }
     }
 
     func isPlaying(_ mix: FfiPlaylist) -> Bool { shown.isActive && shown.source?.id == mix.id }
@@ -245,6 +293,7 @@ final class AppServices {
         await edits.refresh()
         await downloads.refresh(afterSync: sync.lastSync != nil)
         hasSongs = await library.hasSongs()
+        await catalog.refreshOwned()
         await player.libraryChanged()
         remote.libraryChanged()
     }

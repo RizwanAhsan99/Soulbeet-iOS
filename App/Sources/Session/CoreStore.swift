@@ -102,6 +102,8 @@ protocol SessionCore: AnyObject, Sendable {
     func getRemoteArtist(artistId: String, name: String?) async throws -> FfiRemoteArtistDetail
     /// Gives the batch it downloads as.
     func downloadRemoteAlbum(album: FfiOnlineAlbumMatch) async throws -> String
+    /// Makes sure that the end of a song asked for here is told, also after a break in the connection.
+    func followRequest(requestId: String, jobId: String, artist: String, title: String) async throws
     /// What the list of transfers says of each song.
     func listedSongs(songs: [FfiOnlineTrackMatch]) async throws -> [FfiTransferState?]
     func directSearchServices() async throws -> [FfiDirectService]

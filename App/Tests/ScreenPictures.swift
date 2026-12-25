@@ -362,6 +362,224 @@ struct ScreenPictures {
         #expect(services.shown.queue.current != nil && services.otherDeviceName == nil)
     }
 
+    /// The library, the catalog with every kind of button, and every way to find nothing.
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func search(look: Look, size: DynamicTypeSize) async throws {
+        let stage = try await Stage(look: look, prepare: Self.addCatalog)
+        let (services, navigator) = (stage.services, Navigator())
+        navigator.select(.search)
+        try await stage.show(MainScreen(account: stage.account, navigator: navigator), size: size)
+        func page(_ name: String, words: String? = nil, tab: SearchTab = .all) async throws {
+            if let words { services.catalog.words = words }
+            services.catalog.tab = tab
+            try await stage.settle(most: 4)
+            for _ in 0..<200 where services.catalog.isAsking { try await Task.sleep(for: .milliseconds(10)) }
+            try await stage.settle(most: 8)
+            #expect(try stage.overflow().width <= 0.5, "\(name)")
+            try stage.save("search-\(name)-\(look)-\(size)")
+        }
+        try await page("all", words: "song")
+        _ = try stage.coveredAtTheEnd()
+        try await page("all-end")
+        services.requests.received(Self.onItsWay)
+        services.requests.watch([.fake("Imported"), .fake("Match")])
+        try await page("tracks", tab: .tracks)
+        try await page("albums", tab: .albums)
+        try await page("artists", tab: .artists)
+        try await page("nothing", words: "nothing")
+        try await page("no-answer", words: "slow")
+        services.connection.settings.isOfflineOnly = true
+        try await page("offline", words: "song")
+    }
+
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func catalogPages(look: Look, size: DynamicTypeSize) async throws {
+        let stage = try await Stage(
+            look: look,
+            pages: [
+                "/api/folder": "null",
+                "/api/metadata/editions": """
+                    [{"id":"e1","title":"Morning Light","year":"2021","country":"GB","disambiguation":"deluxe edition",
+                    "format":"CD","track_count":18},{"id":"e2","title":"Morning Light","year":"2022","country":null,
+                    "disambiguation":null,"format":"Digital Media","track_count":1}]
+                    """,
+            ], prepare: Self.addCatalog)
+        await stage.services.requests.checkFolder()
+        #expect(stage.services.requests.folder == .missing)
+        for (name, route) in [
+            ("album", Route.onlineAlbum(.fake("Morning Light"))), ("artist", .onlineArtist(id: "deezer:Harbor", name: "Harbor")),
+            ("missing", .onlineAlbum(.fake("Gone"))),
+        ] {
+            let navigator = Navigator()
+            navigator.select(.search)
+            navigator.open(route)
+            try await stage.show(MainScreen(account: stage.account, navigator: navigator), size: size)
+            stage.services.requests.received(Self.onItsWay)
+            try await stage.settle(most: 6)
+            #expect(try stage.overflow().width <= 0.5, "\(name)")
+            try stage.save("catalog-\(name)-\(look)-\(size)")
+            // At the usual size, they fit without scrolling.
+            guard name != "missing", size != .large else { continue }
+            _ = try stage.coveredAtTheEnd()
+            try await stage.settle(most: 6)
+            try stage.save("catalog-\(name)-end-\(look)-\(size)")
+        }
+        try await stage.show(EditionsScreen(album: .fake("Morning Light")), size: size)
+        try stage.save("catalog-editions-\(look)-\(size)")
+    }
+
+    /// The page for choosing a source, from the first moment to a part that failed.
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func downloadOptions(look: Look, size: DynamicTypeSize) async throws {
+        let stage = try await Stage(look: look)
+        let picks = stage.services.picks
+        picks.open(.album(id: "a1", title: "Morning Light", artist: "Harbor"))
+        let page = try #require(stage.core.answers.picks.first)
+        try await stage.show(DownloadOptionsSheet(picks: picks), size: size)
+        func draw(_ name: String, _ view: FfiPickView) async throws {
+            page.shown = view
+            page.listener.onChanged()
+            try await eventually { picks.view == view }
+            try await stage.settle(most: 6)
+            #expect(try stage.overflow().width <= 0.5, "\(name)")
+            try stage.save("options-\(name)-\(look)-\(size)")
+        }
+        let ticked = [FfiPickSong.fake("One", .ticked), .fake("A Very Long Song Title That Does Not Fit on One Line", .ticked), .fake("Three")]
+        let cards = [
+            FfiPickCard.fake("Morning Light (Deluxe Edition)", best: true, open: true, all: .some, songs: ticked),
+            .fake("Morning Light", quality: "FLAC 16/44", expected: 14, freeSlot: false, queue: 12),
+            .fake("morning_light_320", service: "Other", startsLossy: true, quality: "MP3 320"),
+        ]
+        try await draw("searching", .fake(searching: true))
+        var found = FfiPickView.fake(
+            cards: cards, bar: .choose(songs: 2, services: ["Soulseek"], nameServices: false, folderMissing: false))
+        found.sources = 50
+        found.unavailable = [FfiPickService(id: "o", name: "Other", sources: 0)]
+        found.services.append(FfiPickService(id: "o", name: "Other", sources: 1))
+        try await draw("sources", found)
+        found.bar = .choose(songs: 2, services: ["Soulseek"], nameServices: false, folderMissing: true)
+        try await draw("no-folder", found)
+        found.cards[0].songs = [.fake("One", .queued), .fake("Two", .notShared), .fake("Three", .busy)]
+        found.cards[0].all = .noBox
+        found.bar = .result(
+            result: .fake(
+                .needsSource, queued: 1, songs: 2,
+                reasons: [FfiPickReason(why: .busy, title: "Three", songs: 1, wait: 20)], retry: 1, wait: 20, otherSource: 1, transfers: true))
+        try await draw("result", found)
+        found.otherSource = FfiPickMissing(title: "Two", songs: 1, othersQueued: 1)
+        found.cards = [cards[1]]
+        found.bar = .choose(songs: 0, services: [], nameServices: false, folderMissing: false)
+        try await draw("other", found)
+        var nothing = FfiPickView.fake(hasOpenSongs: false)
+        nothing.nothingFound = true
+        nothing.leftOut = .lossy
+        nothing.earlier = [cards[1]]
+        try await draw("nothing", nothing)
+        nothing.nothingFound = false
+        nothing.noAnswer = .timedOut
+        nothing.leftOut = nil
+        try await draw("no-answer", nothing)
+    }
+
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func directSearch(look: Look, size: DynamicTypeSize) async throws {
+        let stage = try await Stage(look: look, pages: ["/api/folder": "null"]) { answers in
+            answers.directServices = .success([
+                FfiDirectService(id: "slskd", name: "Soulseek", isSlow: false),
+                FfiDirectService(id: "dc", name: "Direct Connect", isSlow: true),
+            ])
+        }
+        let (services, navigator) = (stage.services, Navigator())
+        await services.requests.checkFolder()
+        navigator.select(.search)
+        navigator.open(.directSearch)
+        try await stage.show(MainScreen(account: stage.account, navigator: navigator), size: size)
+        try await eventually { services.direct.isSettled }
+        try await stage.settle(most: 6)
+        #expect(try stage.overflow().width <= 0.5)
+        try stage.save("direct-empty-\(look)-\(size)")
+        services.catalog.words = "morning light"
+        services.direct.search("morning light")
+        let page = try #require(stage.core.answers.picks.first)
+        page.shown = .fake(
+            cards: [.fake("Morning Light", best: true, open: true, all: .all, songs: [.fake("One", .ticked), .fake("Two", .ticked)]), .fake("Other")],
+            bar: .choose(songs: 2, services: ["Soulseek"], nameServices: false, folderMissing: true))
+        page.listener.onChanged()
+        try await eventually { services.direct.picks.view?.cards.count == 2 }
+        try await stage.settle(most: 6)
+        #expect(try stage.overflow().width <= 0.5)
+        try stage.save("direct-found-\(look)-\(size)")
+        // At the usual size, it fits without scrolling.
+        guard size != .large else { return }
+        _ = try stage.coveredAtTheEnd()
+        try await stage.settle(most: 6)
+        try stage.save("direct-end-\(look)-\(size)")
+    }
+
+    /// Which release a finished download is.
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func matches(look: Look, size: DynamicTypeSize) async throws {
+        let stage = try await Stage(look: look) { answers in
+            var album = FfiMatchChoices.fake(.album, titles: ["Morning Light", "Morning Light (A Very Long Name of a Deluxe Edition)"])
+            album.candidates[0].year = 2021
+            album.candidates[0].country = "GB"
+            album.candidates[0].tracks = FfiTrackFit(matched: 12, total: 14, extraFiles: 1)
+            album.candidates[0].difference = "Year and track list differ"
+            answers.matches["album"] = album
+            answers.matches["song"] = .fake(.track, titles: ["Tide"])
+            answers.matches["none"] = .fake(.album, titles: [])
+            answers.matches["tags"] = .fake(.track, titles: [], missingTags: true)
+        }
+        for item in ["album", "song", "none", "tags", "failed"] {
+            let picker = stage.services.transfers.matches(of: item)
+            await picker.load()
+            if item == "album" { picker.picked = picker.choices?.candidates.first }
+            try await stage.show(MatchScreen(title: "Morning Light", picker: picker), size: size)
+            #expect(try stage.overflow().width <= 0.5, "\(item)")
+            try stage.save("match-\(item)-\(look)-\(size)")
+        }
+    }
+
+    private static func addCatalog(to answers: inout FakeCore.Answers) {
+        let songs = ["Song of the Harbor", "Getting", "Started", "Choose", "Match", "Imported", "Old Song with a Very Long Name That Needs Two Lines"]
+        var results = FfiRemoteCatalogResults.fake(
+            "song", songs: songs, albums: ["Morning Light", "Coming"], artists: ["Harbor", "The Very Long Name of an Orchestra", "Kestrel"],
+            gap: .artists)
+        results.artists[1].fanCount = 12_345_678
+        answers.catalog["song"] = results
+        answers.catalog["nothing"] = .fake(
+            "nothing", end: .fake(.nothing, musicBrainz: true, words: "nothing"),
+            endWhenOwned: .fake(.nothing, musicBrainz: true, words: "nothing"))
+        answers.catalogErrors["slow"] = FfiCatalogMiss.Missed(end: .fake(.timedOut, musicBrainz: true, words: "slow"))
+        answers.listed = ["Match": .needsMatch, "Imported": .imported]
+        let album = FfiOnlineAlbumMatch.fake("Morning Light", tracks: 14)
+        answers.remoteAlbums[album.id] = FfiRemoteAlbumDetail(album: album, tracks: songs.map { .fake($0) })
+        var single = FfiOnlineAlbumMatch.fake("Getting", id: "deezer:single")
+        single.releaseTypes = ["Single"]
+        var other = FfiOnlineArtistMatch.fake("Harbor")
+        other.id = "deezer:other"
+        other.disambiguation = "folk band from Norway"
+        answers.remoteArtists["deezer:Harbor"] = FfiRemoteArtistDetail(
+            artist: .fake("Harbor"), provider: "deezer", others: [other], topTracks: songs.prefix(3).map { .fake($0) },
+            albums: [album, single, .fake("Coming")], complete: false)
+    }
+
+    private static var onItsWay: FfiTransferSnapshot {
+        func key(_ title: String) -> String { FfiOnlineTrackMatch.fake(title).nameKey ?? "" }
+        var list = FfiTransferSnapshot.fake()
+        list.freshness = .live
+        list.holdsRequests = false
+        var waiting = FfiTransferGroup.fake("waits", .needsSource)
+        waiting.waiting = FfiWaiting(
+            jobId: "j1", target: .song(title: "Choose", artist: "Artist", album: nil, recordingMbid: nil, seconds: nil),
+            nameKey: key("Choose"))
+        list.groups = [waiting]
+        list.onItsWay = .fake(
+            songs: [key("Getting"): .getting(percent: 40), key("Started"): .getting(percent: nil)],
+            albums: [key("Coming"): .getting(percent: 70)])
+        return list
+    }
+
     @Test func anotherLookKeepsTabAndPages() async throws {
         let stage = try await Stage()
         let navigator = Navigator()

@@ -29,6 +29,7 @@ struct Edition: Decodable, Identifiable, Equatable, Sendable {
 
 /// The server will not download it.
 struct DownloadRefused: Error {
+    let code: String
     let problem: FfiTransferProblem
 }
 
@@ -80,7 +81,7 @@ struct CatalogServer: CatalogAsking {
             guard let known = downloadRefusal(body: String(decoding: refusal.body, as: UTF8.self)) else {
                 throw SignInError.server(refusal.status)
             }
-            throw DownloadRefused(problem: known.problem)
+            throw DownloadRefused(code: known.code, problem: known.problem)
         }
     }
 

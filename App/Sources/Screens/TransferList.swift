@@ -5,6 +5,13 @@ import SwiftUI
 struct TransferList: View {
     @Environment(AppServices.self) private var services
     @State private var asksAbout: FfiTransferGroup?
+    @State private var matching: Matching?
+
+    private struct Matching: Identifiable {
+        let title: String
+        let picker: MatchPicker
+        var id: String { picker.item }
+    }
 
     private static let sections: [(FfiTransferSection, String)] = [
         (.needsSource, "Needs a source"), (.needsMatch, "Needs a match"), (.needsAttention, "Needs attention"),
@@ -28,7 +35,7 @@ struct TransferList: View {
                         let groups = transfers.groups(in: section)
                         if !groups.isEmpty {
                             Section {
-                                ForEach(groups, id: \.groupId) { row($0, canStop: isLive && !isOff) }
+                                ForEach(groups, id: \.groupId) { row($0, isCurrent: isLive && !isOff) }
                             } header: {
                                 header(title, clears: section == .completed && !snapshot.history.isEmpty)
                             }
@@ -40,7 +47,7 @@ struct TransferList: View {
             } else if isLive {
                 Message(
                     title: "No Active Transfers", icon: "arrow.down.circle",
-                    text: "Downloads you start on the Soulbeet website appear here with live progress.")
+                    text: "Downloads you start from Search appear here with live progress.")
             } else if case .unanswered? = transfers.snapshot?.freshness {
                 Message(title: "Not Connected", icon: "wifi.exclamationmark", text: waitingText)
             } else {
@@ -49,6 +56,7 @@ struct TransferList: View {
         }
         .refreshable { await transfers.refresh() }
         .task { await transfers.refresh() }
+        .sheet(item: $matching) { MatchScreen(title: $0.title, picker: $0.picker) }
         .confirmationDialog(
             "Stop \(asksAbout.map { stoppable($0).count } ?? 0) downloads?",
             isPresented: Binding { asksAbout != nil } set: { if !$0 { asksAbout = nil } },
@@ -84,11 +92,25 @@ struct TransferList: View {
             .accessibilityHint("The music stays in your library.")
     }
 
-    private func row(_ group: FfiTransferGroup, canStop: Bool) -> some View {
-        let stops = canStop && !stoppable(group).isEmpty
+    private func row(_ group: FfiTransferGroup, isCurrent: Bool) -> some View {
+        let stops = isCurrent && !stoppable(group).isEmpty
         let removes = !stops && !group.removable.isEmpty
-        return TransferRow(group: group, isBusy: services.transfers.isBusy(group)) {
-            if stops {
+        let steps = transferSteps(group)
+        let first = steps.first.flatMap { isCurrent && !isHeld($0, in: group) ? $0 : nil }
+        let open = first.flatMap { step in [.pickSource, .chooseMatch, .editTags].contains(step) ? { start(step, group) } : nil }
+        return TransferRow(group: group, isBusy: services.transfers.isBusy(group), open: open) {
+            if !steps.isEmpty {
+                Menu {
+                    ForEach(steps, id: \.self) { step in
+                        Button(name(of: step), systemImage: icon(of: step)) { start(step, group) }
+                            .disabled(!isCurrent || isHeld(step, in: group))
+                    }
+                    if stops { Button("Stop", systemImage: "stop.fill") { stop(group) } }
+                    if removes { Button("Remove from List", systemImage: "xmark") { remove(group) } }
+                } label: {
+                    Label("More for \(group.title)", systemImage: "ellipsis").frame(width: 44, height: 44).contentShape(.rect)
+                }
+            } else if stops {
                 Button("Stop", systemImage: "stop.fill") { stop(group) }
             } else if removes {
                 Button("Remove from List", systemImage: "xmark") { remove(group) }
@@ -107,28 +129,58 @@ struct TransferList: View {
         if stoppable(group).count > 1 { asksAbout = group } else { Task { await services.transfers.stop(group) } }
     }
 
+    private func start(_ step: FfiTransferAction, _ group: FfiTransferGroup) {
+        let transfers = services.transfers
+        switch step {
+        case .pickSource: if let waiting = group.waiting { services.requests.choose(waiting) }
+        case .tryAgain where group.waiting != nil: if let waiting = group.waiting { services.requests.askAgain(waiting) }
+        case .removeFromList: Task { await transfers.dismissWaiting(group) }
+        case .chooseMatch, .editTags:
+            if let item = group.keptItem { matching = Matching(title: group.title, picker: transfers.matches(of: item)) }
+        case .tryAgain, .matchAgain: Task { await transfers.importKept(group, as: .auto) }
+        case .currentTags: Task { await transfers.importKept(group, as: .asIs) }
+        case .checkLibrary, .stopDownloads, .details, .discard: break
+        }
+    }
+
+    private func name(of step: FfiTransferAction) -> String {
+        switch step {
+        case .pickSource: "Choose a Source"
+        case .tryAgain: "Try Again"
+        case .matchAgain: "Try Matching Again"
+        case .currentTags: "Import with Current Tags"
+        case .removeFromList: "Remove from List"
+        default: "Choose a Match"
+        }
+    }
+
+    private func icon(of step: FfiTransferAction) -> String {
+        switch step {
+        case .pickSource: "slider.horizontal.3"
+        case .tryAgain, .matchAgain: "arrow.clockwise"
+        case .currentTags: "tag"
+        case .removeFromList: "xmark"
+        default: "checklist"
+        }
+    }
+
     private func remove(_ group: FfiTransferGroup) { Task { await services.transfers.remove(group) } }
 }
 
 private struct TransferRow<Action: View>: View {
     let group: FfiTransferGroup
     let isBusy: Bool
+    /// What a tap on the row does. Nil: nothing.
+    let open: (() -> Void)?
     @ViewBuilder let action: Action
 
     var body: some View {
         HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(group.title).role(.body, weight: .semibold).foregroundStyle(Palette.text).lineLimit(2)
-                Text(group.isAlbum && !group.items.isEmpty ? "\(group.artist) · \(songCount(group.items.count))" : group.artist)
-                    .role(.small).foregroundStyle(Palette.textSecondary).lineLimit(2)
-                Text(transferText(group)).role(.small).foregroundStyle(color)
-                if group.section == .inProgress, (1..<100).contains(group.percent) {
-                    ProgressView(value: Double(group.percent), total: 100).tint(Palette.green).padding(.top, 4)
-                        .accessibilityHidden(true)
-                }
+            if let open {
+                Button(action: open) { words }.buttonStyle(.plain).disabled(isBusy)
+            } else {
+                words
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
             if isBusy {
                 ProgressView().frame(width: 44, height: 44)
             } else {
@@ -137,6 +189,22 @@ private struct TransferRow<Action: View>: View {
             }
         }
         .padding(.vertical, 4)
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(group.title).role(.body, weight: .semibold).foregroundStyle(Palette.text).lineLimit(2)
+            Text(group.isAlbum && !group.items.isEmpty ? "\(group.artist) · \(songCount(group.items.count))" : group.artist)
+                .role(.small).foregroundStyle(Palette.textSecondary).lineLimit(2)
+            Text(transferText(group)).role(.small).foregroundStyle(color)
+            if group.section == .inProgress, (1..<100).contains(group.percent) {
+                ProgressView(value: Double(group.percent), total: 100).tint(Palette.green).padding(.top, 4)
+                    .accessibilityHidden(true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(.rect)
+        .accessibilityElement(children: .combine)
     }
 
     private var color: Color {
@@ -157,5 +225,6 @@ struct TransfersSheet: View {
         NavigationStack {
             TransferList().pageTop("Transfers", .sheet) { Button("Close", systemImage: "xmark") { dismiss() } }
         }
+        .sourceSheet(isInFront: true)
     }
 }

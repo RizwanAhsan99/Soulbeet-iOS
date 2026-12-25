@@ -24,6 +24,10 @@ final class SyncService {
     /// What the server downloads has changed.
     @ObservationIgnored var onTransfers: (FfiTransferSnapshot) -> Void = { _ in }
 
+    /// News of a song or an album somebody asked for.
+    @ObservationIgnored var onSongNews: (FfiAcquireAndPlayEvent) -> Void = { _ in }
+    @ObservationIgnored var onAlbumNews: (FfiAutoDownloadEvent) -> Void = { _ in }
+
     /// Notifications came, or were read on another device.
     @ObservationIgnored var onInboxChanged: () -> Void = {}
 
@@ -248,6 +252,8 @@ final class SyncService {
             syncSoon()
         case .transfers(let snapshot):
             onTransfers(snapshot)
+        case .song(let event): onSongNews(event)
+        case .album(let event): onAlbumNews(event)
         }
     }
 }
@@ -258,6 +264,8 @@ private enum LiveUpdate: Sendable {
     case notified(UInt64)
     case missed
     case transfers(FfiTransferSnapshot)
+    case song(FfiAcquireAndPlayEvent)
+    case album(FfiAutoDownloadEvent)
 }
 
 /// The core calls this on its own threads. Updates reach the main actor in the order they came.
@@ -278,8 +286,8 @@ private final class LiveUpdateListener: TransferEventListener {
 
     func onTransfersChanged(snapshot: FfiTransferSnapshot) { send(.transfers(snapshot)) }
     func onTransferImported(item: String, title: String, batchId: String?) {}
-    func onAcquireAndPlay(event: FfiAcquireAndPlayEvent) {}
-    func onAutoDownload(event: FfiAutoDownloadEvent) {}
+    func onAcquireAndPlay(event: FfiAcquireAndPlayEvent) { send(.song(event)) }
+    func onAutoDownload(event: FfiAutoDownloadEvent) { send(.album(event)) }
     func onNotificationReceived(notification: FfiUserNotification, rev: UInt64) { send(.notified(rev)) }
 
     private func send(_ update: LiveUpdate) {

@@ -1,5 +1,6 @@
 import Foundation
 import SoulbeetCore
+import Testing
 import Synchronization
 
 @testable import Soulbeet
@@ -637,7 +638,7 @@ final class FakePick: SourcePickHandleProtocol, @unchecked Sendable {
     func searchAgain() { journal.add("search again") }
     func setService(service: String?) { journal.add("service \(service ?? "all")") }
     func setSort(sort: FfiPickSort) { journal.add("sort \(sort)") }
-    func takesPress(action: FfiPickAction, heldMs: UInt64) -> Bool { !isLocked }
+    func takesPress(action: FfiPickAction, heldMs: UInt64) -> Bool { journal.add("press \(action)"); return !isLocked }
     func toggleAll(card: String) { journal.add("all \(card)") }
     func toggleCard(card: String) { journal.add("card \(card)") }
     func toggleSong(song: String) { journal.add("song \(song)") }
@@ -654,6 +655,36 @@ extension FfiPickView {
             sources: UInt32(cards.count), unavailable: [], asked: ["Soulseek"], sort: .bestMatch, service: nil,
             services: [FfiPickService(id: "slskd", name: "Soulseek", sources: UInt32(cards.count))], activeFilters: 0,
             cards: cards, earlier: [], sending: false, hasOpenSongs: hasOpenSongs, bar: bar)
+    }
+}
+
+extension FfiPickResult {
+    static func fake(
+        _ heading: FfiPickHeading, queued: UInt32 = 0, songs: UInt32 = 1, reasons: [FfiPickReason] = [], retry: UInt32 = 0,
+        wait: UInt32? = nil, otherSource: UInt32 = 0, transfers: Bool = false
+    ) -> FfiPickResult {
+        FfiPickResult(
+            heading: heading, queued: queued, songs: songs, reasons: reasons, retry: retry, wait: wait, otherSource: otherSource,
+            transfers: transfers)
+    }
+}
+
+extension FfiPickCard {
+    static func fake(
+        _ title: String, service: String = "Soulseek", best: Bool = false, startsLossy: Bool = false, quality: String = "FLAC 24/96",
+        expected: UInt32? = nil, freeSlot: Bool? = true, queue: UInt64? = nil, open: Bool = false, all: FfiPickAll = .none,
+        songs: [FfiPickSong] = [.fake("One"), .fake("Two")]
+    ) -> FfiPickCard {
+        FfiPickCard(
+            key: title, title: title, artist: "Artist", service: service, credit: nil, best: best, startsLossy: startsLossy,
+            quality: quality, tracks: UInt32(songs.count), expected: expected, bytes: 2_000_000_000, speed: 6_100_000,
+            owner: "listener", freeSlot: freeSlot, queue: queue, page: nil, open: open, all: all, songs: songs)
+    }
+}
+
+extension FfiPickSong {
+    static func fake(_ title: String, _ state: FfiPickSongState = .open) -> FfiPickSong {
+        FfiPickSong(key: title, title: title, file: nil, seconds: 200, bytes: 30_000_000, state: state)
     }
 }
 
@@ -688,6 +719,10 @@ extension FakeCore {
         let error = state.withLock { $0.albumErrors.isEmpty ? nil : $0.albumErrors.removeFirst() }
         if let error { throw error }
         return "batch \(album.id)"
+    }
+
+    func followRequest(requestId: String, jobId: String, artist: String, title: String) async throws {
+        journal.add("follow \(requestId) \(jobId)")
     }
 
     func listedSongs(songs: [FfiOnlineTrackMatch]) async throws -> [FfiTransferState?] {
@@ -867,11 +902,30 @@ extension FfiTransferGroup {
     }
 }
 
+extension FfiTransferGroup {
+    static func waiting(_ id: String, title: String) -> FfiTransferGroup {
+        var group = fake(id, .needsSource, title: title)
+        group.waiting = FfiWaiting(
+            jobId: id, target: .song(title: title, artist: "Static Harbor", album: nil, recordingMbid: nil, seconds: nil), nameKey: nil)
+        group.main = .pickSource
+        group.menu = [.tryAgain, .removeFromList]
+        return group
+    }
+
+    static func kept(_ id: String, title: String) -> FfiTransferGroup {
+        var group = fake(id, .needsMatch, title: title, isAlbum: true)
+        group.keptItem = id
+        group.main = .chooseMatch
+        group.menu = [.matchAgain, .currentTags]
+        return group
+    }
+}
+
 extension FfiTransferSnapshot {
     /// Something in every section.
     static let many = fake(
         [
-            .fake("1", .needsSource, title: "Lanterns"), .fake("2", .needsMatch, title: "Paper Harbor", isAlbum: true),
+            .waiting("1", title: "Lanterns"), .kept("2", title: "Paper Harbor"),
             .fake("3", .needsAttention, title: "Echo", notes: [.needAttention(songs: 1)]),
             .fake("4", .failed, title: "Kestrel", notes: [.problem(problem: .badFile)], removable: ["4"]),
             .fake(
@@ -922,4 +976,29 @@ extension FfiShareBatchDetail {
             createdAt: "2026-12-20T10:00:00Z", isAlbum: isAlbum, albumName: isAlbum ? "Paper Harbor" : nil,
             albumId: isAlbum ? "album2" : nil, coverArtId: "cover2", alreadyOwnedCount: 0, indexingCount: 0, tracks: tracks)
     }
+}
+
+extension FfiMatchChoices {
+    static func fake(
+        _ kind: FfiMatchKind = .album, job: String? = "job1", titles: [String] = ["First", "Second"], missingTags: Bool = false
+    ) -> FfiMatchChoices {
+        FfiMatchChoices(
+            kind: kind, candidates: titles.map { .fake($0) }, missingTags: missingTags, canSeparate: false,
+            tags: FfiImportTags(artist: "", title: "", album: nil, year: nil), job: job)
+    }
+}
+
+extension FfiMatchCandidate {
+    static func fake(_ title: String) -> FfiMatchCandidate {
+        FfiMatchCandidate(
+            dataSource: "MusicBrainz", id: title, artist: "Artist", title: title, album: nil, year: nil, country: nil, disambig: nil,
+            difference: nil, lengthSecs: nil, tracks: nil)
+    }
+}
+
+/// Waits up to four seconds.
+@MainActor
+func eventually(_ line: SourceLocation = #_sourceLocation, _ condition: () -> Bool) async throws {
+    for _ in 0..<400 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(condition(), sourceLocation: line)
 }
