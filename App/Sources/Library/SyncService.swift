@@ -12,6 +12,8 @@ final class SyncService {
     }
 
     private(set) var status = Status.idle
+    /// The last sync did not reach the server.
+    private(set) var isServerAway = false
     /// Since the app started.
     private(set) var lastSync: Date?
     /// Music keeps the live connection while the app is not on screen.
@@ -88,6 +90,7 @@ final class SyncService {
         // Signing out may have come first.
         guard session.core === core else { return }
         status = result
+        isServerAway = result == .offline
         guard result == .idle, case .signedIn = session.state else { return }
         lastSync = .now
         _ = try? await core.drainOutbox()
@@ -143,6 +146,7 @@ final class SyncService {
         revisions = Revisions()
         lastSync = nil
         status = .idle
+        isServerAway = false
     }
 
     private var wanted: (any SessionCore)? {

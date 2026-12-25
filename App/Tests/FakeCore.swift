@@ -254,8 +254,22 @@ final class FakeCore: SessionCore {
         return .empty(query)
     }
 
-    func resolvePlaybackSource(trackId: String, profile: FfiAudioQualityProfile) async throws -> FfiPlaybackSource {
-        try await source(trackId, profile)
+    func resolvePlaybackSourceWithOffline(
+        trackId: String, profile: FfiAudioQualityProfile, offlineOnly: Bool
+    ) async throws -> FfiPlaybackSource {
+        if answers.files.contains(trackId) {
+            journal.add("file \(trackId)\(offlineOnly ? " offline" : "")")
+            return .localFile(
+                path: "content://soulbeet-ios/\(Self.fileName(trackId))", format: "mp3", bitRate: nil)
+        }
+        if offlineOnly { throw FfiError.Offline(detail: "") }
+        return try await source(trackId, profile)
+    }
+
+    /// For songs with a short name.
+    static func fileName(_ id: String) -> String {
+        let hex = id.utf8.map { String($0, radix: 16) }.joined()
+        return "00000000-0000-0000-0000-\(String(repeating: "0", count: 12 - hex.count))\(hex).mp3"
     }
 
     func resolveStreamSource(trackId: String, profile: FfiAudioQualityProfile) async throws -> FfiPlaybackSource {

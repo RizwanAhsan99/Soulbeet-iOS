@@ -62,6 +62,21 @@ final class SyncServiceTests {
         #expect(count("bootstrap") == 1 && count("sync") == 2)
     }
 
+    /// Otherwise everything would look online for a moment with every new try.
+    @Test func theServerStaysAwayUntilASyncWorks() async throws {
+        await session.start()
+        core.answers.syncs = [.failure(.Http(detail: ""))]
+        await sync.syncNow()
+        #expect(sync.isServerAway)
+        core.answers.holdsSync = true
+        let second = Task { await sync.syncNow() }
+        try await eventually { sync.status == .syncing }
+        #expect(sync.isServerAway)
+        core.answers.holdsSync = false
+        await second.value
+        #expect(!sync.isServerAway)
+    }
+
     @Test func doesNothingSignedOut() async throws {
         try store.clear()
         await session.start()

@@ -31,7 +31,10 @@ protocol SessionCore: AnyObject, Sendable {
     func listTracksByPlaylist(playlistId: String) async throws -> [FfiTrack]
     func getTracksByIds(ids: [String]) async throws -> [FfiTrack]
     func searchLocal(query: String, limit: UInt32) async throws -> FfiSearchResults
-    func resolvePlaybackSource(trackId: String, profile: FfiAudioQualityProfile) async throws -> FfiPlaybackSource
+    /// The file on this phone, or else the server's address. With `offlineOnly`, also a file of an older version.
+    func resolvePlaybackSourceWithOffline(
+        trackId: String, profile: FfiAudioQualityProfile, offlineOnly: Bool
+    ) async throws -> FfiPlaybackSource
     /// From the server, also when the song is on this phone.
     func resolveStreamSource(trackId: String, profile: FfiAudioQualityProfile) async throws -> FfiPlaybackSource
     func savePlaybackSession(session: FfiPersistedPlaybackSession) async throws
@@ -96,7 +99,7 @@ struct CoreStore: CoreOpening {
                 deviceId: Self.deviceID(),
                 deviceName: "iPhone",
                 platform: .android,  // The core has no iOS type.
-                offlineOnly: false,
+                offlineOnly: Connection.isSwitchedOff,
                 cachePolicy: FfiCachePolicy(
                     maxBytes: Self.limit(in: settings.flatMap(UserDefaults.init(suiteName:)) ?? .standard),
                     coverArtMaxBytes: 268_435_456,

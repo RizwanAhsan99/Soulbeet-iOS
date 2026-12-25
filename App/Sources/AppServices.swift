@@ -31,6 +31,8 @@ final class AppServices {
         let reporter = PlayReporter(player: player) { session.core }
         keeper = QueueKeeper(player: player, reporter: reporter, library: library) { session.core }
         controls = SystemControls(player: player, artwork: artwork)
+        player.isDownloaded = { downloads.songIDs.contains($0) }
+        follow({ [connection] in connection.isOnline }) { [sync] isOnline in if isOnline { sync.syncSoon() } }
         session.beforeClosing = { [keeper] in
             downloads.stop()
             await keeper.close()
@@ -39,13 +41,16 @@ final class AppServices {
 
     /// Whether the library was here before, so that an empty list means there is nothing to show.
     var hasSynced: Bool { hasSongs || sync.lastSync != nil }
-    var isOffline: Bool { !connection.isOnline || sync.status == .offline }
+    var isOffline: Bool { player.isOffline }
     func isOutOfReach(_ song: FfiTrack) -> Bool { isOffline && !downloads.songIDs.contains(song.id) }
 
-    func play(_ songs: [FfiTrack], at index: Int = 0, shuffled: Bool = false) {
-        guard songs.indices.contains(index) else { return }
-        if !shuffled, isOutOfReach(songs[index]) { return player.tell("This song is not on your iPhone.") }
-        if shuffled, songs.allSatisfy(isOutOfReach) { return player.tell("These songs are not on your iPhone.") }
+    /// Without an index, it begins with the first song that can play.
+    func play(_ songs: [FfiTrack], at index: Int? = nil, shuffled: Bool = false) {
+        guard !songs.isEmpty else { return }
+        if let index, isOutOfReach(songs[index]) { return player.tell("This song is not on your iPhone.") }
+        guard let index = index ?? songs.firstIndex(where: { !isOutOfReach($0) }) else {
+            return player.tell("These songs are not on your iPhone.")
+        }
         Task { await player.play(songs, at: index, shuffled: shuffled) }
     }
 

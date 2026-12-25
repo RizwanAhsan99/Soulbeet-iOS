@@ -51,6 +51,43 @@ struct PlayQueueTests {
         #expect(ids(queue) == ["a", "x", "y", "b", "c"])
     }
 
+    // MARK: Songs that cannot play
+
+    private let onlyAAndD = { (id: String) in ["a", "d"].contains(id) }
+
+    @Test func passesOverSongsThatCannotPlay() {
+        var queue = queue(["a", "b", "c", "d", "e"])
+        #expect(queue.next(isAutomatic: true, where: onlyAAndD)?.songID == "d")
+        #expect(queue.advance(isAutomatic: false, where: onlyAAndD)?.songID == "d")
+        #expect(queue.next(isAutomatic: true, where: onlyAAndD) == nil)
+        #expect(queue.goBack(where: onlyAAndD)?.songID == "a" && queue.goBack(where: onlyAAndD) == nil)
+        #expect(ids(queue) == ["a", "b", "c", "d", "e"])
+    }
+
+    @Test func passesOverThemAroundTheEnd() {
+        var queue = queue(["b", "a", "c", "d", "e"], at: 3)
+        queue.repeatMode = .all
+        #expect(queue.next(isAutomatic: true, where: onlyAAndD)?.songID == "a")
+        #expect(queue.advance(isAutomatic: true, where: onlyAAndD)?.songID == "a")
+        #expect(queue.goBack(where: onlyAAndD)?.songID == "d")
+        #expect(queue.next(isAutomatic: true, where: { _ in false }) == nil)
+    }
+
+    @Test func repeatingOneSongStaysOnIt() {
+        var queue = queue(["a", "b"], at: 1)
+        queue.repeatMode = .one
+        #expect(queue.next(isAutomatic: true, where: onlyAAndD)?.songID == "b")
+        #expect(queue.next(isAutomatic: false, where: onlyAAndD)?.songID == "a")
+    }
+
+    @Test func aShuffledStartBeginsWithASongThatCanPlay() {
+        for _ in 0..<30 {
+            var queue = PlayQueue()
+            queue.start(["a", "b", "c", "d", "e"], at: 0, shuffled: true, where: onlyAAndD)
+            #expect(onlyAAndD(queue.current?.songID ?? "") && queue.entries.count == 5)
+        }
+    }
+
     @Test func addingToAnEmptyQueueMakesTheFirstSongCurrent() {
         var queue = PlayQueue()
         queue.append(["a", "b"])

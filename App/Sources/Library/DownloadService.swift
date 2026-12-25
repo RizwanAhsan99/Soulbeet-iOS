@@ -58,7 +58,9 @@ final class DownloadService {
         self.library = library
         self.defaults = defaults
         self.freeSpace = freeSpace
-        followConnection()
+        follow({ [weak self] in self.map { [$0.connection.isOnline, $0.connection.isLimited] } }) { [weak self] _ in
+            self?.start()
+        }
     }
 
     // MARK: What the user asks for
@@ -278,18 +280,6 @@ final class DownloadService {
     }
 
     // MARK: The phone
-
-    private func followConnection() {
-        withObservationTracking {
-            _ = connection.isOnline
-            _ = connection.isLimited
-        } onChange: { [weak self] in
-            Task { @MainActor in
-                self?.followConnection()
-                self?.start()
-            }
-        }
-    }
 
     private func endExtraTime() {
         guard extraTime != .invalid else { return }

@@ -33,6 +33,9 @@ final class PlayerService {
     private(set) var position = 0.0
     /// Something the listener should know. Goes away after a few seconds.
     private(set) var notice: String?
+    /// Whether a song is on this phone.
+    @ObservationIgnored var isDownloaded: (String) -> Bool = { _ in false }
+    var isOffline: Bool { !connection.isOnline || sync.isServerAway }
     /// The songs of the queue.
     private(set) var songs: [String: FfiTrack] = [:]
 
@@ -41,6 +44,7 @@ final class PlayerService {
         let id = UUID()
         let entry: PlayQueue.Entry
         let isFallback: Bool
+        var isFile = false
     }
     private var current: Attempt?
     private var upcoming: Attempt?
@@ -50,6 +54,7 @@ final class PlayerService {
     private var wantsToPlay = false
     private var failuresInARow = 0
     private var hidingNotice: Task<Void, Never>?
+    private var stall: Task<Void, Never>?
     @ObservationIgnored private var observers: [(Change) -> Void] = []
 
     private let session: SessionService
@@ -58,10 +63,12 @@ final class PlayerService {
     private let connection: Connection
     private let engine: any AudioEngine
     private let storage: DownloadStorage
+    private let stallLimit: Duration
 
     init(
         session: SessionService, sync: SyncService, library: LibraryStore, connection: Connection,
-        engine: any AudioEngine = QueueEngine(), storage: DownloadStorage = CoreStore().storage
+        engine: any AudioEngine = QueueEngine(), storage: DownloadStorage = CoreStore().storage,
+        stallLimit: Duration = .seconds(8)
     ) {
         self.session = session
         self.sync = sync
@@ -69,12 +76,16 @@ final class PlayerService {
         self.connection = connection
         self.engine = engine
         self.storage = storage
+        self.stallLimit = stallLimit
         engine.onEvent = { [weak self] in self?.received($0) }
+        follow({ [weak self] in self?.isOffline }) { [weak self] _ in self?.prepareNext() }
     }
 
     var currentSong: FfiTrack? { queue.current.flatMap { songs[$0.songID] } }
     var duration: Double { engineDuration ?? Double(currentSong?.durationSecs ?? 0) }
     private var engineDuration: Double? { current == nil ? nil : engine.duration }
+
+    private func canPlay(_ id: String) -> Bool { !isOffline || isDownloaded(id) }
 
     func observe(_ action: @escaping (Change) -> Void) { observers.append(action) }
     private func notify(_ change: Change) { for observer in observers { observer(change) } }
@@ -96,7 +107,7 @@ final class PlayerService {
         guard !new.isEmpty else { return }
         songs = Dictionary(new.map { ($0.id, $0) }) { first, _ in first }
         let repeatMode = queue.repeatMode
-        queue.start(new.map(\.id), at: index, shuffled: shuffled)
+        queue.start(new.map(\.id), at: index, shuffled: shuffled, where: canPlay)
         queue.repeatMode = repeatMode
         failuresInARow = 0
         wantsToPlay = true
@@ -145,18 +156,19 @@ final class PlayerService {
 
     func next() {
         guard queue.current != nil else { return }
-        guard let entry = queue.advance(isAutomatic: false) else { return end() }
+        guard let entry = queue.advance(isAutomatic: false, where: canPlay) else { return end(isAutomatic: false) }
         moved(to: entry)
     }
 
     /// Restarts the song first, as most players do.
     func previous() {
         guard queue.current != nil else { return }
-        if position <= 3, let entry = queue.goBack() { moved(to: entry) } else { seek(to: 0) }
+        if position <= 3, let entry = queue.goBack(where: canPlay) { moved(to: entry) } else { seek(to: 0) }
     }
 
     func jump(to id: UUID) {
-        guard id != queue.current?.id else { return }
+        guard id != queue.current?.id, let entry = queue.entries.first(where: { $0.id == id }) else { return }
+        guard canPlay(entry.songID) else { return tell("This song is not on your iPhone.") }
         queue.jump(to: id)
         wantsToPlay = true
         startSoon()
@@ -285,10 +297,11 @@ final class PlayerService {
         engine.pause()
         position = seconds
         state = wantsToPlay ? .loading : .paused
-        let attempt = Attempt(entry: entry, isFallback: isFallback)
+        var attempt = Attempt(entry: entry, isFallback: isFallback)
         do {
             let asset = try await asset(for: entry, isFallback: isFallback)
             guard turn == self.turn else { return }
+            attempt.isFile = asset.url.isFileURL
             current = attempt
             engine.load(asset, id: attempt.id, at: seconds)
             if wantsToPlay { engine.play() }
@@ -314,16 +327,18 @@ final class PlayerService {
         let source =
             isFallback
             ? try await core.resolveStreamSource(trackId: song.id, profile: mp3Fallback(isLimited: isLimited))
-            : try await core.resolvePlaybackSource(
-                trackId: song.id, profile: songFormat(for: song, isLimited: isLimited))
+            : try await core.resolvePlaybackSourceWithOffline(
+                trackId: song.id, profile: songFormat(for: song, isLimited: isLimited),
+                offlineOnly: isOffline && isDownloaded(song.id))
         return try makeAsset(source, storage: storage)
     }
 
     /// Early, because the server can need ten seconds to convert a song.
     private func prepareNext(isFallback: Bool = false) {
         guard current != nil else { return }
-        let entry = queue.next(isAutomatic: true)
-        if let upcoming, upcoming.entry == entry, !isFallback { return }
+        let entry = queue.next(isAutomatic: true, where: canPlay)
+        // Without a connection, a prepared stream is of no use.
+        if let upcoming, upcoming.entry == entry, !isFallback, upcoming.isFile || !isOffline { return }
         upcomingTurn += 1
         let turn = upcomingTurn
         if upcoming != nil {
@@ -334,7 +349,7 @@ final class PlayerService {
         Task {
             // When this fails, the song gets its real chance once it is due.
             guard let asset = try? await asset(for: entry, isFallback: isFallback), turn == upcomingTurn else { return }
-            let attempt = Attempt(entry: entry, isFallback: isFallback)
+            let attempt = Attempt(entry: entry, isFallback: isFallback, isFile: asset.url.isFileURL)
             upcoming = attempt
             engine.setNext(asset, id: attempt.id)
         }
@@ -350,7 +365,9 @@ final class PlayerService {
             failuresInARow = 0
             prepareNext()
         case .waiting:
-            if wantsToPlay, current != nil { state = .loading }
+            guard wantsToPlay, current != nil else { return }
+            state = .loading
+            watchStall()
         case .paused:
             guard isActive else { return }
             pause()
@@ -361,7 +378,7 @@ final class PlayerService {
             notify(.moved)
         case .started(let id):
             guard let upcoming, upcoming.id == id else { return }
-            _ = queue.advance(isAutomatic: true)
+            queue.jump(to: upcoming.entry.id)
             current = upcoming
             self.upcoming = nil
             upcomingTurn += 1
@@ -369,7 +386,7 @@ final class PlayerService {
         case .finished(let id):
             // With a prepared song, `started` follows.
             guard id == current?.id, upcoming == nil else { return }
-            guard queue.advance(isAutomatic: true) != nil else { return end() }
+            guard queue.advance(isAutomatic: true, where: canPlay) != nil else { return end(isAutomatic: true) }
             newPlay()
             state = .loading
             Task { await start() }
@@ -396,19 +413,55 @@ final class PlayerService {
     private func failed(_ attempt: Attempt) async {
         let place = position
         let turn = turn
-        guard connection.isOnline else { return giveUp("Your server cannot be reached.") }
+        guard connection.isOnline else { return await continueOffline(after: attempt) }
         if !attempt.isFallback { return await start(at: place, isFallback: true) }
         // The sync tells whether it is this song, the server or the session.
         await sync.syncNow()
         guard turn == self.turn else { return }
         if case .ended = session.state { return giveUp("Sign in again to keep listening.") }
-        if sync.status == .offline || !connection.isOnline { return giveUp("Your server cannot be reached.") }
+        if isOffline { return await continueOffline(after: attempt) }
+        await skip(attempt)
+    }
+
+    /// With the songs that are on this phone, if there are any.
+    private func continueOffline(after attempt: Attempt) async {
+        guard wantsToPlay else { return giveUp("Your server cannot be reached.") }
+        let failed = attempt.entry.songID
+        if attempt.isFile { return await skip(attempt) }
+        // Downloaded while it played from the server.
+        if isDownloaded(failed) { return await start(at: position) }
+        guard queue.advance(isAutomatic: false, where: isDownloaded) != nil else {
+            return giveUp("Your server cannot be reached.")
+        }
+        tell("Offline. Playing what is on your iPhone.")
+        newPlay()
+        await start()
+    }
+
+    /// iOS can wait for a lost connection for minutes. This does not, if another song can play.
+    private func watchStall() {
+        guard stall == nil, let attempt = current, !attempt.isFile else { return }
+        stall = Task {
+            defer { stall = nil }
+            while true {
+                do { try await Task.sleep(for: stallLimit) } catch { return }
+                guard current?.id == attempt.id, state == .loading else { return }
+                guard !connection.isOnline, isDownloaded(attempt.entry.songID)
+                    || queue.next(isAutomatic: false, where: isDownloaded) != nil else { continue }
+                current = nil
+                return await continueOffline(after: attempt)
+            }
+        }
+    }
+
+    private func skip(_ attempt: Attempt) async {
         failuresInARow += 1
         if failuresInARow >= 3 {
             return giveUp("Playback stopped. Three songs in a row could not be played.")
         }
         tell("Skipped “\(songs[attempt.entry.songID]?.title ?? "")”. It could not be played.")
-        guard queue.advance(isAutomatic: false) != nil else { return end() }
+        let isElsewhere = { [canPlay] (id: String) in id != attempt.entry.songID && canPlay(id) }
+        guard queue.advance(isAutomatic: false, where: isElsewhere) != nil else { return end(isAutomatic: false) }
         newPlay()
         await start()
     }
@@ -425,8 +478,12 @@ final class PlayerService {
         tell(text)
     }
 
-    /// Back to the first song, paused.
-    private func end() {
+    /// Back to the first song, paused. When only the connection is missing, it waits at the next one.
+    private func end(isAutomatic: Bool) {
+        if isOffline, queue.advance(isAutomatic: isAutomatic) != nil {
+            newPlay()
+            return giveUp("The rest of the queue is not on your iPhone.")
+        }
         turn += 1
         upcomingTurn += 1
         current = nil
