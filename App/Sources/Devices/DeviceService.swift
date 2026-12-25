@@ -40,6 +40,9 @@ final class DeviceService {
     /// The answer to music that was sent here.
     @ObservationIgnored var receipt: () -> FfiMoveReceipt? = { nil }
 
+    /// True for a pause of another device that must not stop the music here.
+    @ObservationIgnored var refusesPause: (_ sender: String) -> Bool = { _ in false }
+
     private var isOnScreen = false
     private var needsNewLink = false
     private var hasSentName = false
@@ -259,6 +262,7 @@ final class DeviceService {
         switch command {
         case .play: player.resume()
         case .pause:
+            if refusesPause(sender) { break }
             player.pause()
             onMusic(command, sender)
         case .togglePlay: player.togglePlay()
@@ -282,6 +286,14 @@ final class DeviceService {
         // Whoever asked shows what they asked for until they hear what became of it.
         report()
     }
+
+    /// What the server knows of the music on this iPhone.
+    var ownListed: FfiPlaybackSnapshot? {
+        state?.snapshots[ownID] ?? state?.devices.first { $0.deviceId == ownID }?.snapshot
+    }
+
+    /// For a move.
+    func newID() -> String { newMoveId(deviceId: ownID, nowMs: Int64(Date.now.timeIntervalSince1970 * 1000)) }
 
     // MARK: Reports
 
@@ -331,12 +343,17 @@ final class DeviceService {
     /// False when it did not leave this iPhone.
     @discardableResult
     func send(_ command: FfiConnectCommand, to id: String) -> Task<Bool, Never> {
+        tell { try await $0.connectSendCommand(targetDeviceId: id, command: command) }
+    }
+
+    /// False when it did not leave this iPhone.
+    func tell(_ message: @escaping (any SessionCore) async throws -> Void) -> Task<Bool, Never> {
         guard reach == .connected, let linked else { return Task { false } }
-        return inOrder { try await linked.connectSendCommand(targetDeviceId: id, command: command) }
+        return inOrder { try await message(linked) }
     }
 
     @discardableResult
-    func inOrder(_ message: @escaping @MainActor () async throws -> Void) -> Task<Bool, Never> {
+    private func inOrder(_ message: @escaping @MainActor () async throws -> Void) -> Task<Bool, Never> {
         let previous = sending
         let task = Task {
             _ = await previous?.value
