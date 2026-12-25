@@ -52,6 +52,11 @@ extension FfiPlaylist {
     var isMix: Bool { isSmart || !(slug ?? "").isEmpty }
 }
 
+/// The pinned ones in the order of `pins`, then the others in their own.
+func pinnedFirst(_ playlists: [FfiPlaylist], pins: [String]) -> [FfiPlaylist] {
+    pins.compactMap { id in playlists.first { $0.id == id } } + playlists.filter { !pins.contains($0.id) }
+}
+
 /// How the songs came from the core.
 enum GivenOrder { case oldestFirst, newestFirst }
 

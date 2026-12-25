@@ -405,6 +405,15 @@ struct SheetPictures {
         }
     }
 
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func pinnedPlaylists(look: Look, size: DynamicTypeSize) async throws {
+        let stage = try await Stage(look: look)
+        for id in ["For the Long Way Home", "gone", "drive"] { stage.services.choices.setPinned(true, playlist: id) }
+        try await stage.show(NavigationStack { SectionList(section: .playlists).pageTop("Playlists") }, size: size)
+        #expect(try stage.overflow().width <= 0.5)
+        try stage.save("pins-\(look)-\(size)")
+    }
+
     @Test(arguments: Look.allCases)
     func license(look: Look) async throws {
         let parts = LicenseScreen.parts

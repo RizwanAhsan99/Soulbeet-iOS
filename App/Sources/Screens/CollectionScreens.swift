@@ -78,20 +78,32 @@ struct SongsList: View {
 
 struct PlaylistsList: View {
     @Environment(AppServices.self) private var services
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     var body: some View {
+        let pins = services.choices.pinnedPlaylists
         Loaded(
             emptyText: "No Playlists", emptyIcon: "music.note.list", load: services.library.playlists, isEmpty: \.isEmpty
         ) { playlists in
             PlainList {
-                ForEach(playlists, id: \.id) { playlist in
+                ForEach(pinnedFirst(playlists, pins: pins), id: \.id) { playlist in
+                    let isPinned = pins.contains(playlist.id)
                     NavigationLink(value: Route.playlist(id: playlist.id, name: playlist.name)) {
                         NamedRow(
                             cover: playlist.coverArtId, icon: "music.note.list", name: playlist.name,
-                            detail: songCount(Int(playlist.songCount)), side: 52)
+                            detail: songCount(Int(playlist.songCount)), side: 52, isPinned: isPinned)
                     }
+                    .swipeActions(edge: .leading) { pinButton(playlist.id, isPinned: isPinned).tint(Palette.surfaceHighest) }
+                    .contextMenu { pinButton(playlist.id, isPinned: isPinned) }
                 }
             }
+            .animation(reducesMotion ? nil : .snappy, value: pins)
+        }
+    }
+
+    private func pinButton(_ id: String, isPinned: Bool) -> some View {
+        Button(isPinned ? "Unpin" : "Pin", systemImage: isPinned ? "pin.slash" : "pin") {
+            services.choices.setPinned(!isPinned, playlist: id)
         }
     }
 }
@@ -103,6 +115,7 @@ struct NamedRow: View {
     let name: String
     let detail: String?
     var side: CGFloat = 44
+    var isPinned = false
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
@@ -111,7 +124,15 @@ struct NamedRow: View {
             if !textSize.isAccessibilitySize { CoverView(id: cover, side: side, icon: icon) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).role(.body).foregroundStyle(Palette.text)
-                if let detail { Text(detail).role(.small).foregroundStyle(Palette.textSecondary) }
+                if isPinned || detail != nil {
+                    HStack(spacing: 6) {
+                        if isPinned {
+                            Image(systemName: "pin.fill").font(.system(size: 11)).foregroundStyle(Palette.green)
+                                .accessibilityLabel("Pinned")
+                        }
+                        if let detail { Text(detail).role(.small).foregroundStyle(Palette.textSecondary) }
+                    }
+                }
             }
         }
     }

@@ -102,6 +102,15 @@ struct ListOrderTests {
         #expect(sorted(playlists, by: ListOrder(key: .recentlyDownloaded)) == playlists)
     }
 
+    @Test func pinnedPlaylistsStandOnTop() {
+        let playlists = ["a", "b", "c", "d"].map { FfiPlaylist.own($0) }
+        #expect(pinnedFirst(playlists, pins: ["d", "b"]).map(\.id) == ["d", "b", "a", "c"])
+        #expect(pinnedFirst(playlists, pins: []) == playlists)
+        // Deleted on the server, or not here yet.
+        #expect(pinnedFirst(playlists, pins: ["gone", "c"]).map(\.id) == ["c", "a", "b", "d"])
+        #expect(pinnedFirst([], pins: ["a"]).isEmpty)
+    }
+
     @Test func knowsMixes() {
         var smart = FfiPlaylist.own("smart")
         smart.isSmart = true
