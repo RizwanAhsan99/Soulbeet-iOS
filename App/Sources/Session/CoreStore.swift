@@ -12,6 +12,12 @@ protocol SessionCore: AnyObject, Sendable {
     func libraryStats() async throws -> FfiLibraryStats
     func syncNow(forceFull: Bool) async throws -> FfiSyncReport
     func drainOutbox() async throws -> FfiDrainReport
+    func setOfflineOnly(offlineOnly: Bool)
+    func pendingOutbox() async throws -> [FfiOutboxRow]
+    /// Changes the core gave up on.
+    func deadLetterOutbox() async throws -> [FfiOutboxRow]
+    /// Leaves out a Drop that would delete files.
+    func retryDeadLetters() async throws -> UInt64
     func setTransferListener(listener: any TransferEventListener)
     func connectTransfersWs() async throws
     func disconnectTransfersWs() async throws
@@ -42,6 +48,9 @@ protocol SessionCore: AnyObject, Sendable {
     /// Asks the server only when the phone does not know.
     func classifyDiscovery(trackId: String) async throws -> Bool?
     func discoveryHistorySync() -> FfiDiscoveryHistory?
+    func refreshDiscoveryHistory() async throws -> FfiDiscoveryHistory?
+    /// For the whole account, on every device.
+    func setDiscoveryHistory(expected: FfiDiscoveryHistory, enabled: Bool) async throws -> FfiDiscoveryHistory
     func enqueueMutation(mutation: FfiOutboxMutation) async throws -> Int64
     func enqueueDiscoveryPlay(play: FfiDiscoveryPlay) async throws -> Bool
     func drainDiscoveryPlays() async throws -> Int64?
@@ -103,6 +112,7 @@ struct CoreStore: CoreOpening {
 
     func open(_ session: SavedSession) async throws -> any SessionCore {
         try prepareFolder()
+        let defaults = settings.flatMap(UserDefaults.init(suiteName:)) ?? .standard
         let core = try await SoulbeetCoreHandle.open(
             config: FfiClientConfig(
                 dbPath: data.appending(path: "library.sqlite").path,
@@ -114,9 +124,9 @@ struct CoreStore: CoreOpening {
                 deviceId: Self.deviceID(),
                 deviceName: "iPhone",
                 platform: .android,  // The core has no iOS type.
-                offlineOnly: Connection.isSwitchedOff,
+                offlineOnly: AppSettings.isOfflineOnly(in: defaults),
                 cachePolicy: FfiCachePolicy(
-                    maxBytes: Self.limit(in: settings.flatMap(UserDefaults.init(suiteName:)) ?? .standard),
+                    maxBytes: Self.limit(in: defaults),
                     coverArtMaxBytes: 268_435_456,
                     wifiOnlyAutoCache: true,
                     prefetchQueueCount: 0,

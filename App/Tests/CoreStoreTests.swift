@@ -49,6 +49,23 @@ struct CoreStoreTests {
         try await core.shutdown()
     }
 
+    @Test func opensWithOfflineOnly() async throws {
+        let name = folder.lastPathComponent
+        defer {
+            try? FileManager.default.removeItem(at: folder)
+            UserDefaults().removePersistentDomain(forName: name)
+        }
+        UserDefaults(suiteName: name)?.set(true, forKey: "offlineOnly")
+        var store = store
+        store.settings = name
+        let core = try await store.open(session)
+        // Refused before anything is sent: the server's address does not exist, and that would be another error.
+        await #expect(throws: FfiError.Offline(detail: "bootstrap disabled in offline_only mode")) {
+            _ = try await core.fetchBootstrap()
+        }
+        try await core.shutdown()
+    }
+
     /// What the app relies on: the core changes the library on the phone before it reaches the server.
     @Test(arguments: [true, false])
     func aDiscoverySongIsKeptOrDroppedAtOnce(keeps: Bool) async throws {

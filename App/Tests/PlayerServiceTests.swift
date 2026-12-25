@@ -463,5 +463,8 @@ final class PlayerServiceTests {
         connection.update(isOnline: true, isLimited: true)
         await player.play([.fake("big", suffix: "flac", bitRate: 900, isLossless: true)], at: 0, shuffled: false)
         #expect(engine.loaded == ["big/mp3192"])
+        connection.settings.mobileQuality = .original
+        await player.play([.fake("big", suffix: "flac", bitRate: 900, isLossless: true)], at: 0, shuffled: false)
+        #expect(engine.loaded == ["big/mp3192", "big/original"])
     }
 }

@@ -2,27 +2,20 @@ import Foundation
 import Network
 import Observation
 
-/// What iOS says about the network. A server that is down does not show here.
+/// What iOS says about the network, unless the user wants none. A server that is down does not show here.
 @MainActor
 @Observable
 final class Connection {
-    private(set) var isOnline = true
+    let settings: AppSettings
+    var isOnline: Bool { hasNetwork && !settings.isOfflineOnly }
+    private var hasNetwork = true
     /// Mobile data, a hotspot or Low Data Mode.
     private(set) var isLimited = false
     private let monitor = NWPathMonitor()
 
-    #if DEBUG
-        /// The launch argument "-offline YES".
-        nonisolated static var isSwitchedOff: Bool { UserDefaults.standard.bool(forKey: "offline") }
-    #else
-        nonisolated static let isSwitchedOff = false
-    #endif
+    init(settings: AppSettings = AppSettings()) { self.settings = settings }
 
     func start() {
-        #if DEBUG
-            // For checks in the simulator, which has the Mac's network.
-            if Self.isSwitchedOff { return update(isOnline: false, isLimited: false) }
-        #endif
         monitor.pathUpdateHandler = { [weak self] path in
             let isOnline = path.status == .satisfied
             let isLimited = path.isExpensive || path.isConstrained
@@ -32,7 +25,7 @@ final class Connection {
     }
 
     func update(isOnline: Bool, isLimited: Bool) {
-        if self.isOnline != isOnline { self.isOnline = isOnline }
+        if hasNetwork != isOnline { hasNetwork = isOnline }
         if self.isLimited != isLimited { self.isLimited = isLimited }
     }
 }

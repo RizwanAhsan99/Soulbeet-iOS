@@ -357,11 +357,12 @@ final class PlayerService {
     private func find(_ entry: PlayQueue.Entry, isFallback: Bool) async throws -> AVURLAsset {
         guard let core = session.core, let song = songs[entry.songID] else { throw PlaybackError.unusableAddress }
         let isLimited = connection.isLimited
+        let mobile = connection.settings.mobileQuality
         let source =
             isFallback
-            ? try await core.resolveStreamSource(trackId: song.id, profile: mp3Fallback(isLimited: isLimited))
+            ? try await core.resolveStreamSource(trackId: song.id, profile: mp3Fallback(isLimited: isLimited, mobile: mobile))
             : try await core.resolvePlaybackSourceWithOffline(
-                trackId: song.id, profile: songFormat(for: song, isLimited: isLimited),
+                trackId: song.id, profile: songFormat(for: song, isLimited: isLimited, mobile: mobile),
                 offlineOnly: isOffline && isDownloaded(song.id))
         return try makeAsset(source, storage: storage)
     }

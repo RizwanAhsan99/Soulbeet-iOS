@@ -174,7 +174,7 @@ final class DownloadService {
         // The library can have lost the song since.
         guard let song = try? await library.songs(ids: [id]).first else { return .nextSong }
         let profile: FfiAudioQualityProfile =
-            playsDirectly(suffix: song.suffix) ? .losslessFlac : mp3Fallback(isLimited: false)
+            playsDirectly(suffix: song.suffix) ? .losslessFlac : mp3Fallback(isLimited: false, mobile: .original)
 
         loading = target
         mayBreakOff = !isOnScreen

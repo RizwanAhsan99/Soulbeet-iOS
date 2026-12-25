@@ -9,7 +9,7 @@ final class AppServices {
     let session: SessionService
     let sync: SyncService
     let signIn: SignInModel
-    let connection = Connection()
+    let connection: Connection
     let library: LibraryStore
     let artwork: ArtworkStore
     let downloads: DownloadService
@@ -23,7 +23,10 @@ final class AppServices {
     init() {
         let session = SessionService()
         self.session = session
-        sync = SyncService(session: session)
+        let connection = Connection(settings: AppSettings(defaults: .standard))
+        self.connection = connection
+        let sync = SyncService(session: session, connection: connection)
+        self.sync = sync
         signIn = SignInModel(session: session)
         library = LibraryStore { session.core }
         artwork = ArtworkStore { session.core }
@@ -41,8 +44,10 @@ final class AppServices {
         keeper = QueueKeeper(player: player, reporter: reporter, library: library) { session.core }
         controls = SystemControls(player: player, artwork: artwork)
         player.isDownloaded = { downloads.songIDs.contains($0) }
-        follow({ [connection] in connection.isOnline }) { [sync] isOnline in if isOnline { sync.syncSoon() } }
+        follow({ connection.isOnline }) { isOnline in if isOnline { sync.syncSoon() } }
         session.beforeClosing = { [keeper, edits] in
+            // The last changes can still go out, and the next account must be able to sign in.
+            if connection.settings.isOfflineOnly { sync.setOfflineOnly(false) }
             await edits.sendDrop()
             downloads.stop()
             await keeper.close()

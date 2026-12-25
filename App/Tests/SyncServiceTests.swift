@@ -14,6 +14,7 @@ final class SyncServiceTests {
     private let server = StubServer(.init(headers: ["Set-Cookie": "auth_token=renewed"], body: "null"))
     private let session: SessionService
     private let sync: SyncService
+    private let connection = Connection()
 
     init() throws {
         core = FakeCore(journal)
@@ -22,7 +23,7 @@ final class SyncServiceTests {
             store: store, cores: FakeCores(core),
             client: { SignInClient(server: $0, configuration: StubServer.configuration) },
             stepLimit: .milliseconds(200))
-        sync = SyncService(session: session, delay: .milliseconds(50))
+        sync = SyncService(session: session, connection: connection, delay: .milliseconds(50))
         _ = try store.load()
         try save(renewedAt: .now)
     }
@@ -257,6 +258,81 @@ final class SyncServiceTests {
         try await eventually { count("sync") == 1 && sync.status == .idle }
         sync.screenChanged(isOnScreen: false)
         try await eventually { count("disconnect") == 1 }
+    }
+
+    // MARK: Offline only
+
+    @Test func offlineOnlyClosesTheConnection() async throws {
+        try save(renewedAt: .now - 100_000)
+        await session.start()
+        sync.screenChanged(isOnScreen: true)
+        try await eventually { count("connect") == 1 }
+        sync.setOfflineOnly(true)
+        try await eventually { count("disconnect") == 1 }
+        #expect(connection.settings.isOfflineOnly && !connection.isOnline && count("offline only true") == 1)
+        let before = journal.all
+        await sync.syncNow()
+        sync.syncSoon()
+        sync.screenChanged(isOnScreen: false)
+        sync.screenChanged(isOnScreen: true)
+        try await quiet()
+        #expect(journal.all == before && sync.status == .offline)
+    }
+
+    @Test func offlineOnlyHoldsAfterARestart() async throws {
+        try save(renewedAt: .now - 100_000)
+        connection.settings.isOfflineOnly = true
+        await session.start()
+        sync.sessionChanged()
+        sync.screenChanged(isOnScreen: true)
+        try await quiet()
+        #expect(journal.all == ["open alice old"] && sync.status == .offline)
+    }
+
+    @Test func turningOfflineOnlyOffSendsWhatWaited() async throws {
+        connection.settings.isOfflineOnly = true
+        await session.start()
+        sync.screenChanged(isOnScreen: true)
+        try await quiet()
+        sync.setOfflineOnly(false)
+        try await eventually { count("connect") == 1 }
+        #expect(
+            journal.all == [
+                "open alice old", "offline only false", "bootstrap", "navidrome", "sync", "drain waiting",
+                "drain discovery", "connect",
+            ])
+    }
+
+    // MARK: Every few minutes
+
+    /// Navidrome's own website tells Soulbeet nothing, so the app has to look.
+    @Test func syncsEveryFewMinutesOnScreen() async throws {
+        let sync = SyncService(session: session, connection: connection, interval: .milliseconds(60))
+        await session.start()
+        sync.screenChanged(isOnScreen: true)
+        try await eventually { count("sync") >= 3 }
+        sync.screenChanged(isOnScreen: false)
+        try await quiet()
+        let atRest = count("sync")
+        try await quiet()
+        #expect(count("sync") == atRest)
+
+        connection.update(isOnline: false, isLimited: false)
+        sync.screenChanged(isOnScreen: true)
+        try await quiet()
+        let offline = count("sync")
+        try await quiet()
+        #expect(count("sync") == offline)
+        // Coming back online syncs, and the clock runs again.
+        connection.update(isOnline: true, isLimited: false)
+        sync.syncSoon()
+        try await eventually { count("sync") >= offline + 3 }
+        session.sessionEnded()
+        sync.sessionChanged()
+        try await quiet()
+        let ended = count("sync")
+        try await quiet()
+        #expect(count("sync") == ended)
     }
 
     @Test func forgetsTheLastSyncAfterSigningOut() async throws {

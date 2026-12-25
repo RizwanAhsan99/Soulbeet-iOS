@@ -37,6 +37,8 @@ final class FakeCore: SessionCore {
         var saved: FfiPersistedPlaybackSession?
         var isDiscovery: Bool? = false
         var history: FfiDiscoveryHistory?
+        var historyError: FfiError?
+        var waiting: [FfiOutboxRow] = []
 
         // Downloads
         var members: [FfiPinTarget: [String]] = [:]
@@ -213,6 +215,30 @@ final class FakeCore: SessionCore {
     func drainOutbox() async throws -> FfiDrainReport {
         journal.add("drain waiting")
         return FfiDrainReport(replayed: 0, failed: 0, remaining: 0, nextRetryAt: nil)
+    }
+
+    func setOfflineOnly(offlineOnly: Bool) { journal.add("offline only \(offlineOnly)") }
+    func pendingOutbox() async throws -> [FfiOutboxRow] { answers.waiting.filter { !$0.deadLetter } }
+    func deadLetterOutbox() async throws -> [FfiOutboxRow] { answers.waiting.filter(\.deadLetter) }
+
+    func retryDeadLetters() async throws -> UInt64 {
+        journal.add("retry")
+        return 0
+    }
+
+    func refreshDiscoveryHistory() async throws -> FfiDiscoveryHistory? {
+        journal.add("ask history")
+        return answers.history
+    }
+
+    func setDiscoveryHistory(expected: FfiDiscoveryHistory, enabled: Bool) async throws -> FfiDiscoveryHistory {
+        journal.add("count discovery \(enabled)")
+        if let error = answers.historyError { throw error }
+        var new = expected
+        new.enabled = enabled
+        new.generation += 1
+        state.withLock { [new] in $0.history = new }
+        return new
     }
 
     func setTransferListener(listener: any TransferEventListener) { listening.withLock { $0 = listener } }
