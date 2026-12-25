@@ -44,6 +44,8 @@ struct PlayCounter {
         setKind(isDiscovery: saved.isPreview)
     }
 
+    static func isEnough(_ listened: Double, of duration: Double) -> Bool { duration >= 30 && listened >= min(duration / 2, 240) }
+
     /// Heard before anybody counted.
     mutating func credit(_ seconds: Double) { listened += max(0, seconds) }
 
@@ -78,7 +80,7 @@ struct PlayCounter {
         checkPermission(history)
 
         guard let play, !play.submitted, let isDiscovery else { return nil }
-        guard duration >= 30, listened >= min(duration / 2, 240) else { return nil }
+        guard Self.isEnough(listened, of: duration) else { return nil }
         guard isDiscovery else {
             self.play?.submitted = true
             return .library(.scrobble(songId: songID, submission: true, playedAtUnix: play.startedAtMs / 1000))
@@ -128,7 +130,11 @@ final class PlayReporter {
     private func passed(_ songs: [PassedSong], heard: Double) {
         self.heard = heard
         var songs = songs
-        if songs.first?.id == counter.songID, counter.snapshot?.submitted == true { songs.removeFirst() }
+        if songs.first?.id == counter.songID {
+            // The rest of it went by unseen. The start may have been skipped.
+            let listened = Double(counter.snapshot?.listenedMs ?? 0) / 1000 + max(0, duration - player.position)
+            if counter.snapshot?.submitted == true || !PlayCounter.isEnough(listened, of: duration) { songs.removeFirst() }
+        }
         // Its time is counted here, or somebody skipped it.
         counter.stop()
         guard !songs.isEmpty, let core = core() else { return }

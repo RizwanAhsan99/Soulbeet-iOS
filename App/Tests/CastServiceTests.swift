@@ -294,6 +294,23 @@ final class CastServiceTests {
         #expect(plays.count == 2)
     }
 
+    /// Mostly skipped, then the iPhone was locked.
+    @Test func aSongThatWasSkippedToItsEndDoesNotCount() async throws {
+        await player.play(bench.songs, at: 0, shuffled: false)
+        try await Task.sleep(for: .milliseconds(50))
+        let engine = FakeEngine()
+        engine.ahead = 3
+        player.setEngine(engine, isElsewhere: true)
+        try await eventually { engine.upcoming.count == 3 }
+        player.seek(to: 180)
+        engine.move(to: 180)
+        engine.onEvent?(.passed([.init(id: "a", ago: 430), .init(id: "b", ago: 230)], heard: 30))
+        engine.pass(2)
+        try await eventually { bench.core.journal.all.contains { $0.hasPrefix("play ") } }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(bench.core.journal.all.filter { $0.hasPrefix("play ") } == ["play b true"])
+    }
+
     private func restart(_ defaultsDate: Date = .now, speaker: String = "Kitchen") async throws -> CastMemory {
         let memory = CastMemory(defaults: bench.defaults)
         memory.save(.init(speaker: speaker, session: "s1", date: defaultsDate))
