@@ -79,6 +79,48 @@ struct CoreStoreTests {
         try await core.shutdown()
     }
 
+    /// iOS moves the app's folder with every update.
+    @Test func findsCoversAfterTheFolderMoved() async throws {
+        let files = FileManager.default
+        let workingFolder = files.currentDirectoryPath
+        defer {
+            files.changeCurrentDirectoryPath(workingFolder)
+            try? files.removeItem(at: folder)
+        }
+        func store(in place: URL) -> CoreStore {
+            CoreStore(
+                data: place.appending(path: "Soulbeet"),
+                artwork: URL(filePath: "Artwork", directoryHint: .isDirectory, relativeTo: place))
+        }
+        let old = folder.appending(path: "old", directoryHint: .isDirectory)
+        let new = folder.appending(path: "new", directoryHint: .isDirectory)
+        try files.createDirectory(at: old.appending(path: "Artwork"), withIntermediateDirectories: true)
+        try Data("cover".utf8).write(to: old.appending(path: "Artwork/x.jpg"))
+        #expect(files.changeCurrentDirectoryPath(old.path))
+        try await store(in: old).open(session).shutdown()
+        var database: OpaquePointer?
+        try #require(sqlite3_open(old.appending(path: "Soulbeet/library.sqlite").path, &database) == SQLITE_OK)
+        let row = """
+            INSERT INTO cover_art_cache
+            (cover_art_id, local_path, content_type, size_bytes, downloaded_at, last_accessed_at)
+            VALUES ('c', 'Artwork/x.jpg', 'image/jpeg', 5, 0, 0);
+            """
+        #expect(sqlite3_exec(database, row, nil, nil, nil) == SQLITE_OK)
+        sqlite3_close(database)
+
+        try files.moveItem(at: old, to: new)
+        #expect(files.changeCurrentDirectoryPath(new.path))
+        let core = try await store(in: new).open(session)
+        let found = try await core.getOrFetchCoverArt(coverArtId: "c", size: 600)
+        #expect(try Data(contentsOf: URL(filePath: found)) == Data("cover".utf8))
+        try await core.shutdown()
+    }
+
+    @Test func theAppKeepsARelativePathForCovers() {
+        #expect(CoreStore().artwork.relativePath == "Artwork")
+        #expect(CoreStore().artwork.absoluteURL.path == URL.cachesDirectory.appending(path: "Artwork").path)
+    }
+
     @Test func keepsADamagedLibrary() async throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         try FileManager.default.createDirectory(at: store.data, withIntermediateDirectories: true)

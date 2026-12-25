@@ -35,6 +35,7 @@ final class AppServices {
             player.forget(id)
             Task { await downloads.refresh() }
         }
+        downloads.onSaved = { [artwork, library] song in Task { await artwork.keepCovers(of: song, from: library) } }
         sync.onSent = { [weak edits] in await edits?.tellRefused() }
         let reporter = PlayReporter(player: player) { session.core }
         keeper = QueueKeeper(player: player, reporter: reporter, library: library) { session.core }

@@ -5,6 +5,8 @@ struct SoulbeetApp: App {
     @State private var services = AppServices()
     @Environment(\.scenePhase) private var phase
 
+    init() { CoreStore.enterCachesFolder() }
+
     var body: some Scene {
         WindowGroup {
             // Unit tests run inside the app. They must not open the real library.

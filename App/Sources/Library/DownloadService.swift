@@ -28,6 +28,8 @@ final class DownloadService {
     /// Every song on this phone.
     private(set) var songIDs: Set<String> = []
     private(set) var stats: FfiCacheStats?
+    /// After each song that was saved.
+    @ObservationIgnored var onSaved: (FfiTrack) -> Void = { _ in }
     /// Until the app is closed.
     var usesMobileData = false { didSet { start() } }
 
@@ -190,6 +192,7 @@ final class DownloadService {
         }
         guard library(isOpenFor: core) != nil else { return .stop }
         pause = nil
+        onSaved(song)
         if await isKept(target, core) { return .nextSong }
         // Removed in the meantime.
         _ = try? await core.clearUnpinnedCache()

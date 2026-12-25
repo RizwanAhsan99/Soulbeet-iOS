@@ -416,6 +416,14 @@ extension FfiTrack {
     }
 }
 
+extension FfiAlbum {
+    static func fake(_ id: String, artist: String? = nil, cover: String? = nil, created: String? = nil) -> FfiAlbum {
+        FfiAlbum(
+            id: id, name: "Album \(id)", artistId: artist, artistName: "Artist", year: nil, genre: nil, songCount: 1,
+            durationSecs: 200, coverArtId: cover, starred: false, createdAt: created, updatedAt: 0, libraryKey: nil)
+    }
+}
+
 final class FakeCores: CoreOpening {
     let core: FakeCore
     private let failure = Mutex<FfiError?>(nil)

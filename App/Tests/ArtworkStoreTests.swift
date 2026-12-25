@@ -1,4 +1,5 @@
 import Foundation
+import SoulbeetCore
 import Testing
 import UIKit
 
@@ -70,6 +71,17 @@ struct ArtworkStoreTests {
         artwork.librarySynced()
         let second = await artwork.image(id: "c", points: 50, scale: 1)
         #expect(second != nil)
+    }
+
+    @Test func savesTheCoversOfASongAndItsAlbum() async throws {
+        var song = FfiTrack.fake("a", album: "x")
+        song.coverArtId = "song"
+        core.answers.albums = [.fake("x", cover: "album")]
+        core.answers.covers = ["album": try cover(100)]
+        let artwork = ArtworkStore { [core] in core }
+        // One that fails does not stop the other.
+        await artwork.keepCovers(of: song, from: LibraryStore { [core] in core })
+        #expect(core.journal.all == ["cover song 600", "cover album 600"])
     }
 
     @Test func noCoverAsksNothing() async {

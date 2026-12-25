@@ -82,7 +82,13 @@ protocol CoreOpening: Sendable {
 
 struct CoreStore: CoreOpening {
     var data = URL.applicationSupportDirectory.appending(path: "Soulbeet", directoryHint: .isDirectory)
-    var artwork = URL.cachesDirectory.appending(path: "Artwork", directoryHint: .isDirectory)
+    /// Relative, because the core remembers the path of every cover and iOS moves the app's folder with every update.
+    var artwork = URL(filePath: "Artwork", directoryHint: .isDirectory, relativeTo: .cachesDirectory)
+
+    /// Call once, before a library is opened: the path of `artwork` starts here.
+    static func enterCachesFolder() {
+        FileManager.default.changeCurrentDirectoryPath(URL.cachesDirectory.path)
+    }
 
     /// The name of the settings to use, or nil for the app's own.
     var settings: String?
@@ -101,7 +107,7 @@ struct CoreStore: CoreOpening {
             config: FfiClientConfig(
                 dbPath: data.appending(path: "library.sqlite").path,
                 cacheDir: data.appending(path: "Cache").path,
-                coverArtDir: artwork.path,
+                coverArtDir: artwork.relativePath,
                 soulbeetBaseUrl: session.account.server.absoluteString,
                 soulbeetAuth: .sessionCookie(token: session.token),
                 navidrome: nil,

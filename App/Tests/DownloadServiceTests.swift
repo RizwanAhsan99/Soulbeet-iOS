@@ -68,6 +68,15 @@ final class DownloadServiceTests {
         #expect(downloads.songIDs == ["a", "b"] && downloads.stats?.totalAudioBytes == 2 && downloads.pause == nil)
     }
 
+    @Test func tellsWhichSongsWereSaved() async throws {
+        core.answers.downloadErrors = ["a": [.Http(detail: "")]]
+        var saved: [String] = []
+        downloads.onSaved = { saved.append($0.id) }
+        try await downloads.download(album)
+        try await eventually { downloads.collections[album] == .incomplete(missing: 1) }
+        #expect(saved == ["b"])
+    }
+
     @Test func asksForMP3WhenIOSDoesNotPlayTheFile() async throws {
         core.answers.songs = [.fake("a", suffix: "opus"), .fake("b", suffix: "flac", isLossless: true)]
         connection.update(isOnline: true, isLimited: true)
