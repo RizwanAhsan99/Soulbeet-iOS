@@ -36,16 +36,38 @@ struct DecisionButtons: View {
     }
 }
 
+/// Drop stands where Next was a moment before.
+func isTooSoonToDrop(shownAt: Date, now: Date) -> Bool { now.timeIntervalSince(shownAt) < 0.5 }
+
+/// For the mini player, in the place of Next.
+struct DropButton: View {
+    let song: FfiTrack
+    @Environment(AppServices.self) private var services
+    @State private var shownAt = Date.now
+
+    var body: some View {
+        Button {
+            if !isTooSoonToDrop(shownAt: shownAt, now: .now) { services.edits.drop(song) }
+        } label: {
+            Image(systemName: "trash").font(.system(size: 18)).foregroundStyle(Palette.red)
+                .frame(width: 44, height: 44).contentShape(.rect)
+        }
+        .accessibilityLabel("Drop")
+        .onAppear { shownAt = .now }
+    }
+}
+
 struct HeartButton: View {
     let song: FfiTrack
+    var size: CGFloat = 24
     @Environment(AppServices.self) private var services
 
     var body: some View {
         let isHearted = services.edits.isHearted(song)
         Button { Task { await services.edits.setHeart(song, !isHearted) } } label: {
-            Image(systemName: isHearted ? "heart.fill" : "heart").font(.system(size: 24))
-                .foregroundStyle(isHearted ? AnyShapeStyle(.pink) : AnyShapeStyle(.secondary))
-                .frame(width: 48, height: 48).contentShape(.rect)
+            Image(systemName: isHearted ? "heart.fill" : "heart").font(.system(size: size))
+                .foregroundStyle(isHearted ? Palette.pink : Palette.textOnTint)
+                .frame(width: size * 2, height: size * 2).frame(minWidth: 44, minHeight: 44).contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Favorite")

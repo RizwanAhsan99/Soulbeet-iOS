@@ -47,6 +47,14 @@ final class Stage {
         try await settle()
     }
 
+    /// As after a restart: in the player, but not playing.
+    func load(song index: Int) {
+        let songs = core.answers.songs
+        var queue = PlayQueue()
+        queue.start(songs.map(\.id), at: index, shuffled: false)
+        services.player.restore(queue, songs: songs, position: 60)
+    }
+
     /// Waits until two pictures in a row are the same.
     func settle() async throws {
         var last: Data?
@@ -63,6 +71,22 @@ final class Stage {
         return UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
+    }
+
+    /// Scrolls the page in front to its end and tells how much of the page the bars cover there.
+    func coveredAtTheEnd() throws -> CGFloat {
+        func all(_ view: UIView) -> [UIView] { [view] + view.subviews.flatMap(all) }
+        let window = try #require(window)
+        let page = try #require(
+            all(window).compactMap { $0 as? UIScrollView }
+                .filter { $0.contentSize.height > $0.bounds.height && $0.window != nil && !$0.isHidden }.first)
+        // Lists learn the real size of their rows on the way.
+        for _ in 0..<10 {
+            page.contentOffset.y = page.contentSize.height + page.adjustedContentInset.bottom - page.bounds.height
+            page.layoutIfNeeded()
+        }
+        let end = page.convert(CGPoint(x: 0, y: page.contentSize.height), to: window).y
+        return window.bounds.height - end
     }
 
     /// Into the folder named by PICTURES_DIR, for looking at it.
@@ -124,6 +148,16 @@ struct ScreenPictures {
         try stage.save("\(area)-\(look)")
     }
 
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func bars(look: Look, size: DynamicTypeSize) async throws {
+        for (name, index) in [("song", 1), ("bright", 3)] {
+            let stage = try await Stage(look: look)
+            stage.load(song: index)
+            try await stage.show(MainScreen(account: stage.account), size: size)
+            try stage.save("bar-\(name)-\(look)-\(size)")
+        }
+    }
+
     @Test(arguments: Look.allCases)
     func collections(look: Look) async throws {
         let stage = try await Stage(look: look)
@@ -133,6 +167,19 @@ struct ScreenPictures {
             try await stage.show(MainScreen(account: stage.account, navigator: navigator))
             try stage.save("\(name)-\(look)")
         }
+    }
+
+    /// Under the bars, there must be room for the last row of a page.
+    @Test(arguments: Look.allCases, [Route.songs, .album(id: "album1")])
+    func theLastRowCanBeReached(look: Look, route: Route) async throws {
+        let stage = try await Stage(look: look)
+        stage.load(song: 1)
+        let navigator = Navigator()
+        navigator.open(route)
+        try await stage.show(MainScreen(account: stage.account, navigator: navigator), size: .accessibility3)
+        let covered = try stage.coveredAtTheEnd()
+        #expect(covered >= (look == .classic ? 150 : 130))
+        try stage.save("end-\(look)-\(route == .songs ? "songs" : "album")")
     }
 
     @Test func anotherLookKeepsTabAndPages() async throws {

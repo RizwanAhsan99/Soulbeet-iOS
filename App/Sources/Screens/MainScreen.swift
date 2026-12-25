@@ -35,6 +35,7 @@ struct MainScreen: View {
     @Environment(AppServices.self) private var services
     @State private var navigator: Navigator
     @State private var isShowingPlayer = false
+    @State private var tint: RGB?
 
     init(account: Account, navigator: Navigator = Navigator()) {
         self.account = account
@@ -48,11 +49,11 @@ struct MainScreen: View {
                     NavigationStack(path: Binding { navigator.path(of: area) } set: { navigator.setPath($0, of: area) }) {
                         firstPage(area).routes()
                     }
-                    .aboveTabs { isShowingPlayer = true }
+                    .aboveTabs(tint: tint) { isShowingPlayer = true }
                 }
             }
         }
-        .miniPlayer(isShown: services.player.queue.current != nil) { isShowingPlayer = true }
+        .miniPlayer(isShown: services.player.queue.current != nil && services.connection.settings.look == .glass) { isShowingPlayer = true }
         .sheet(isPresented: $isShowingPlayer) {
             NowPlayingScreen { route in
                 isShowingPlayer = false
@@ -70,6 +71,9 @@ struct MainScreen: View {
         .editQuestions(isInFront: !isShowingPlayer)
         .environment(navigator)
         .task { await services.libraryOpened() }
+        .task(id: services.player.currentSong?.coverArtId) {
+            tint = await services.artwork.tint(id: services.player.currentSong?.coverArtId)
+        }
         .task(id: services.sync.lastSync) { await services.libraryChanged() }
         // Another account starts at the top.
         .id(account)

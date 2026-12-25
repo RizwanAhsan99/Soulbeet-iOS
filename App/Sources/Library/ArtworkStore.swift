@@ -15,6 +15,7 @@ final class ArtworkStore {
     private var fetches: [String: Task<String?, Never>] = [:]
     /// Covers that failed. Without this, every scroll would ask for them again.
     private var missing: Set<String> = []
+    private var tints: [String: RGB] = [:]
     private var running = 0
     private var waiting: [CheckedContinuation<Void, Never>] = []
 
@@ -37,6 +38,16 @@ final class ArtworkStore {
         return image
     }
 
+    /// The color of the cover, for what is around it.
+    func tint(id: String?) async -> RGB? {
+        guard let id else { return nil }
+        if let tint = tints[id] { return tint }
+        guard let image = await image(id: id, points: 48, scale: 1) else { return nil }
+        let tint = mainColor(of: image.sample())
+        tints[id] = tint
+        return tint
+    }
+
     /// For a song that was downloaded, so that its covers are there without a connection too.
     func keepCovers(of song: FfiTrack, from library: LibraryStore) async {
         let album = song.albumId == nil ? nil : try? await library.album(id: song.albumId ?? "")?.album
@@ -52,6 +63,7 @@ final class ArtworkStore {
     private func reset(for core: any SessionCore) {
         followed = core
         images.removeAllObjects()
+        tints = [:]
         fetches = [:]
         missing = []
     }

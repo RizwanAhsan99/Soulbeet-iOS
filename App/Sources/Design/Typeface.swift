@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The text sizes of Soulbeet's Android app.
 enum TextRole: CaseIterable {
-    case display, titleLarge, title, body, small, mono, monoSmall
+    case display, titleLarge, title, body, small, tab, mono, monoSmall
 
     /// At the standard text size of the phone.
     var size: CGFloat {
@@ -13,7 +13,7 @@ enum TextRole: CaseIterable {
         case .title: 18
         case .body: 15
         case .small: 13
-        case .mono: 12
+        case .tab, .mono: 12
         case .monoSmall: 11
         }
     }
@@ -22,7 +22,7 @@ enum TextRole: CaseIterable {
         switch self {
         case .display, .titleLarge: .bold
         case .title, .monoSmall: .semibold
-        case .body, .mono: .medium
+        case .body, .tab, .mono: .medium
         case .small: .regular
         }
     }
@@ -37,7 +37,7 @@ enum TextRole: CaseIterable {
         case .title: .headline
         case .body: .body
         case .small: .footnote
-        case .mono: .caption1
+        case .tab, .mono: .caption1
         case .monoSmall: .caption2
         }
     }
@@ -47,7 +47,7 @@ enum TextRole: CaseIterable {
         case .display: -0.8
         case .titleLarge: -0.48
         case .title: -0.27
-        case .body, .small: 0
+        case .body, .small, .tab: 0
         case .mono: 0.24
         case .monoSmall: 0.55
         }

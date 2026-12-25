@@ -27,10 +27,12 @@ private struct PageTop<Actions: View>: ViewModifier {
     @ViewBuilder let actions: () -> Actions
     @Environment(AppServices.self) private var services
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.bottomRoom) private var room
 
     func body(content: Content) -> some View {
         let isClassic = services.connection.settings.look == .classic
         content
+            .safeAreaPadding(.bottom, kind == .sheet ? 0 : room)
             .page()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(isClassic || kind != .first ? .inline : .large)

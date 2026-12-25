@@ -9,6 +9,11 @@ enum Palette {
     static let surfaceHigh = Color(rgb: 0x26133D)
     static let surfaceHighest = Color(rgb: 0x321A4F)
 
+    /// The panel at the bottom of the Classic look, without a cover to color it.
+    static let panel = Color(rgb: 0x1B102B)
+    static let tab = Color(rgb: 0xC5BDD7)
+    static let openTab = Color(rgb: 0x9FFBDD)
+
     static let borderSubtle = Color(rgb: 0xD8C2F5, opacity: 0.08)
     static let border = Color(rgb: 0xD8C2F5, opacity: 0.14)
     static let borderStrong = Color(rgb: 0x4A2B6B)
