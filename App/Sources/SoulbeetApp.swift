@@ -10,7 +10,7 @@ struct SoulbeetApp: App {
             // Unit tests run inside the app. They must not open the real library.
             if NSClassFromString("XCTestCase") == nil { content }
         }
-        .onChange(of: phase, initial: true) { services.sync.screenChanged(isOnScreen: phase != .background) }
+        .onChange(of: phase, initial: true) { services.screenChanged(isOnScreen: phase != .background) }
         .onChange(of: services.session.state) { services.sync.sessionChanged() }
     }
 

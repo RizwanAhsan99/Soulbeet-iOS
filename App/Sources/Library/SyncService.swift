@@ -91,6 +91,7 @@ final class SyncService {
         guard result == .idle, case .signedIn = session.state else { return }
         lastSync = .now
         _ = try? await core.drainOutbox()
+        _ = try? await core.drainDiscoveryPlays()
     }
 
     private func connect() async throws {

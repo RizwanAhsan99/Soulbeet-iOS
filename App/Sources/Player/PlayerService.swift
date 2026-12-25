@@ -12,11 +12,20 @@ final class PlayerService {
         case loading, playing, paused
     }
 
+    enum Change {
+        /// Another song, or the same one again.
+        case song
+        case state, moved
+        /// The order, the songs in it, or the repeat mode.
+        case queue
+    }
+
     private(set) var queue = PlayQueue()
     private(set) var state = State.stopped {
         didSet {
             let isPlaying = state == .playing || state == .loading
             if sync.isPlaying != isPlaying { sync.isPlaying = isPlaying }
+            if state != oldValue { notify(.state) }
         }
     }
     private(set) var position = 0.0
@@ -39,6 +48,7 @@ final class PlayerService {
     private var wantsToPlay = false
     private var failuresInARow = 0
     private var hidingNotice: Task<Void, Never>?
+    @ObservationIgnored private var observers: [(Change) -> Void] = []
 
     private let session: SessionService
     private let sync: SyncService
@@ -64,6 +74,20 @@ final class PlayerService {
     var duration: Double { engineDuration ?? Double(currentSong?.durationSecs ?? 0) }
     private var engineDuration: Double? { current == nil ? nil : engine.duration }
 
+    func observe(_ action: @escaping (Change) -> Void) { observers.append(action) }
+    private func notify(_ change: Change) { for observer in observers { observer(change) } }
+
+    /// The next song, or the same one again. A second try to play a song is not a new play.
+    private func newPlay() {
+        position = 0
+        notify(.song)
+    }
+
+    private func queueChanged() {
+        notify(.queue)
+        prepareNext()
+    }
+
     // MARK: Controls
 
     func play(_ new: [FfiTrack], at index: Int, shuffled: Bool) async {
@@ -74,7 +98,20 @@ final class PlayerService {
         queue.repeatMode = repeatMode
         failuresInARow = 0
         wantsToPlay = true
+        newPlay()
         await start()
+    }
+
+    /// Brings back a saved queue, unless something plays already.
+    func restore(_ saved: PlayQueue, songs: [FfiTrack], position: Double) {
+        guard queue.current == nil else { return }
+        let repeatMode = queue.repeatMode
+        queue = saved
+        queue.repeatMode = repeatMode
+        self.songs = Dictionary(songs.map { ($0.id, $0) }) { first, _ in first }
+        newPlay()
+        self.position = position
+        state = .paused
     }
 
     func togglePlay() {
@@ -139,7 +176,7 @@ final class PlayerService {
 
     func move(fromOffsets source: IndexSet, toOffset target: Int) {
         queue.move(fromOffsets: source, toOffset: target)
-        prepareNext()
+        queueChanged()
     }
 
     func remove(_ id: UUID) {
@@ -150,18 +187,18 @@ final class PlayerService {
         } else if isCurrent {
             startSoon()
         } else {
-            prepareNext()
+            queueChanged()
         }
     }
 
     func setShuffled(_ on: Bool) {
         queue.setShuffled(on)
-        prepareNext()
+        queueChanged()
     }
 
     func setRepeatMode(_ mode: PlayQueue.RepeatMode) {
         queue.repeatMode = mode
-        prepareNext()
+        queueChanged()
     }
 
     private func add(_ new: [FfiTrack], _ change: (inout PlayQueue, [String]) -> Void) {
@@ -169,7 +206,9 @@ final class PlayerService {
         let wasEmpty = queue.current == nil
         songs.merge(new.map { ($0.id, $0) }) { $1 }
         change(&queue, new.map(\.id))
-        if wasEmpty { state = .paused } else { prepareNext() }
+        guard wasEmpty else { return queueChanged() }
+        newPlay()
+        state = .paused
     }
 
     /// Call after every sync.
@@ -180,7 +219,7 @@ final class PlayerService {
         songs.merge(found.map { ($0.id, $0) }) { $1 }
         // Songs added while the library answered are not in this answer.
         queue.keepOnly(Set(found.map(\.id)).union(Set(queue.entries.map(\.songID)).subtracting(ids)))
-        prepareNext()
+        queueChanged()
     }
 
     /// Stops and forgets everything.
@@ -191,10 +230,12 @@ final class PlayerService {
         upcoming = nil
         wantsToPlay = false
         engine.stop()
+        let repeatMode = queue.repeatMode
         queue = PlayQueue()
+        queue.repeatMode = repeatMode
         songs = [:]
-        position = 0
         tell(nil)
+        newPlay()
         state = .stopped
     }
 
@@ -216,7 +257,7 @@ final class PlayerService {
         upcomingTurn += 1
         current = upcoming
         self.upcoming = nil
-        position = 0
+        newPlay()
         state = .loading
         engine.skipToNext()
         engine.play()
@@ -224,7 +265,7 @@ final class PlayerService {
 
     /// The old song stops at once, and the new one follows when it is ready.
     private func startSoon() {
-        position = 0
+        newPlay()
         failuresInARow = 0
         Task { await start() }
     }
@@ -308,18 +349,23 @@ final class PlayerService {
         case .paused:
             pause()
         case .moved:
-            if current != nil { position = engine.position }
+            guard current != nil else { return }
+            position = engine.position
+            notify(.moved)
         case .started(let id):
             guard let upcoming, upcoming.id == id else { return }
             _ = queue.advance(isAutomatic: true)
             current = upcoming
             self.upcoming = nil
             upcomingTurn += 1
-            position = 0
+            newPlay()
         case .finished(let id):
             // With a prepared song, `started` follows.
             guard id == current?.id, upcoming == nil else { return }
-            if queue.advance(isAutomatic: true) == nil { end() } else { Task { await start() } ; state = .loading }
+            guard queue.advance(isAutomatic: true) != nil else { return end() }
+            newPlay()
+            state = .loading
+            Task { await start() }
         case .failed(let id):
             if let upcoming, upcoming.id == id {
                 if upcoming.isFallback {
@@ -355,7 +401,9 @@ final class PlayerService {
             return giveUp("Playback stopped. Three songs in a row could not be played.")
         }
         tell("Skipped “\(songs[attempt.entry.songID]?.title ?? "")”. It could not be played.")
-        if queue.advance(isAutomatic: false) == nil { end() } else { await start() }
+        guard queue.advance(isAutomatic: false) != nil else { return end() }
+        newPlay()
+        await start()
     }
 
     /// Stays at this song and place, for another try.
@@ -379,7 +427,7 @@ final class PlayerService {
         wantsToPlay = false
         engine.stop()
         if let first = queue.entries.first { queue.jump(to: first.id) }
-        position = 0
+        newPlay()
         state = .paused
     }
 }

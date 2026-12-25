@@ -29,6 +29,9 @@ final class SessionService {
     /// Whether the core has the account's details and its Navidrome address. It keeps them only in memory.
     private(set) var isConnected = false
 
+    /// Runs before the library closes for good, for example to stop the music.
+    @ObservationIgnored var beforeClosing: (@MainActor () async -> Void)?
+
     private var saved: SavedSession?
     private var isBusy = false
     private let store: SessionStore
@@ -151,6 +154,7 @@ final class SessionService {
         try store.save(leaving)
         saved = leaving
         state = .opening
+        await beforeClosing?()
         if let core {
             self.core = nil
             isConnected = false

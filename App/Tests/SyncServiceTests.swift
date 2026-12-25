@@ -57,7 +57,7 @@ final class SyncServiceTests {
         #expect(sync.lastSync == nil)
         await sync.syncNow()
         #expect(sync.status == .idle && sync.lastSync != nil)
-        #expect(journal.all == ["open alice old", "bootstrap", "navidrome", "sync", "drain waiting"])
+        #expect(journal.all == ["open alice old", "bootstrap", "navidrome", "sync", "drain waiting", "drain discovery"])
         await sync.syncNow()
         #expect(count("bootstrap") == 1 && count("sync") == 2)
     }
@@ -104,7 +104,7 @@ final class SyncServiceTests {
         #expect(sync.status == .offline && count("sync") == 0)
         core.answers.bootstrap = .success(.with(navidrome: .fake))
         await sync.syncNow()
-        #expect(sync.status == .idle && journal.all.suffix(4) == ["bootstrap", "navidrome", "sync", "drain waiting"])
+        #expect(sync.status == .idle && journal.all.suffix(5) == ["bootstrap", "navidrome", "sync", "drain waiting", "drain discovery"])
     }
 
     @Test(arguments: [
@@ -148,7 +148,7 @@ final class SyncServiceTests {
         await session.start()
         sync.screenChanged(isOnScreen: true)
         try await eventually { count("connect") == 1 }
-        #expect(journal.all.suffix(3) == ["sync", "drain waiting", "connect"])
+        #expect(journal.all.suffix(4) == ["sync", "drain waiting", "drain discovery", "connect"])
         sync.screenChanged(isOnScreen: false)
         try await eventually { journal.all.last == "disconnect" }
     }

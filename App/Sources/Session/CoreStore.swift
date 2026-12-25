@@ -34,6 +34,14 @@ protocol SessionCore: AnyObject, Sendable {
     func resolvePlaybackSource(trackId: String, profile: FfiAudioQualityProfile) async throws -> FfiPlaybackSource
     /// From the server, also when the song is on this phone.
     func resolveStreamSource(trackId: String, profile: FfiAudioQualityProfile) async throws -> FfiPlaybackSource
+    func savePlaybackSession(session: FfiPersistedPlaybackSession) async throws
+    func loadPlaybackSession() async throws -> FfiPersistedPlaybackSession?
+    /// Asks the server only when the phone does not know.
+    func classifyDiscovery(trackId: String) async throws -> Bool?
+    func discoveryHistorySync() -> FfiDiscoveryHistory?
+    func enqueueMutation(mutation: FfiOutboxMutation) async throws -> Int64
+    func enqueueDiscoveryPlay(play: FfiDiscoveryPlay) async throws -> Bool
+    func drainDiscoveryPlays() async throws -> Int64?
     func getOrFetchCoverArt(coverArtId: String, size: UInt32?) async throws -> String
 }
 

@@ -44,6 +44,7 @@ struct MainScreen: View {
             }
         }
         .environment(navigator)
+        .task { await services.libraryOpened() }
         .task(id: services.sync.lastSync) { await services.libraryChanged() }
         // Another account starts at the top.
         .id(account)

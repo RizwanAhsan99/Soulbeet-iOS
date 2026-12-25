@@ -32,6 +32,9 @@ final class FakeCore: SessionCore {
         var delays: [String: Int] = [:]
         /// Used up one by one, for any song.
         var sourceErrors: [FfiError] = []
+        var saved: FfiPersistedPlaybackSession?
+        var isDiscovery: Bool? = false
+        var history: FfiDiscoveryHistory?
     }
 
     let journal: Journal
@@ -154,6 +157,30 @@ final class FakeCore: SessionCore {
         if let error { throw error }
         let format = if case .customTranscode(let format, let rate) = profile { "\(format)\(rate)" } else { "original" }
         return .streamUrl(url: "https://example.com/\(id)/\(format)", format: format, bitRate: nil, headers: [])
+    }
+
+    func savePlaybackSession(session: FfiPersistedPlaybackSession) async throws {
+        journal.add("save \(session.queueTrackIds.joined()) \(session.currentIndex) \(session.positionMs)")
+        state.withLock { $0.saved = session }
+    }
+
+    func loadPlaybackSession() async throws -> FfiPersistedPlaybackSession? { answers.saved }
+    func classifyDiscovery(trackId: String) async throws -> Bool? { answers.isDiscovery }
+    func discoveryHistorySync() -> FfiDiscoveryHistory? { answers.history }
+
+    func enqueueMutation(mutation: FfiOutboxMutation) async throws -> Int64 {
+        if case .scrobble(let id, let submission, _) = mutation { journal.add("play \(id) \(submission)") }
+        return 1
+    }
+
+    func enqueueDiscoveryPlay(play: FfiDiscoveryPlay) async throws -> Bool {
+        journal.add("discovery play \(play.songId)")
+        return true
+    }
+
+    func drainDiscoveryPlays() async throws -> Int64? {
+        journal.add("drain discovery")
+        return nil
     }
 
     private let fetching = Mutex((now: 0, most: 0))

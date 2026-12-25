@@ -20,6 +20,39 @@ struct PlayQueue: Equatable {
     var isShuffled: Bool { original != nil }
     var current: Entry? { currentIndex.map { entries[$0] } }
 
+    // MARK: Saving
+
+    /// As the core keeps it: the original order, and the playing order as places in it.
+    var saved: (songIDs: [String], currentIndex: Int, shuffleOrder: [Int]) {
+        guard let original else { return (entries.map(\.songID), currentIndex ?? 0, []) }
+        let songs = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0.songID) })
+        let places = Dictionary(uniqueKeysWithValues: original.enumerated().map { ($1, $0) })
+        let order = entries.map { places[$0.id] ?? 0 }
+        return (original.compactMap { songs[$0] }, currentIndex.map { order[$0] } ?? 0, order)
+    }
+
+    /// Nil without any song that is left. When the current song is gone, the next one takes its place.
+    static func restored(
+        songIDs: [String], currentIndex: Int, shuffleOrder: [Int], keeping: Set<String>
+    ) -> (queue: PlayQueue, isSameSong: Bool)? {
+        guard !songIDs.isEmpty else { return nil }
+        let isOrder = shuffleOrder.count == songIDs.count && Set(shuffleOrder) == Set(songIDs.indices)
+        let order = isOrder ? shuffleOrder : Array(songIDs.indices)
+        let current = min(max(currentIndex, 0), songIDs.count - 1)
+        let start = order.firstIndex(of: current) ?? 0
+        let isLeft = { (place: Int) in keeping.contains(songIDs[place]) }
+        guard let playing = order[start...].first(where: isLeft) ?? order[..<start].last(where: isLeft) else { return nil }
+
+        let all = songIDs.map(Entry.init)
+        var queue = PlayQueue()
+        queue.entries = order.filter(isLeft).map { all[$0] }
+        if isOrder { queue.original = songIDs.indices.filter(isLeft).map { all[$0].id } }
+        queue.currentIndex = queue.entries.firstIndex { $0.id == all[playing].id }
+        return (queue, playing == current)
+    }
+
+    // MARK: Changes
+
     /// Shuffled, it begins with any song.
     mutating func start(_ songIDs: [String], at index: Int, shuffled: Bool) {
         entries = songIDs.map(Entry.init)
