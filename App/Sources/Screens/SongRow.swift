@@ -49,6 +49,7 @@ struct SongRow: View {
     let play: () -> Void
     @Environment(AppServices.self) private var services
     @Environment(Navigator.self) private var navigator
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         let isDimmed = services.isOutOfReach(song)
@@ -71,7 +72,7 @@ struct SongRow: View {
                         Button("Go to Artist", systemImage: "music.mic") { navigator.open(.artist(id: id)) }
                     }
                 } label: {
-                    Image(systemName: "ellipsis").foregroundStyle(.secondary).frame(width: 36, height: 44)
+                    Image(systemName: "ellipsis").font(.system(size: 17)).foregroundStyle(.secondary).frame(width: 36, height: 44)
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -81,24 +82,31 @@ struct SongRow: View {
     }
 
     private var content: some View {
-        HStack(spacing: 12) {
+        // Large text needs the whole width.
+        let isLarge = textSize.isAccessibilitySize
+        return HStack(spacing: 12) {
             switch lead {
-            case .cover: CoverView(id: song.coverArtId, side: 44)
+            case .cover: if !isLarge { CoverView(id: song.coverArtId, side: 44) }
             case .number(let number):
                 Text(number.map { "\($0)" } ?? "").monospacedDigit().foregroundStyle(.secondary).frame(minWidth: 24)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(song.title).lineLimit(2)
+                Text(song.title).lineLimit(isLarge ? 4 : 2)
                 HStack(spacing: 6) {
                     if song.isDiscovery { DiscoveryLabel() }
-                    Text(song.artistName).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    Text(song.artistName).font(.subheadline).foregroundStyle(.secondary).lineLimit(isLarge ? 2 : 1)
                 }
+                if isLarge { length }
             }
             Spacer(minLength: 0)
-            Text(playingTime(song.durationSecs)).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
-                .accessibilityLabel(spokenTime(song.durationSecs))
+            if !isLarge { length }
         }
         .contentShape(.rect)
+    }
+
+    private var length: some View {
+        Text(playingTime(song.durationSecs)).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+            .accessibilityLabel(spokenTime(song.durationSecs))
     }
 }
 
@@ -127,6 +135,8 @@ struct QueueActions: View {
         }
     }
 }
+
+func songCount(_ count: Int) -> String { count == 1 ? "1 song" : "\(count) songs" }
 
 func playingTime(_ seconds: Int64) -> String {
     Duration.seconds(seconds).formatted(.time(pattern: seconds >= 3600 ? .hourMinuteSecond : .minuteSecond))

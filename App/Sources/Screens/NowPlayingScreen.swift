@@ -6,6 +6,7 @@ struct NowPlayingScreen: View {
     let open: (Route) -> Void
     @Environment(AppServices.self) private var services
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var isShowingQueue = false
 
     var body: some View {
@@ -15,9 +16,10 @@ struct NowPlayingScreen: View {
                 VStack(spacing: 24) {
                     CoverView(
                         id: player.currentSong?.coverArtId,
-                        side: max(0, min(space.size.width - 64, space.size.height * 0.48)))
+                        side: max(0, min(space.size.width - 64, space.size.height * (textSize.isAccessibilitySize ? 0.2 : 0.48))))
                     if let song = player.currentSong { links(song) }
-                    ProgressSlider()
+                    // A new song ends a drag that began in the one before.
+                    ProgressBar().id(player.queue.current?.id)
                     controls
                     modes
                 }
@@ -28,8 +30,12 @@ struct NowPlayingScreen: View {
         }
         .overlay(alignment: .bottom) { NoticeView().animation(.default, value: player.notice) }
         .overlay(alignment: .topTrailing) {
-            Button("Close", systemImage: "chevron.down") { dismiss() }
-                .labelStyle(.iconOnly).font(.body.weight(.semibold)).padding(20)
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.down").font(.system(size: 17, weight: .semibold)).frame(width: 48, height: 48)
+                    .contentShape(.rect)
+            }
+            .accessibilityLabel("Close")
+            .padding(4)
         }
         .presentationDragIndicator(.visible)
         .sheet(isPresented: $isShowingQueue) { QueueScreen() }
@@ -52,18 +58,20 @@ struct NowPlayingScreen: View {
         }
         .buttonStyle(.plain)
         .multilineTextAlignment(.center)
-        .lineLimit(3)
+        .lineLimit(textSize.isAccessibilitySize ? 2 : 3)
+        // Any larger, and the buttons would leave the screen.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 
     private var controls: some View {
         HStack(spacing: 36) {
             Button { services.player.previous() } label: {
-                Image(systemName: "backward.fill").font(.system(size: 28)).frame(width: 52, height: 52)
+                Image(systemName: "backward.fill").font(.system(size: 28)).frame(width: 52, height: 52).contentShape(.rect)
             }
             .accessibilityLabel("Previous")
             PlayPauseButton(size: 40)
             Button { services.player.next() } label: {
-                Image(systemName: "forward.fill").font(.system(size: 28)).frame(width: 52, height: 52)
+                Image(systemName: "forward.fill").font(.system(size: 28)).frame(width: 52, height: 52).contentShape(.rect)
             }
             .accessibilityLabel("Next")
         }
@@ -121,41 +129,57 @@ extension Image {
     }
 }
 
-private struct ProgressSlider: View {
+func scrubTarget(at x: Double, width: Double, length: Double) -> Double {
+    width > 0 ? min(max(x / width, 0), 1) * length : 0
+}
+
+/// Not a `Slider`: on iOS 27 that does not report when the finger lets go.
+private struct ProgressBar: View {
     @Environment(AppServices.self) private var services
-    /// Where the finger is. The music moves when it lets go.
-    @State private var dragged: Double?
+    /// Where the finger is. The music moves when it lets go. Resets itself, even if iOS cancels the touch.
+    @GestureState private var dragged: Double?
 
     var body: some View {
         let player = services.player
         let length = max(player.duration, 1)
         let shown = min(dragged ?? player.position, length)
-        VStack(spacing: 4) {
-            Slider(value: Binding { shown } set: { dragged = $0 }, in: 0...length) { isEditing in
-                if isEditing {
-                    dragged = player.position
-                } else if let target = dragged {
-                    player.seek(to: target)
-                    dragged = nil
+        VStack(spacing: 0) {
+            GeometryReader { space in
+                let width = space.size.width
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.quaternary)
+                    Capsule().fill(dragged == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
+                        .frame(width: width * shown / length)
                 }
+                .frame(height: dragged == nil ? 7 : 12)
+                .frame(maxHeight: .infinity)
+                .contentShape(.rect)
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .updating($dragged) { touch, dragged, _ in
+                            dragged = scrubTarget(at: touch.location.x, width: width, length: length)
+                        }
+                        .onEnded { player.seek(to: scrubTarget(at: $0.location.x, width: width, length: length)) }
+                )
+                .animation(.snappy(duration: 0.2), value: dragged == nil)
             }
-            .accessibilityLabel("Position")
-            .accessibilityValue("\(spokenTime(Int64(shown))) of \(spokenTime(Int64(length)))")
-            .accessibilityAdjustableAction { direction in
-                switch direction {
-                case .increment: player.seek(to: player.position + 10)
-                case .decrement: player.seek(to: player.position - 10)
-                @unknown default: break
-                }
-            }
+            .frame(height: 44)
             HStack {
                 Text(playingTime(Int64(shown)))
                 Spacer()
                 Text(playingTime(Int64(player.duration)))
             }
             .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-            .accessibilityHidden(true)
         }
-        .onChange(of: player.queue.current?.id) { dragged = nil }
+        .accessibilityElement()
+        .accessibilityLabel("Position")
+        .accessibilityValue("\(spokenTime(Int64(shown))) of \(spokenTime(Int64(length)))")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: player.seek(to: player.position + 10)
+            case .decrement: player.seek(to: player.position - 10)
+            @unknown default: break
+            }
+        }
     }
 }

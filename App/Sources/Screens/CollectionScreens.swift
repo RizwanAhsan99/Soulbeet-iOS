@@ -135,7 +135,7 @@ struct PlaylistsScreen: View {
                         CoverView(id: playlist.coverArtId, side: 56, icon: "music.note.list")
                         VStack(alignment: .leading, spacing: 2) {
                             Text(playlist.name)
-                            Text("\(playlist.songCount) songs").font(.subheadline).foregroundStyle(.secondary)
+                            Text(songCount(Int(playlist.songCount))).font(.subheadline).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -184,9 +184,12 @@ struct PlayButtons: View {
     let songs: [FfiTrack]
     var hasMenu = false
     @Environment(AppServices.self) private var services
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        HStack(spacing: 12) {
+        let layout =
+            textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
+        layout {
             Button { services.play(songs) } label: {
                 Label("Play", systemImage: "play.fill").frame(maxWidth: .infinity)
             }
