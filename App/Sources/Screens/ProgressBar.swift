@@ -5,7 +5,7 @@ func scrubTarget(at x: Double, width: Double, length: Double) -> Double {
 }
 
 /// Not a `Slider`: on iOS 27 that does not report when the finger lets go.
-struct ProgressBar: View {
+struct ProgressBar<Middle: View>: View {
     enum Style {
         /// In Now Playing, with the times below.
         case page
@@ -13,7 +13,9 @@ struct ProgressBar: View {
         case panel
     }
 
-    var style = Style.page
+    let style: Style
+    /// Between the two times.
+    let middle: Middle
     @Environment(AppServices.self) private var services
     /// Where the finger is. The music moves when it lets go. Resets itself, even if iOS cancels the touch.
     @GestureState private var dragged: Double?
@@ -45,25 +47,45 @@ struct ProgressBar: View {
                 .animation(.snappy(duration: 0.2), value: dragged == nil)
             }
             .frame(height: style == .page ? 44 : 28)
-            if style == .page {
-                HStack {
-                    Text(playingTime(Int64(shown)))
-                    Spacer()
-                    Text(playingTime(Int64(player.duration)))
+            .accessibilityElement()
+            .accessibilityLabel("Position")
+            .accessibilityValue("\(spokenTime(Int64(shown))) of \(spokenTime(Int64(length)))")
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: player.seek(to: player.position + 10)
+                case .decrement: player.seek(to: player.position - 10)
+                @unknown default: break
                 }
+            }
+            if style == .page {
+                let times = [playingTime(Int64(shown)), playingTime(Int64(player.duration))]
+                ViewThatFits(in: .horizontal) {
+                    // The times weigh the same, so that the middle does not move with them.
+                    HStack(spacing: 8) {
+                        time(times[0], widest: times[1], .leading)
+                        Spacer(minLength: 0)
+                        middle
+                        Spacer(minLength: 0)
+                        time(times[1], widest: times[1], .trailing)
+                    }
+                    VStack(spacing: 4) {
+                        HStack {
+                            Text(times[0])
+                            Spacer()
+                            Text(times[1])
+                        }
+                        .accessibilityHidden(true)
+                        middle
+                    }
+                }
+                .lineLimit(1)
                 .role(.mono).foregroundStyle(Palette.textOnTint)
             }
         }
-        .accessibilityElement()
-        .accessibilityLabel("Position")
-        .accessibilityValue("\(spokenTime(Int64(shown))) of \(spokenTime(Int64(length)))")
-        .accessibilityAdjustableAction { direction in
-            switch direction {
-            case .increment: player.seek(to: player.position + 10)
-            case .decrement: player.seek(to: player.position - 10)
-            @unknown default: break
-            }
-        }
+    }
+
+    private func time(_ text: String, widest: String, _ alignment: Alignment) -> some View {
+        Text(widest).hidden().overlay(alignment: alignment) { Text(text).fixedSize() }.accessibilityHidden(true)
     }
 
     private var lineHeight: CGFloat {
@@ -81,5 +103,21 @@ struct ProgressBar: View {
             .fixedSize()
             .frame(width: 80)
             .offset(x: min(max(x - 40, 0), max(width - 80, 0)), y: -40)
+    }
+}
+
+extension ProgressBar {
+    /// In Now Playing.
+    init(@ViewBuilder middle: () -> Middle) {
+        style = .page
+        self.middle = middle()
+    }
+}
+
+extension ProgressBar where Middle == EmptyView {
+    /// In the panel at the bottom.
+    init() {
+        style = .panel
+        middle = EmptyView()
     }
 }

@@ -42,6 +42,15 @@ struct RevisionsTests {
         #expect(answers == [false, true, false, false, true])
     }
 
+    @Test func newsForTheInboxCountsOnce() {
+        var known = Revisions()
+        _ = known.connected(epoch: "a", numbers(5))
+        var answers = [known.inboxConnected(epoch: "a", 5), known.inboxConnected(epoch: "a", 5)]
+        answers += [5, 6, 6, 7].map { known.inboxChanged(number: $0) }
+        answers += [known.inboxConnected(epoch: "a", 7), known.inboxConnected(epoch: "b", 1), known.inboxChanged(number: 2)]
+        #expect(answers == [true, false, false, true, false, true, false, true, true])
+    }
+
     @Test func ignoresAreasOutsideTheLibrary() {
         var known = Revisions()
         let answers = ["notifications", "new"].map { known.changed(area: $0, number: 99) }

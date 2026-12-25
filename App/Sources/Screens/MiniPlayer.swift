@@ -27,6 +27,8 @@ struct PlayPauseButton: View {
 /// The song that plays and its buttons, for the bars of both looks.
 struct PlayerRow: View {
     let coverSide: CGFloat
+    /// Only the song and its play button, between the circles of the shrunk bar.
+    var isShort = false
     let open: () -> Void
     @Environment(AppServices.self) private var services
 
@@ -48,9 +50,10 @@ struct PlayerRow: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityHint("Opens Now Playing")
-            if let song = player.currentSong { HeartButton(song: song, size: 20) }
+            if !isShort, let song = player.currentSong { HeartButton(song: song, size: 20) }
             PlayPauseButton(size: 20)
-            if let song = player.currentSong, services.edits.pick(for: song) != nil {
+            if isShort {
+            } else if let song = player.currentSong, services.edits.pick(for: song) != nil {
                 // Every song starts its own wait, so that two quick taps drop one song only.
                 DropButton(song: song).id(song.id)
             } else {
@@ -67,10 +70,22 @@ struct PlayerRow: View {
     }
 }
 
-/// For the bar that iOS keeps above the tabs.
 private struct GlassPlayer: View {
+    var isShort = false
     let open: () -> Void
-    var body: some View { PlayerRow(coverSide: 32, open: open).padding(.leading, 14).padding(.trailing, 10) }
+
+    var body: some View {
+        PlayerRow(coverSide: isShort ? 28 : 32, isShort: isShort, open: open)
+            .padding(.leading, isShort ? 10 : 14).padding(.trailing, isShort ? 4 : 10)
+    }
+}
+
+/// In the bar that iOS keeps above its tabs, or between them while they are shrunk.
+@available(iOS 26, *)
+private struct AccessoryPlayer: View {
+    let open: () -> Void
+    @Environment(\.tabViewBottomAccessoryPlacement) private var placement
+    var body: some View { GlassPlayer(isShort: placement == .inline, open: open) }
 }
 
 /// What the player wants to say. VoiceOver reads it from `MainScreen`.
@@ -114,7 +129,7 @@ extension View {
     @ViewBuilder
     func miniPlayer(isShown: Bool, open: @escaping () -> Void) -> some View {
         if #available(iOS 26.1, *) {
-            tabViewBottomAccessory(isEnabled: isShown) { GlassPlayer(open: open) }
+            tabViewBottomAccessory(isEnabled: isShown) { AccessoryPlayer(open: open) }
         } else {
             self
         }

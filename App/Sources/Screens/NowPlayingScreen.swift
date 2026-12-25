@@ -1,6 +1,9 @@
 import SoulbeetCore
 import SwiftUI
 
+/// Smaller while the music is paused.
+func coverScale(isActive: Bool, reducesMotion: Bool) -> CGFloat { isActive || reducesMotion ? 1 : 0.73 }
+
 struct NowPlayingScreen: View {
     /// The color of the cover.
     let tint: RGB?
@@ -9,7 +12,9 @@ struct NowPlayingScreen: View {
     @Environment(AppServices.self) private var services
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
     @State private var isShowingQueue = false
+    @State private var isShowingLyrics = false
 
     var body: some View {
         let player = services.player
@@ -22,14 +27,16 @@ struct NowPlayingScreen: View {
                     VStack(spacing: 0) {
                         CoverView(
                             id: player.currentSong?.coverArtId,
-                            side: max(0, min(space.size.width - 48, space.size.height * (textSize.isAccessibilitySize ? 0.25 : isPick ? 0.32 : 0.42))),
+                            side: max(0, min(space.size.width - 48, space.size.height * (textSize.isAccessibilitySize ? 0.25 : isPick ? 0.36 : 0.48))),
                             corner: Corner.lg
                         )
                         .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
+                        .scaleEffect(coverScale(isActive: player.isActive, reducesMotion: reducesMotion))
+                        .animation(.spring(duration: 0.45, bounce: 0.2), value: player.isActive)
                         Spacer(minLength: 12)
                         if let song = player.currentSong { about(song) }
                         // A new song ends a drag that began in the one before.
-                        ProgressBar().id(player.queue.current?.id)
+                        ProgressBar { if let song = player.currentSong { tags(song) } }.id(player.queue.current?.id)
                         Spacer(minLength: 8)
                         if let song = player.currentSong {
                             opinion(song, isPick: isPick)
@@ -39,7 +46,7 @@ struct NowPlayingScreen: View {
                         Spacer(minLength: 12)
                         controls
                         Spacer(minLength: 8)
-                        queueButton
+                        pages
                     }
                     .padding(.horizontal, 24).padding(.top, 4).padding(.bottom, 8)
                     .frame(maxWidth: .infinity, minHeight: space.size.height)
@@ -55,9 +62,10 @@ struct NowPlayingScreen: View {
             .ignoresSafeArea()
         }
         .overlay(alignment: .bottom) { NoticeView() }
-        .editQuestions(isInFront: !isShowingQueue)
+        .editQuestions(isInFront: !isShowingQueue && !isShowingLyrics)
         .presentationDragIndicator(.visible)
         .sheet(isPresented: $isShowingQueue) { QueueScreen() }
+        .sheet(isPresented: $isShowingLyrics) { LyricsScreen() }
         .onChange(of: player.queue.current == nil) { if player.queue.current == nil { dismiss() } }
     }
 
@@ -83,32 +91,32 @@ struct NowPlayingScreen: View {
         // High enough to tap, with the two texts close together.
         VStack(alignment: .leading, spacing: 2) {
             Button { song.albumId.map { open(.album(id: $0)) } } label: {
-                Text(song.title).role(.titleLarge).foregroundStyle(Palette.text)
+                ScrollingText(song.title, role: .titleLarge).foregroundStyle(Palette.text)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .bottomLeading).contentShape(.rect)
             }
             .disabled(song.albumId == nil)
             .accessibilityHint("Opens the album")
             Button { song.artistId.map { open(.artist(id: $0, albumID: song.albumId)) } } label: {
-                Text(song.albumName.isEmpty ? song.artistName : "\(song.artistName) · \(song.albumName)")
-                    .role(.body).foregroundStyle(Palette.textOnTint)
+                ScrollingText(song.artistName, role: .body).foregroundStyle(Palette.textOnTint)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .topLeading).contentShape(.rect)
             }
             .disabled(song.artistId == nil)
             .accessibilityHint("Opens the artist")
-            HStack(spacing: 6) {
-                if services.downloads.songIDs.contains(song.id) {
-                    Tag(text: "DOWNLOADED", color: Palette.green, fill: Palette.greenSurface).accessibilityLabel("Downloaded")
-                }
-                if song.isDiscovery { DiscoveryLabel(song: song) }
-            }
-            // Into the room below the short line above.
-            .padding(.top, textSize.isAccessibilitySize ? 0 : -14)
         }
         .buttonStyle(.plain)
         .multilineTextAlignment(.leading)
-        .lineLimit(2)
         // Any larger, and the buttons would leave the screen.
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+    }
+
+    private func tags(_ song: FfiTrack) -> some View {
+        HStack(spacing: 6) {
+            if services.downloads.songIDs.contains(song.id) {
+                Tag(text: "DOWNLOADED", color: Palette.green, fill: Palette.greenSurface).accessibilityLabel("Downloaded")
+            }
+            if song.isDiscovery { DiscoveryLabel(song: song) }
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
 
     /// Favorite & Keep takes the place of the heart while a song waits for a decision.
@@ -167,20 +175,35 @@ struct NowPlayingScreen: View {
         .padding(.horizontal, -8)
     }
 
-    private var queueButton: some View {
-        Button { isShowingQueue = true } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "list.bullet").font(.system(size: 15, weight: .medium))
-                Text("Queue").role(.small, weight: .semibold)
-                Text(songCount(services.player.queue.entries.count)).role(.mono)
+    /// What opens over the player.
+    private var pages: some View {
+        let count = songCount(services.player.queue.entries.count)
+        return HStack(spacing: 0) {
+            Button { isShowingLyrics = true } label: { pageLabel("Lyrics", icon: "quote.bubble") }
+            Button { isShowingQueue = true } label: {
+                ViewThatFits(in: .horizontal) {
+                    pageLabel("Queue", icon: "list.bullet", detail: count)
+                    pageLabel("Queue", icon: "list.bullet")
+                }
             }
-            .foregroundStyle(Palette.textOnTint)
-            .padding(.horizontal, 16)
-            .frame(minHeight: 44)
-            .contentShape(.rect)
+            .accessibilityLabel("Queue")
+            .accessibilityValue(count)
         }
         .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
+        // Side by side, there is no room for more.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+    }
+
+    private func pageLabel(_ title: String, icon: String, detail: String? = nil) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon).font(.system(size: 15, weight: .medium))
+            Text(title).role(.small, weight: .semibold)
+            if let detail { Text(detail).role(.mono) }
+        }
+        .lineLimit(1)
+        .foregroundStyle(Palette.textOnTint)
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .contentShape(.rect)
     }
 }
 

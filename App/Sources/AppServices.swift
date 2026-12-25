@@ -17,12 +17,19 @@ final class AppServices {
     let edits: EditService
     let discoveryPlays: DiscoveryPlays
     let recorder: ListenRecorder
+    let transfers: TransferStore
+    let inbox: Inbox
+    let activity: ServerActivity
+    let lyrics: LyricsStore
     private let keeper: QueueKeeper
     private let controls: SystemControls
 
     private var hasSongs = false
 
-    init(session: SessionService = SessionService(), settings: AppSettings = AppSettings(defaults: .standard)) {
+    init(
+        session: SessionService = SessionService(), settings: AppSettings = AppSettings(defaults: .standard),
+        engine: any AudioEngine = QueueEngine()
+    ) {
         self.session = session
         let connection = Connection(settings: settings)
         self.connection = connection
@@ -32,9 +39,20 @@ final class AppServices {
         library = LibraryStore { session.core }
         artwork = ArtworkStore { session.core }
         discoveryPlays = DiscoveryPlays { session.core }
+        let transfers = TransferStore { session.core }
+        self.transfers = transfers
+        sync.onTransfers = { transfers.received($0) }
+        let inbox = Inbox(connection: connection) { session.core }
+        self.inbox = inbox
+        let reader = ServerReader(session: session, connection: connection)
+        let activity = ServerActivity(reader: reader)
+        self.activity = activity
+        let lyrics = LyricsStore(reader: reader)
+        self.lyrics = lyrics
+        sync.onInboxChanged = { Task { await inbox.refresh() } }
         let downloads = DownloadService(session: session, connection: connection, library: library)
         self.downloads = downloads
-        player = PlayerService(session: session, sync: sync, library: library, connection: connection)
+        player = PlayerService(session: session, sync: sync, library: library, connection: connection, engine: engine)
         edits = EditService(library: library, tell: { [player] in player.tell($0) }) { session.core }
         edits.onDropped = { [player] id in
             player.forget(id)
@@ -52,6 +70,10 @@ final class AppServices {
         player.isDownloaded = { downloads.songIDs.contains($0) }
         follow({ connection.isOnline }) { isOnline in if isOnline { sync.syncSoon() } }
         session.beforeClosing = { [keeper, edits, recorder] in
+            transfers.close()
+            inbox.close()
+            activity.close()
+            lyrics.close()
             // The last changes can still go out, and the next account must be able to sign in.
             if connection.settings.isOfflineOnly { sync.setOfflineOnly(false) }
             await edits.close()
@@ -169,7 +191,11 @@ final class AppServices {
     }
 
     /// Call when a library was opened.
-    func libraryOpened() async { await keeper.restore() }
+    func libraryOpened() async {
+        await keeper.restore()
+        await transfers.refresh()
+        await inbox.refresh()
+    }
 
     /// Call at the start and after every sync.
     func libraryChanged() async {

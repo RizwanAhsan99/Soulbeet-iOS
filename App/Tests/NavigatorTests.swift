@@ -4,8 +4,13 @@ import Testing
 
 @MainActor
 struct NavigatorTests {
-    @Test func tabsStandInAndroidsOrder() {
-        #expect(Navigator.Area.allCases == [.home, .discover, .search, .library])
+    @Test func searchStandsApartInLiquidGlass() {
+        #expect(Navigator.Area.order(in: .glass) == [.home, .discover, .library, .activity, .search])
+        #expect(Navigator.Area.order(in: .classic) == [.home, .discover, .search, .library, .activity])
+    }
+
+    @Test func everyTabIsInBothLooks() {
+        for look in Look.allCases { #expect(Set(Navigator.Area.order(in: look)) == Set(Navigator.Area.allCases)) }
     }
 
     @Test func theOpenTabGoesBackToItsFirstPage() {

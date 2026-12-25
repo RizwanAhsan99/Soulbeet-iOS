@@ -4,6 +4,8 @@ import SoulbeetCore
 struct Revisions {
     private var epoch: String?
     private var numbers: [String: UInt64] = [:]
+    private var inboxEpoch: String?
+    private var inbox: UInt64 = 0
     private static let areas: Set = ["library", "playlists", "curation", "mixes", "discovery", "settings"]
 
     /// Whether anything changed since the last connection. The counters start again with the server.
@@ -17,6 +19,22 @@ struct Revisions {
             numbers = new
         }
         return epoch != self.epoch || new.contains { $0.value > numbers[$0.key] ?? 0 }
+    }
+
+    /// The same for notifications, which are not part of the library.
+    mutating func inboxConnected(epoch: String, _ number: UInt64) -> Bool {
+        defer {
+            inboxEpoch = epoch
+            inbox = number
+        }
+        return epoch != inboxEpoch || number > inbox
+    }
+
+    /// Two announcements can come for one notification.
+    mutating func inboxChanged(number: UInt64) -> Bool {
+        guard number > inbox else { return false }
+        inbox = number
+        return true
     }
 
     /// Whether this announcement is new and about the library.

@@ -120,12 +120,15 @@ struct CoreStoreTests {
         try await store(in: old).open(session).shutdown()
         var database: OpaquePointer?
         try #require(sqlite3_open(old.appending(path: "Soulbeet/library.sqlite").path, &database) == SQLITE_OK)
+        // Closing does not wait for every background task of the core.
+        sqlite3_busy_timeout(database, 5_000)
         let row = """
             INSERT INTO cover_art_cache
             (cover_art_id, local_path, content_type, size_bytes, downloaded_at, last_accessed_at)
             VALUES ('c', 'Artwork/x.jpg', 'image/jpeg', 5, 0, 0);
             """
-        #expect(sqlite3_exec(database, row, nil, nil, nil) == SQLITE_OK)
+        let result = sqlite3_exec(database, row, nil, nil, nil)
+        #expect(result == SQLITE_OK, "\(result)")
         sqlite3_close(database)
 
         try files.moveItem(at: old, to: new)

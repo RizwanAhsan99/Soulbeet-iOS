@@ -12,7 +12,7 @@ struct SignedIn: Equatable {
 }
 
 enum SignInError: Error, Equatable {
-    case badAddress, wrongPassword, mustChangePassword, noMusicServer, notSoulbeet, sessionEnded, codeNotAccepted
+    case badAddress, wrongPassword, mustChangePassword, noMusicServer, notSoulbeet, sessionEnded, codeNotAccepted, notOffered
     /// Browser sign-in failed, with the server's code for it.
     case browser(String)
     /// The address leads to another host, or from HTTPS to HTTP.
@@ -78,6 +78,14 @@ struct SignInClient {
         return try answer.session()
     }
 
+    /// The answer of an address that only reads.
+    func get(_ path: String, query: [URLQueryItem], token: String) async throws -> Data {
+        let answer = try await send("GET", path, query: query, token: token)
+        if answer.status == 401 { throw SignInError.sessionEnded }
+        try answer.expectSuccess()
+        return answer.body
+    }
+
     /// Ends the session on the server, so a copy of it stops working too.
     func signOut(token: String) async throws {
         try await send("POST", "api/auth/logout", token: token).expectSuccess()
@@ -105,9 +113,9 @@ struct SignInClient {
     }
 
     private func send(
-        _ method: String, _ path: String, fields: [String: String?] = [:], token: String? = nil
+        _ method: String, _ path: String, query: [URLQueryItem] = [], fields: [String: String?] = [:], token: String? = nil
     ) async throws -> Answer {
-        var request = URLRequest(url: server.appending(path: path), timeoutInterval: 30)
+        var request = URLRequest(url: address(path, query), timeoutInterval: 30)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if method == "POST" {
@@ -123,6 +131,17 @@ struct SignInClient {
         let (body, response) = try await session.data(for: request, delegate: RedirectRule(request: request))
         guard let response = response as? HTTPURLResponse else { throw SignInError.notSoulbeet }
         return try Answer(response: response, body: body)
+    }
+}
+
+extension SignInClient {
+    fileprivate func address(_ path: String, _ query: [URLQueryItem]) -> URL {
+        let address = server.appending(path: path)
+        guard !query.isEmpty, var parts = URLComponents(url: address, resolvingAgainstBaseURL: false) else { return address }
+        parts.queryItems = query
+        // The system leaves a plus as it is, and the server would read a space.
+        parts.percentEncodedQuery = parts.percentEncodedQuery?.replacing("+", with: "%2B")
+        return parts.url ?? address
     }
 }
 

@@ -13,8 +13,17 @@ enum Route: Hashable {
 @MainActor
 @Observable
 final class Navigator {
-    /// In the order of Soulbeet's Android app.
-    enum Area: CaseIterable { case home, discover, search, library }
+    enum Area: CaseIterable {
+        case home, discover, search, library, activity
+
+        /// In Liquid Glass, search stands apart at the end. Classic has the order of Soulbeet's website.
+        static func order(in look: Look) -> [Area] {
+            switch look {
+            case .glass: [.home, .discover, .library, .activity, .search]
+            case .classic: [.home, .discover, .search, .library, .activity]
+            }
+        }
+    }
     private(set) var area = Area.home
     private var paths: [Area: [Route]] = [:]
 
@@ -44,17 +53,20 @@ struct MainScreen: View {
     }
 
     var body: some View {
+        let look = services.connection.settings.look
         TabView(selection: Binding { navigator.area } set: { navigator.select($0) }) {
-            ForEach(Navigator.Area.allCases, id: \.self) { area in
-                Tab(area.title, systemImage: area.icon, value: area) {
+            ForEach(Navigator.Area.order(in: look), id: \.self) { area in
+                Tab(area.title, systemImage: area.icon, value: area, role: look == .glass && area == .search ? .apart : nil) {
                     NavigationStack(path: Binding { navigator.path(of: area) } set: { navigator.setPath($0, of: area) }) {
                         firstPage(area).routes()
                     }
                     .aboveTabs(tint: tint) { isShowingPlayer = true }
                 }
+                .badge(area == .activity ? countText(services.transfers.badge).map { Text($0) } : nil)
             }
         }
-        .miniPlayer(isShown: services.player.queue.current != nil && services.connection.settings.look == .glass) { isShowingPlayer = true }
+        .shrinkingBar(look == .glass)
+        .miniPlayer(isShown: services.player.queue.current != nil && look == .glass) { isShowingPlayer = true }
         .sheet(isPresented: $isShowingPlayer) {
             NowPlayingScreen(tint: tint) { route in
                 isShowingPlayer = false
@@ -86,8 +98,14 @@ struct MainScreen: View {
         case .discover: DiscoverScreen(account: account)
         case .search: SearchScreen()
         case .library: LibraryScreen(account: account)
+        case .activity: ActivityScreen()
         }
     }
+}
+
+extension TabRole {
+    /// On the right, on its own. Since iOS 27, `search` stands with the others.
+    fileprivate static var apart: TabRole { if #available(iOS 27, *) { .prominent } else { .search } }
 }
 
 extension Navigator.Area {
@@ -97,6 +115,7 @@ extension Navigator.Area {
         case .discover: "Discover"
         case .search: "Search"
         case .library: "Library"
+        case .activity: "Activity"
         }
     }
 
@@ -106,11 +125,18 @@ extension Navigator.Area {
         case .discover: "sparkles"
         case .search: "magnifyingglass"
         case .library: "square.stack.fill"
+        case .activity: "waveform.path.ecg"
         }
     }
 }
 
 extension View {
+    /// Scrolling down leaves the open tab, the player and search. Before iOS 26.1, the player is the app's own and would stay.
+    @ViewBuilder
+    fileprivate func shrinkingBar(_ isOn: Bool) -> some View {
+        if #available(iOS 26.1, *) { tabBarMinimizeBehavior(isOn ? .onScrollDown : .never) } else { self }
+    }
+
     fileprivate func routes() -> some View {
         navigationDestination(for: Route.self) { route in
             switch route {
