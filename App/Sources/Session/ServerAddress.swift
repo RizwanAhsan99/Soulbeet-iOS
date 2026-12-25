@@ -15,6 +15,7 @@ struct ServerAddress: Equatable {
             let host = parts.host, !host.isEmpty, parts.user == nil
         else { throw SignInError.badAddress }
         parts.scheme = scheme
+        parts.encodedHost = parts.encodedHost?.lowercased()
         parts.query = nil
         parts.fragment = nil
         while parts.path.hasSuffix("/") { parts.path.removeLast() }

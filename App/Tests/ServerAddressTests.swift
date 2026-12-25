@@ -9,6 +9,9 @@ struct ServerAddressTests {
         ("https://example.com/music/", "https://example.com/music"),
         ("https://example.com/music?a=1#b", "https://example.com/music"),
         ("HTTP://192.168.1.5:9765", "http://192.168.1.5:9765"),
+        // The same server, so the same account keeps its library.
+        ("Music.Example.com/Music", "https://music.example.com/Music"),
+        ("http://[FD00::5]:9765", "http://[fd00::5]:9765"),
     ])
     func cleansTypedAddresses(typed: String, expected: String) throws {
         #expect(try ServerAddress(typed: typed).url.absoluteString == expected)
