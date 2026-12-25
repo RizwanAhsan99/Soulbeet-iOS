@@ -1,3 +1,4 @@
+import SoulbeetCore
 import SwiftUI
 
 /// The pages that can be opened from more than one place.
@@ -8,6 +9,11 @@ enum Route: Hashable {
     /// From a song, with its album: not every artist of a song has a page.
     case artist(id: String, albumID: String? = nil)
     case playlist(id: String, name: String)
+    /// Of the online catalog.
+    case onlineArtist(id: String, name: String)
+    case onlineAlbum(FfiOnlineAlbumMatch)
+    /// In the download services.
+    case directSearch
 }
 
 @MainActor
@@ -33,6 +39,26 @@ final class Navigator {
     /// The open tab goes back to its first page.
     func select(_ area: Area) {
         if area == self.area { paths[area] = [] }
+        self.area = area
+    }
+
+    /// Counts how often Transfers was asked for.
+    private(set) var transfersAsked = 0
+
+    /// Over Home.
+    var isShowingTransfers = false
+
+    func showTransfers() {
+        // They are behind the page that asks.
+        if isShowingTransfers { return }
+        transfersAsked += 1
+        show(.activity)
+    }
+
+    func showSearch() { show(.search) }
+
+    private func show(_ area: Area) {
+        paths[area] = []
         self.area = area
     }
 
@@ -68,6 +94,7 @@ struct MainScreen: View {
         }
         .shrinkingBar(look == .glass)
         .miniPlayer(isShown: services.showsPlayer && look == .glass, open: openPlayer)
+        .sourceSheet(isInFront: !navigator.isShowingTransfers)
         .sheet(isPresented: $isShowingDevices) { DevicesScreen() }
         .sheet(isPresented: $isShowingPlayer) {
             NowPlayingScreen(tint: tint) { route in
@@ -85,6 +112,7 @@ struct MainScreen: View {
         }
         .editQuestions(isInFront: !isShowingPlayer)
         .environment(navigator)
+        .onAppear { services.requests.openTransfers = { [weak navigator] in navigator?.showTransfers() } }
         .task { await services.libraryOpened() }
         .task(id: services.shown.currentSong?.coverArtId) {
             tint = await services.artwork.tint(id: services.shown.currentSong?.coverArtId)
@@ -152,6 +180,9 @@ extension View {
             case .album(let id): AlbumScreen(id: id)
             case .artist(let id, let albumID): ArtistScreen(id: id, albumID: albumID)
             case .playlist(let id, let name): PlaylistScreen(id: id, name: name)
+            case .onlineArtist(let id, let name): OnlineArtistScreen(id: id, name: name)
+            case .onlineAlbum(let album): OnlineAlbumScreen(album: album)
+            case .directSearch: DirectSearchScreen()
             }
         }
     }

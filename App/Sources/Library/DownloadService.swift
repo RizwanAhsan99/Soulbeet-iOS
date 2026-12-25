@@ -3,7 +3,18 @@ import Observation
 import SoulbeetCore
 import UIKit
 
-/// Loads what the user wants to keep on this phone, one song after the other.
+/// A song on its way to this phone.
+struct LoadingSong: Identifiable, Equatable {
+    let song: FfiTrack
+    /// The download it belongs to.
+    let target: FfiPinTarget
+    /// In bytes. Only a guess when the server converts the song. Nil when nobody knows.
+    let size: Int64?
+    let isConverted: Bool
+    var id: String { song.id }
+}
+
+/// Loads what the user wants to keep on this phone, as many songs at a time as the user chose.
 /// The core knows what is kept and which songs are missing, also after a restart.
 @MainActor
 @Observable
@@ -27,6 +38,7 @@ final class DownloadService {
     /// Every song on this phone.
     private(set) var songIDs: Set<String> = []
     private(set) var stats: FfiCacheStats?
+    private(set) var loading: [LoadingSong] = []
     /// After each song that was saved.
     @ObservationIgnored var onSaved: (FfiTrack) -> Void = { _ in }
     /// Whether favorites download by themselves.
@@ -34,7 +46,8 @@ final class DownloadService {
     /// Until the app is closed. Favorites wait for Wi-Fi anyway.
     var usesMobileData = false { didSet { start() } }
 
-    private var loading: FfiPinTarget?
+    /// Wakes the round that runs.
+    private var change: AsyncStream<Void>.Continuation?
     /// As of the last look after a sync, to see which hearts are gone.
     private var favorites: Set<String>?
     private var running: Task<Void, Never>?
@@ -43,8 +56,8 @@ final class DownloadService {
     private var reads = 0
 
     private var isOnScreen = true
-    /// The app left the screen during this song, so iOS may have cut it off.
-    private var mayBreakOff = false
+    /// The app left the screen during these songs, so iOS may have cut them off.
+    private var mayBreakOff: Set<String> = []
     private var triedAgain: Set<String> = []
     private var extraTime = UIBackgroundTaskIdentifier.invalid
 
@@ -53,9 +66,11 @@ final class DownloadService {
     private let library: LibraryStore
     private let defaults: UserDefaults
     private let freeSpace: () -> Int64
+    private let storage: DownloadStorage
 
     init(
         session: SessionService, connection: Connection, library: LibraryStore, defaults: UserDefaults = .standard,
+        storage: DownloadStorage = CoreStore().storage,
         freeSpace: @escaping () -> Int64 = { DownloadService.freeSpaceOnThisPhone }
     ) {
         self.session = session
@@ -63,9 +78,11 @@ final class DownloadService {
         self.library = library
         self.defaults = defaults
         self.freeSpace = freeSpace
+        self.storage = storage
         follow({ [weak self] in self.map { [$0.connection.isOnline, $0.connection.isLimited] } }) { [weak self] _ in
             self?.start()
         }
+        follow({ [weak self] in self?.connection.settings.concurrentDownloads }) { [weak self] _ in self?.change?.yield() }
     }
 
     // MARK: What the user asks for
@@ -111,13 +128,14 @@ final class DownloadService {
         await read()
     }
 
-    /// Before the library closes. The core finishes the song it is loading, and `DownloadStorage` refuses it.
+    /// Before the library closes. The core finishes the songs it is loading, but a closed library takes none.
     func stop() {
         reads += 1
         retry?.cancel()
         favorites = nil
         collections = [:]
         songIDs = []
+        loading = []
         stats = nil
         pause = nil
     }
@@ -127,8 +145,8 @@ final class DownloadService {
         if isOnScreen {
             triedAgain = []
             endExtraTime()
-        } else if loading != nil {
-            mayBreakOff = true
+        } else if !loading.isEmpty {
+            mayBreakOff.formUnion(loading.map(\.id))
             endExtraTime()
             extraTime = UIApplication.shared.beginBackgroundTask { [weak self] in
                 MainActor.assumeIsolated { self?.endExtraTime() }
@@ -151,71 +169,182 @@ final class DownloadService {
         }
     }
 
+    /// One pass through everything that is missing.
+    private final class Round {
+        let core: any SessionCore
+        var targets: ArraySlice<FfiPinTarget>
+        var target: FfiPinTarget?
+        /// The songs of `target` whose turn has not come.
+        var due: ArraySlice<String> = []
+        /// A song can be in several downloads.
+        var asked: Set<String> = []
+        var active = 0
+        /// Nothing new begins. What loads may finish.
+        var isStopped = false
+        var pause: Pause?
+
+        init(core: any SessionCore, targets: [FfiPinTarget]) {
+            self.core = core
+            self.targets = targets[...]
+        }
+
+        func stop(_ pause: Pause? = nil) {
+            isStopped = true
+            self.pause = self.pause ?? pause
+        }
+    }
+
     private func loadMissing() async {
         guard let core = library(isOpenFor: nil), case .signedIn = session.state else { return }
-        let targets = (try? await core.listPinnedTargets().map(\.target)) ?? []
-        // The core lists the newest first. Favorites come after everything the user chose.
-        for target in targets.reversed().filter({ $0 != .starred }) + targets.filter({ $0 == .starred }) {
-            guard let pending = try? await core.pendingManualPinTracks(target: target) else { continue }
-            if target == .starred, connection.isOnline, connection.isLimited { continue }
-            for id in pending.due {
-                let next = await load(id, for: target, core: core)
-                loading = nil
-                if next == .stop { return await read() }
-                await read()
-                if next == .nextTarget { break }
+        let round = Round(core: core, targets: await targets(core))
+        let (changes, change) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+        self.change = change
+        var next = changes.makeAsyncIterator()
+        while true {
+            while round.active < connection.settings.concurrentDownloads, let song = await nextSong(in: round) {
+                begin(song, in: round)
             }
+            guard round.active > 0 else { break }
+            // A song is done, or the user chose another number.
+            await next.next(isolation: #isolation)
         }
-        pause = nil
+        self.change = nil
+        await read()
+        if library(isOpenFor: core) != nil { pause = round.pause }
     }
 
-    private enum Step { case nextSong, nextTarget, stop }
+    /// The core lists the newest first. Favorites come after everything the user chose.
+    private func targets(_ core: any SessionCore) async -> [FfiPinTarget] {
+        let targets = (try? await core.listPinnedTargets().map(\.target)) ?? []
+        return targets.reversed().filter { $0 != .starred } + targets.filter { $0 == .starred }
+    }
 
-    private func load(_ id: String, for target: FfiPinTarget, core: any SessionCore) async -> Step {
-        guard library(isOpenFor: core) != nil, case .signedIn = session.state else { return .stop }
-        if let reason = reasonToWait {
-            pause = reason
-            return .stop
+    private func nextSong(in round: Round) async -> LoadingSong? {
+        let core = round.core
+        while !round.isStopped {
+            guard let target = round.target, !round.due.isEmpty else {
+                guard let target = round.targets.popFirst() else { return nil }
+                round.target = target
+                let due = (try? await core.pendingManualPinTracks(target: target).due) ?? []
+                round.due = due.filter { !round.asked.contains($0) }[...]
+                continue
+            }
+            guard library(isOpenFor: core) != nil, case .signedIn = session.state else {
+                round.stop()
+                break
+            }
+            if target == .starred, connection.isOnline, connection.isLimited {
+                round.due = []
+                continue
+            }
+            if let reason = reasonToWait {
+                round.stop(reason)
+                break
+            }
+            guard await isKept(target, core) else {
+                round.due = []
+                continue
+            }
+            guard let id = round.due.popFirst(), round.asked.insert(id).inserted else { continue }
+            // The library can have lost the song since.
+            guard let song = try? await library.songs(ids: [id]).first, !round.isStopped else { continue }
+            let isConverted = !playsDirectly(suffix: song.suffix)
+            return LoadingSong(
+                song: song, target: target,
+                // 320 kbps are 40 kB per second.
+                size: isConverted ? song.durationSecs * 40_000 : song.sizeBytes, isConverted: isConverted)
         }
-        guard await isKept(target, core) else { return .nextTarget }
-        // The library can have lost the song since.
-        guard let song = try? await library.songs(ids: [id]).first else { return .nextSong }
-        let profile: FfiAudioQualityProfile =
-            playsDirectly(suffix: song.suffix) ? .losslessFlac : mp3Fallback(isLimited: false, mobile: .original)
+        return nil
+    }
 
-        loading = target
-        mayBreakOff = !isOnScreen
+    private func begin(_ song: LoadingSong, in round: Round) {
+        round.active += 1
+        loading.append(song)
+        if !isOnScreen { mayBreakOff.insert(song.id) }
         pause = nil
-        await read()
+        Task {
+            await read()
+            await load(song, in: round)
+            loading.removeAll { $0.id == song.id }
+            mayBreakOff.remove(song.id)
+            await read()
+            round.active -= 1
+            change?.yield()
+        }
+    }
+
+    private func load(_ entry: LoadingSong, in round: Round) async {
+        let core = round.core
         do {
             // "pinned" would keep the song by itself, also after its album is removed.
-            _ = try await core.downloadTrack(trackId: id, profile: profile, pinned: false, pinSource: nil)
+            _ = try await core.downloadTrack(
+                trackId: entry.id, profile: entry.isConverted ? mp3Fallback(isLimited: false, mobile: .original) : .losslessFlac,
+                pinned: false, pinSource: nil)
         } catch {
-            return await failed(id, for: target, core: core)
+            return await failed(entry, in: round)
         }
-        guard library(isOpenFor: core) != nil else { return .stop }
-        pause = nil
-        onSaved(song)
-        if await isKept(target, core) { return .nextSong }
+        guard library(isOpenFor: core) != nil else { return round.stop() }
+        onSaved(entry.song)
         // Removed in the meantime.
-        _ = try? await core.clearUnpinnedCache()
-        return .nextTarget
+        if await !isKept(entry.target, core) { _ = try? await core.clearUnpinnedCache() }
     }
 
-    private func failed(_ id: String, for target: FfiPinTarget, core: any SessionCore) async -> Step {
-        guard library(isOpenFor: core) != nil else { return .stop }
-        if mayBreakOff, triedAgain.insert(id).inserted, await isKept(target, core) {
+    private func failed(_ entry: LoadingSong, in round: Round) async {
+        let core = round.core
+        guard library(isOpenFor: core) != nil else { return round.stop() }
+        if mayBreakOff.contains(entry.id), triedAgain.insert(entry.id).inserted, await isKept(entry.target, core) {
             // The core would wait 15 minutes. Asking again allows it now.
-            _ = try? await core.pin(target: target)
+            _ = try? await core.pin(target: entry.target)
             runAgain = true
-            return .nextSong
+            return
         }
         // The core notes a song that failed. If it did not, the server gave no answer.
-        guard let pending = try? await core.pendingManualPinTracks(target: target), pending.due.contains(id) else {
-            return .nextSong
+        guard let pending = try? await core.pendingManualPinTracks(target: entry.target), pending.due.contains(entry.id) else {
+            return
         }
-        pause = .offline
-        return .stop
+        round.stop(.offline)
+    }
+
+    // MARK: What Activity shows
+
+    /// How many bytes of each song that loads are here.
+    func arrived() async -> [String: Int64] {
+        let sizes = await Task.detached { [storage] in storage.unfinishedSongs() }.value
+        return Dictionary(uniqueKeysWithValues: loading.compactMap { entry in
+            sizes[DownloadStorage.partName(of: entry.id)].map { (entry.id, $0) }
+        })
+    }
+
+    struct Line: Equatable {
+        /// In the order they will load.
+        var waiting: [FfiTrack] = []
+        var waitingCount = 0
+        var failed: [FfiTrack] = []
+        var failedCount = 0
+        /// Downloading these again is another try.
+        var failedTargets: [FfiPinTarget] = []
+        var isEmpty: Bool { waitingCount == 0 && failedCount == 0 }
+    }
+
+    /// The songs that are missing but do not load right now, with details for the first ones.
+    func line(most: Int) async -> Line {
+        guard let core = library(isOpenFor: nil) else { return Line() }
+        var line = Line()
+        var seen = Set(loading.map(\.id))
+        var (waiting, failed): ([String], [String]) = ([], [])
+        for target in await targets(core) {
+            guard let pending = try? await core.pendingManualPinTracks(target: target) else { continue }
+            let due = Set(pending.due)
+            let missing = pending.missing.filter { seen.insert($0).inserted }
+            waiting += missing.filter(due.contains)
+            failed += missing.filter { !due.contains($0) }
+            if pending.missing.contains(where: { !due.contains($0) }) { line.failedTargets.append(target) }
+        }
+        line.waitingCount = waiting.count
+        line.failedCount = failed.count
+        line.waiting = (try? await library.songs(ids: Array(waiting.prefix(most)))) ?? []
+        line.failed = (try? await library.songs(ids: Array(failed.prefix(most)))) ?? []
+        return line
     }
 
     private var reasonToWait: Pause? {
@@ -279,7 +408,7 @@ final class DownloadService {
         guard let pending = try? await core.pendingManualPinTracks(target: target) else { return nil }
         let missing = pending.missing.count
         if missing == 0 { return .complete }
-        if loading == target {
+        if loading.contains(where: { $0.target == target }) {
             let all = (try? await library.songs(in: target)).map { Set($0.map(\.id)).count } ?? missing
             return .loading(done: max(0, all - missing), of: max(all, missing))
         }

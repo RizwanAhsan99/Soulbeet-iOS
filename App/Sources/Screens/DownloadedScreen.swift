@@ -20,7 +20,7 @@ struct DownloadedList: View {
             } footer: {
                 Text("Downloads continue while Soulbeet is open or playing music.").role(.small).foregroundStyle(Palette.textSecondary)
             }
-            if let pause = downloads.pause { Section { pauseRows(pause) } }
+            if let pause = downloads.pause { Section { PauseRows(pause: pause) } }
             if downloads.collections.isEmpty {
                 Text("Albums, playlists and songs you download appear here.").foregroundStyle(Palette.textSecondary)
             }
@@ -68,19 +68,6 @@ struct DownloadedList: View {
         .pageActions { if !kept.isEmpty { SortMenu(list: .downloaded) } }
         .task(id: Request(targets: Set(downloads.collections.keys), moment: services.moment, order: order)) {
             if let new = try? await services.library.downloaded(), !Task.isCancelled { kept = new.sorted(by: order) }
-        }
-    }
-
-    @ViewBuilder private func pauseRows(_ pause: DownloadService.Pause) -> some View {
-        switch pause {
-        case .offline:
-            Label("Downloads continue when your server can be reached.", systemImage: "wifi.slash")
-        case .needsWiFi:
-            Label("Downloads wait for Wi-Fi.", systemImage: "wifi")
-            Button("Use Mobile Data") { services.downloads.usesMobileData = true }
-        case .phoneFull:
-            Label("Your iPhone is almost full. Free up some space, then try again.", systemImage: "iphone.slash")
-            Button("Try Again") { Task { await services.downloads.refresh() } }
         }
     }
 

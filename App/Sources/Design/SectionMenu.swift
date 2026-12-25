@@ -10,26 +10,47 @@ struct SectionMenu<Section: MenuSection>: View {
     @Binding var section: Section
 
     var body: some View {
-        Menu {
-            Picker("Section", selection: $section) {
-                ForEach(Section.allCases, id: \.self) { Label($0.title, systemImage: $0.icon).tag($0) }
-            }
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: section.icon).font(.system(size: 18)).foregroundStyle(Palette.green).frame(width: 22)
-                Text(section.title).role(.title).foregroundStyle(Palette.text)
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.down").font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.textSecondary)
-            }
-            .padding(.horizontal, 16).padding(.vertical, 8)
-            .frame(minHeight: 56)
-            .card()
-            .contentShape(.rect)
+        HStack(spacing: 12) {
+            Image(systemName: section.icon).font(.system(size: 18)).foregroundStyle(Palette.green).frame(width: 22)
+            Text(section.title).role(.title).foregroundStyle(Palette.text)
+            Spacer(minLength: 8)
+            Image(systemName: "chevron.down").font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.textSecondary)
         }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Section")
-        .accessibilityValue(section.title)
-        .accessibilityAddTraits(.isButton)
+        .padding(.horizontal, 16).padding(.vertical, 8)
+        .frame(minHeight: 56)
+        .card()
+        .accessibilityHidden(true)
+        .overlay { SectionButton(section: $section) }
+    }
+}
+
+/// The part that is touched. SwiftUI opens the menu of a wide button in its middle, this one below the arrow.
+private struct SectionButton<Section: MenuSection>: UIViewRepresentable {
+    @Binding var section: Section
+
+    func makeUIView(context: Context) -> TrailingMenuButton {
+        let button = TrailingMenuButton(type: .custom)
+        button.showsMenuAsPrimaryAction = true
+        button.accessibilityLabel = "Section"
+        button.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        button.setContentHuggingPriority(.defaultLow, for: .vertical)
+        return button
+    }
+
+    func updateUIView(_ button: TrailingMenuButton, context: Context) {
+        button.accessibilityValue = section.title
+        button.menu = UIMenu(
+            options: .singleSelection,
+            children: Section.allCases.map { item in
+                UIAction(title: item.title, image: UIImage(systemName: item.icon), state: item == section ? .on : .off) { _ in
+                    section = item
+                }
+            })
+    }
+}
+
+final class TrailingMenuButton: UIButton {
+    override func menuAttachmentPoint(for configuration: UIContextMenuConfiguration) -> CGPoint {
+        CGPoint(x: effectiveUserInterfaceLayoutDirection == .leftToRight ? bounds.maxX : bounds.minX, y: bounds.maxY)
     }
 }

@@ -14,7 +14,7 @@ final class ArrivingMusic {
 
     private let arrivals = FfiMoveArrivals()
     /// Songs that are looked up for an earlier turn must not start.
-    private var turn = 0
+    private(set) var turn = 0
     /// Songs that were added to an earlier queue do not belong into the new one.
     private var queueTurn = 0
     private var adding: Task<Void, Never>?

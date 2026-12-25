@@ -9,7 +9,6 @@ struct HomeScreen: View {
     @State private var home: HomeContent?
     @State private var error: String?
     @State private var isShowingSettings = false
-    @State private var isShowingTransfers = false
     @State private var isShowingNotifications = false
     @State private var isSigningIn = false
     @ScaledMetric(relativeTo: .subheadline) private var cardSide: CGFloat = 140
@@ -44,6 +43,8 @@ struct HomeScreen: View {
                 }
             }
             .padding(.vertical, 12)
+            // Without anything to show, the page and its background would be as narrow as the nothing in it.
+            .frame(maxWidth: .infinity)
         }
         .overlay {
             if let error {
@@ -54,7 +55,7 @@ struct HomeScreen: View {
         }
         .pageTop("Home", .first) {
             IconRow {
-                Button { isShowingTransfers = true } label: {
+                Button { navigator.isShowingTransfers = true } label: {
                     CountedIcon(icon: "arrow.down.circle", count: services.transfers.badge)
                 }
                 .accessibilityLabel("Transfers").accessibilityValue(countText(services.transfers.badge) ?? "")
@@ -76,7 +77,7 @@ struct HomeScreen: View {
             }
         }
         .sheet(isPresented: $isShowingSettings) { SettingsScreen(account: account) }
-        .sheet(isPresented: $isShowingTransfers) { TransfersSheet() }
+        .sheet(isPresented: Bindable(navigator).isShowingTransfers) { TransfersSheet() }
         .sheet(isPresented: $isShowingNotifications) { NotificationsScreen() }
         .signInAgain(isPresented: $isSigningIn, account: account)
     }

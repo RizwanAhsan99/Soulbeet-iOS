@@ -53,6 +53,20 @@ final class TransferStore {
         await change(group) { _ = try await $0.dismissTransfers(items: group.removable) }
     }
 
+    /// Imports a finished download again, without choosing a match.
+    func importKept(_ group: FfiTransferGroup, as choice: FfiImportChoice) async {
+        guard let item = group.keptItem, !isBusy(group) else { return }
+        await change(group) { try await $0.resolveImportChoice(item: item, choice: choice, job: nil) }
+    }
+
+    /// Without a download.
+    func dismissWaiting(_ group: FfiTransferGroup) async {
+        guard let waiting = group.waiting else { return }
+        await change(group) { try await $0.dismissWaiting(jobId: waiting.jobId) }
+    }
+
+    func matches(of item: String) -> MatchPicker { MatchPicker(item: item, core: core) }
+
     func clearHistory() async {
         let items = snapshot?.history ?? []
         await change(nil) { _ = try await $0.clearTransferHistory(items: items) }
@@ -85,9 +99,10 @@ func stoppable(_ group: FfiTransferGroup) -> [String] { group.items.filter(\.can
 
 /// The line under a download, in Soulbeet's words.
 func transferText(_ group: FfiTransferGroup) -> String {
+    if group.importSent { return "Importing…" }
     switch group.section {
-    case .needsSource: return "Choose a source on the Soulbeet website."
-    case .needsMatch: return "Choose a match on the Soulbeet website."
+    case .needsSource: return "Choose a source"
+    case .needsMatch: return "Choose a match"
     default: break
     }
     let notes = group.notes.map(text)
@@ -96,7 +111,7 @@ func transferText(_ group: FfiTransferGroup) -> String {
 
 private func text(_ note: FfiTransferNote) -> String {
     switch note {
-    case .problem(let problem): text(problem)
+    case .problem(let problem): problemText(problem)
     case .needAttention(1): "1 needs attention"
     case .needAttention(let songs): "\(songs) need attention"
     case .alreadyIn(let songs): "\(songs) already in your library"
@@ -135,7 +150,7 @@ private func text(_ state: FfiTransferState) -> String {
     }
 }
 
-private func text(_ problem: FfiTransferProblem) -> String {
+func problemText(_ problem: FfiTransferProblem) -> String {
     switch problem {
     case .sourceOffline: "The source went offline"
     case .sourceRefused: "The source did not send the file"

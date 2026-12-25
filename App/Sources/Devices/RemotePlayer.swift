@@ -411,11 +411,15 @@ final class RemotePlayer: ShownPlayer {
         queue.follow(queue.entries.map(\.songID), at: queue.currentIndex ?? 0, shuffled: shuffled, repeatMode: repeatMode)
     }
 
+    /// How often `play` was called.
+    @ObservationIgnored private(set) var starts = 0
+
     /// Starts songs on the other device.
     func play(
         _ new: [FfiTrack], at index: Int, shuffled: Bool, source: PlaylistSource? = nil, from seconds: Double = 0
     ) {
         guard !new.isEmpty else { return }
+        starts += 1
         mover.forget()
         let index = shuffled ? Int.random(in: new.indices) : min(max(index, 0), new.count - 1)
         // As much as one message may hold.

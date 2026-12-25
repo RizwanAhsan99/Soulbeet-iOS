@@ -1,21 +1,20 @@
 import Foundation
 import SoulbeetCore
 
-/// Keeps downloads under addresses that hold only a file name, never the folder.
-/// iOS can move the app's folder when the app is installed again, so a full path would break.
+/// Finds the songs on this phone. iOS can move the app's folder with every update, so no address holds the full path.
 ///
 /// The core calls this from its own threads. Nothing here may call the core.
 final class DownloadStorage: SharedAudioStorage {
-    private static let name = "soulbeet-ios"
-    private static let prefix = "content://\(name)/"
+    private static let prefix = "content://soulbeet-ios/"
     private static let unfinished = "partial"
+    /// Up to 0.6.5 songs came here, one after the other, under addresses that hold only the file's name.
     private let folder: URL
-    /// The folder of this library, not only its name.
-    private let library: Int?
+    /// The core itself writes here, several songs at once. Their addresses begin with the relative path.
+    private let songs: URL
 
-    init(folder: URL) {
+    init(folder: URL, songs: URL) {
         self.folder = folder
-        library = Self.number(of: folder.deletingLastPathComponent())
+        self.songs = songs
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         for file in files where file.pathExtension == Self.unfinished {
             try? FileManager.default.removeItem(at: file)
@@ -24,37 +23,42 @@ final class DownloadStorage: SharedAudioStorage {
 
     /// The song's place right now, or nil when the address is not one of ours.
     func fileURL(for address: String) -> URL? {
-        guard address.hasPrefix(Self.prefix) else { return nil }
+        guard address.hasPrefix(Self.prefix) else {
+            let path = address as NSString
+            let name = path.lastPathComponent
+            guard !name.isEmpty, name != "..", path.deletingLastPathComponent == songs.relativePath else { return nil }
+            return songs.absoluteURL.appending(path: name, directoryHint: .notDirectory).standardizedFileURL
+        }
         let file = address.dropFirst(Self.prefix.count)
         let parts = file.split(separator: ".", omittingEmptySubsequences: false)
         guard parts.count == 2, UUID(uuidString: String(parts[0])) != nil, Self.isFormat(parts[1]) else { return nil }
         return folder.appending(path: String(file), directoryHint: .notDirectory)
     }
 
-    func destination() -> String? { Self.name }
-
-    func publish(destination: String, sourcePath: String, artist: String, title: String, format: String) -> String? {
-        guard destination == Self.name, Self.isFormat(format) else { return nil }
-        let id = UUID().uuidString
-        let copy = folder.appending(path: "\(id).\(Self.unfinished)", directoryHint: .notDirectory)
-        let address = "\(Self.prefix)\(id).\(format)"
-        guard let final = fileURL(for: address) else { return nil }
-        do {
-            // A song can arrive after its library was deleted, or after the next account's took its place.
-            guard library != nil, Self.number(of: folder.deletingLastPathComponent()) == library else { return nil }
-            if !FileManager.default.fileExists(atPath: folder.path) {
-                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
-            }
-            try FileManager.default.copyItem(at: URL(filePath: sourcePath), to: copy)
-            try FileManager.default.setAttributes(
-                [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: copy.path)
-            try FileManager.default.moveItem(at: copy, to: final)
-            return address
-        } catch {
-            try? FileManager.default.removeItem(at: copy)
-            return nil
+    /// How many bytes of each song are here while it loads, by its `partName`.
+    func unfinishedSongs() -> [String: Int64] {
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: songs.path)) ?? []
+        var sizes: [String: Int64] = [:]
+        for file in files {
+            let parts = file.split(separator: ".")
+            guard parts.count == 3, parts[2] == "part" else { continue }
+            let path = songs.appending(path: file, directoryHint: .notDirectory).path
+            let size = try? FileManager.default.attributesOfItem(atPath: path)[.size] as? NSNumber
+            sizes[String(parts[0])] = max(size?.int64Value ?? 0, sizes[String(parts[0])] ?? 0)
         }
+        return sizes
     }
+
+    /// The start of the name that the core gives the file of an unfinished song.
+    static func partName(of id: String) -> String {
+        id.utf8.map { byte in
+            isLetterOrDigit(byte) || byte == 45 ? String(UnicodeScalar(byte)) : "_" + (byte < 16 ? "0" : "") + String(byte, radix: 16)
+        }.joined()
+    }
+
+    /// None: only then does the core write songs itself, and more than one at a time.
+    func destination() -> String? { nil }
+    func publish(destination: String, sourcePath: String, artist: String, title: String, format: String) -> String? { nil }
 
     func sizes(uris: [String]) -> [Int64] {
         uris.map { address in
@@ -82,13 +86,11 @@ final class DownloadStorage: SharedAudioStorage {
         }
     }
 
-    private static func number(of folder: URL) -> Int? {
-        try? FileManager.default.attributesOfItem(atPath: folder.path)[.systemFileNumber] as? Int
+    private static func isFormat(_ text: some StringProtocol) -> Bool {
+        (1...5).contains(text.utf8.count) && text.utf8.allSatisfy(isLetterOrDigit)
     }
 
-    private static func isFormat(_ text: some StringProtocol) -> Bool {
-        (1...5).contains(text.utf8.count) && text.utf8.allSatisfy { byte in
-            (48...57).contains(byte) || (65...90).contains(byte) || (97...122).contains(byte)
-        }
+    private static func isLetterOrDigit(_ byte: UInt8) -> Bool {
+        (48...57).contains(byte) || (65...90).contains(byte) || (97...122).contains(byte)
     }
 }

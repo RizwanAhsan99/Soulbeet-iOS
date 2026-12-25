@@ -10,7 +10,9 @@ import Testing
 struct CoreStoreTests {
     private let folder = URL.temporaryDirectory.appending(path: "CoreStoreTests-\(UUID().uuidString)")
     private var store: CoreStore {
-        CoreStore(data: folder.appending(path: "Soulbeet"), artwork: folder.appending(path: "Artwork"))
+        CoreStore(
+            data: folder.appending(path: "Soulbeet"), artwork: folder.appending(path: "Artwork"),
+            songs: folder.appending(path: "Soulbeet/Cache"))
     }
     private let session = SavedSession(
         account: Account(server: URL(string: "https://music.invalid")!, userID: "u1", username: "alice"),
@@ -111,7 +113,8 @@ struct CoreStoreTests {
         func store(in place: URL) -> CoreStore {
             CoreStore(
                 data: place.appending(path: "Soulbeet"),
-                artwork: URL(filePath: "Artwork", directoryHint: .isDirectory, relativeTo: place))
+                artwork: URL(filePath: "Artwork", directoryHint: .isDirectory, relativeTo: place),
+                songs: place.appending(path: "Soulbeet/Cache"))
         }
         let old = folder.appending(path: "old", directoryHint: .isDirectory)
         let new = folder.appending(path: "new", directoryHint: .isDirectory)
@@ -177,7 +180,93 @@ struct CoreStoreTests {
         try await core.shutdown()
     }
 
-    @Test func theAppKeepsARelativePathForCovers() {
+    /// The app relies on both: the core loads several songs at the same time, and finds them after iOS moved the app's folder.
+    @Test func loadsSeveralSongsAtOnceAndFindsThemAfterTheFolderMoved() async throws {
+        let files = FileManager.default
+        let workingFolder = files.currentDirectoryPath
+        defer {
+            files.changeCurrentDirectoryPath(workingFolder)
+            try? files.removeItem(at: folder)
+        }
+        func store(in place: URL) -> CoreStore {
+            CoreStore(
+                data: place.appending(path: "Soulbeet"), artwork: place.appending(path: "Artwork"),
+                songs: URL(
+                    filePath: "../Soulbeet/Cache", directoryHint: .isDirectory,
+                    relativeTo: place.appending(path: "Caches", directoryHint: .isDirectory)))
+        }
+        let old = folder.appending(path: "old", directoryHint: .isDirectory)
+        let new = folder.appending(path: "new", directoryHint: .isDirectory)
+        try files.createDirectory(at: old.appending(path: "Caches"), withIntermediateDirectories: true)
+        #expect(files.changeCurrentDirectoryPath(old.appending(path: "Caches").path))
+        try await store(in: old).open(session).shutdown()
+        var database: OpaquePointer?
+        try #require(sqlite3_open(old.appending(path: "Soulbeet/library.sqlite").path, &database) == SQLITE_OK)
+        sqlite3_busy_timeout(database, 5_000)
+        let ids = ["a", "b_1", "c"]
+        for id in ids {
+            let row = "INSERT INTO tracks (id, title, artist_name, album_name, updated_at) VALUES ('\(id)', 'T', 'A', 'B', 0);"
+            #expect(sqlite3_exec(database, row, nil, nil, nil) == SQLITE_OK)
+        }
+        sqlite3_close(database)
+
+        let server = try await MusicServer()
+        let core = try await store(in: old).open(session)
+        try await (core as? SoulbeetCoreHandle)?.setNavidromeCredentials(creds: server.credentials)
+        for id in ids { _ = try await core.pin(target: .track(id: id)) }
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for id in ids {
+                group.addTask { _ = try await core.downloadTrack(trackId: id, profile: .losslessFlac, pinned: false, pinSource: nil) }
+            }
+            for _ in 0..<200 where server.openCount < ids.count { try await Task.sleep(for: .milliseconds(20)) }
+            #expect(server.openCount == ids.count)
+            let half = Int64(MusicServer.song.count / 2)
+            let expected = Dictionary(uniqueKeysWithValues: ids.map { (DownloadStorage.partName(of: $0), half) })
+            let storage = store(in: old).storage
+            for _ in 0..<100 where storage.unfinishedSongs() != expected { try await Task.sleep(for: .milliseconds(20)) }
+            #expect(storage.unfinishedSongs() == expected)
+            server.finish()
+            try await group.waitForAll()
+        }
+        #expect(try await Set(core.listOfflineTracks().map(\.trackId)) == Set(ids))
+        try await core.shutdown()
+
+        try files.moveItem(at: old, to: new)
+        #expect(files.changeCurrentDirectoryPath(new.appending(path: "Caches").path))
+        let moved = try await store(in: new).open(session)
+        for id in ids {
+            let source = try await moved.resolvePlaybackSourceWithOffline(trackId: id, profile: .losslessFlac, offlineOnly: true)
+            guard case .localFile(let path, _, _) = source else { return #expect(Bool(false), "\(source)") }
+            let file = try #require(store(in: new).storage.fileURL(for: path))
+            #expect(try Data(contentsOf: file) == MusicServer.song)
+        }
+        try await moved.shutdown()
+    }
+
+    /// Signing out does not wait for songs that load. The next account's library is in a folder with the same name.
+    @Test func aSongThatArrivesAfterSigningOutLeavesNothingBehind() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let server = try await MusicServer()
+        let core = try await store.open(session)
+        try await (core as? SoulbeetCoreHandle)?.setNavidromeCredentials(creds: server.credentials)
+        let late = Task { try await core.downloadTrack(trackId: "a", profile: .losslessFlac, pinned: false, pinSource: nil) }
+        let storage = store.storage
+        for _ in 0..<200 where storage.unfinishedSongs().isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(storage.unfinishedSongs().count == 1)
+        try await core.shutdown()
+        try store.deleteEverything()
+        let next = try await store.open(session)
+        server.finish()
+        await #expect(throws: FfiError.self) { _ = try await late.value }
+        #expect(try await next.listOfflineTracks().isEmpty)
+        #expect((try? FileManager.default.contentsOfDirectory(atPath: store.songs.path)) ?? [] == [])
+        try await next.shutdown()
+    }
+
+    @Test func theAppKeepsRelativePathsForCoversAndSongs() {
+        let songs = CoreStore().songs
+        #expect(songs.relativePath == "../Application Support/Soulbeet/Cache")
+        #expect(songs.standardizedFileURL.path == CoreStore().data.appending(path: "Cache").standardizedFileURL.path)
         #expect(CoreStore().artwork.relativePath == "Artwork")
         #expect(CoreStore().artwork.absoluteURL.path == URL.cachesDirectory.appending(path: "Artwork").path)
     }

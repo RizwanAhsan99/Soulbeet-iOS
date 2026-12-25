@@ -42,6 +42,19 @@ private func duration(_ seconds: Int) -> String {
     return seconds < 100 ? "\(seconds) seconds" : "\((seconds + 59) / 60) minutes"
 }
 
+private func plainText(_ reason: FfiTransferRefusal) -> String {
+    switch reason {
+    case .movedOn: "This download may already be finished, or handled on another device."
+    case .changed: "This download changed in the meantime. Choose again."
+    case .filesGone: "The downloaded files are gone or have changed. Download the music again."
+    case .matchUnusable: "That release does not fit. Choose another match."
+    case .linkUnusable: "That link does not fit. A track needs a MusicBrainz recording, an album a release."
+    case .inputUnusable: "Check what you entered and try again."
+    case .sourceGone: "This source is no longer available. Search again."
+    case .other: "It did not work. Try again."
+    }
+}
+
 private func plainText(_ error: FfiError) -> String {
     switch error {
     case .Http: "The connection to the server failed."
@@ -52,6 +65,7 @@ private func plainText(_ error: FfiError) -> String {
     case .Database, .Migration: "The database on the phone could not be used."
     case .Io: "A file on the phone could not be read or written."
     case .AudioStorageFull: "There is not enough space for downloads."
+    case .TransferRefused(let reason, _): plainText(reason)
     default: "Soulbeet's core reported \(Mirror(reflecting: error).children.first?.label ?? "an error")."
     }
 }

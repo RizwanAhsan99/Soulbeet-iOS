@@ -96,6 +96,26 @@ protocol SessionCore: AnyObject, Sendable {
     func dismissTransfers(items: [String]) async throws -> UInt32
     func clearTransferHistory(items: [String]) async throws -> UInt32
 
+    /// Without a provider, the server chooses the catalog.
+    func searchRemote(query: String, provider: String?, limit: UInt32) async throws -> FfiRemoteCatalogResults
+    func getRemoteAlbum(albumId: String, title: String) async throws -> FfiRemoteAlbumDetail
+    func getRemoteArtist(artistId: String, name: String?) async throws -> FfiRemoteArtistDetail
+    /// Gives the batch it downloads as.
+    func downloadRemoteAlbum(album: FfiOnlineAlbumMatch) async throws -> String
+    /// Makes sure that the end of a song asked for here is told, also after a break in the connection.
+    func followRequest(requestId: String, jobId: String, artist: String, title: String) async throws
+    /// What the list of transfers says of each song.
+    func listedSongs(songs: [FfiOnlineTrackMatch]) async throws -> [FfiTransferState?]
+    func directSearchServices() async throws -> [FfiDirectService]
+    /// The news come from any thread.
+    func sourcePick(
+        for target: FfiPickTarget, found: FfiPickFound?, listener: any SourcePickListener
+    ) -> any SourcePickHandleProtocol
+    func waitingSources(jobId: String) async throws -> FfiPickFound?
+    func dismissWaiting(jobId: String) async throws
+    func fetchImportChoices(item: String) async throws -> FfiMatchChoices
+    func resolveImportChoice(item: String, choice: FfiImportChoice, job: String?) async throws
+
     func listDiscoveryTriage(pendingOnly: Bool) async throws -> [FfiDiscoveryTrack]
     /// Whether the account deletes library songs rated one star. Nil when nobody could ask, which does not mean no.
     func oneStarDeletion() -> Bool?
@@ -106,7 +126,13 @@ protocol SessionCore: AnyObject, Sendable {
     func takeRefusedDecisions() async throws -> [FfiRefusedDecision]
 }
 
-extension SoulbeetCoreHandle: SessionCore {}
+extension SoulbeetCoreHandle: SessionCore {
+    func sourcePick(
+        for target: FfiPickTarget, found: FfiPickFound?, listener: any SourcePickListener
+    ) -> any SourcePickHandleProtocol {
+        openSourcePick(target: target, found: found, listener: listener)
+    }
+}
 
 protocol CoreOpening: Sendable {
     /// Opens the library of this account. Needs no connection.
@@ -119,8 +145,11 @@ struct CoreStore: CoreOpening {
     var data = URL.applicationSupportDirectory.appending(path: "Soulbeet", directoryHint: .isDirectory)
     /// Relative, because the core remembers the path of every cover and iOS moves the app's folder with every update.
     var artwork = URL(filePath: "Artwork", directoryHint: .isDirectory, relativeTo: .cachesDirectory)
+    /// Inside `data`. Relative for the same reason: the core remembers the path of every song, too.
+    var songs = URL(
+        filePath: "../Application Support/Soulbeet/Cache", directoryHint: .isDirectory, relativeTo: .cachesDirectory)
 
-    /// Call once, before a library is opened: the path of `artwork` starts here.
+    /// Call once, before a library is opened: the paths of `artwork` and `songs` start here.
     static func enterCachesFolder() {
         FileManager.default.changeCurrentDirectoryPath(URL.cachesDirectory.path)
     }
@@ -128,7 +157,9 @@ struct CoreStore: CoreOpening {
     /// The name of the settings to use, or nil for the app's own.
     var settings: String?
 
-    var storage: DownloadStorage { DownloadStorage(folder: data.appending(path: "Audio", directoryHint: .isDirectory)) }
+    var storage: DownloadStorage {
+        DownloadStorage(folder: data.appending(path: "Audio", directoryHint: .isDirectory), songs: songs)
+    }
 
     func open(_ session: SavedSession) async throws -> any SessionCore {
         try prepareFolder()
@@ -136,7 +167,7 @@ struct CoreStore: CoreOpening {
         let core = try await SoulbeetCoreHandle.open(
             config: FfiClientConfig(
                 dbPath: data.appending(path: "library.sqlite").path,
-                cacheDir: data.appending(path: "Cache").path,
+                cacheDir: songs.relativePath,
                 coverArtDir: artwork.relativePath,
                 soulbeetBaseUrl: session.account.server.absoluteString,
                 soulbeetAuth: .sessionCookie(token: session.token),
