@@ -188,7 +188,16 @@ jobs:
         run: |
           (cd release && sha256sum --check SHA256SUMS.txt)
           scripts/release-notes.sh "$TAG" "$GITHUB_SHA" | tee notes.md
-          # Signing apps read it at releases/latest/download/apps.json, so every release needs one.
           scripts/make-source.py "release/soulbeet-$TAG.ipa" "$TAG" notes.md > apps.json
-          mv apps.json release/
           gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --notes-file notes.md release/*
+
+      # Signing apps read it from the branch "source", which holds nothing else. Some of them take an address
+      # of a GitHub release for a list of files and show every version as an app of its own.
+      - name: Update the source for signing apps
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.core.outputs.tag }}
+        run: |
+          file="repos/$GITHUB_REPOSITORY/contents/apps.json"
+          gh api -X PUT "$file" -f branch=source -f message="Add $TAG" -f content="$(base64 -w0 apps.json)" \
+            -f sha="$(gh api "$file?ref=source" --jq .sha)" --jq .commit.html_url
