@@ -73,9 +73,9 @@ struct QueueKeeperTests {
         #expect(session.queueTrackIds == ["a", "b", "c", "d", "e"] && session.currentIndex == 2)
         #expect(session.positionMs == 12_500 && session.activePlay?.songId == "c")
 
-        bench.player.close()
-        await bench.keeper.finishSaving()
-        bench.core.answers.saved = session
+        // As the app does. An open keeper would save the empty queue while it restores the old one.
+        await bench.keeper.close()
+        #expect(bench.core.answers.saved == session)
         await bench.keeper.restore()
         #expect(bench.player.queue.entries.map(\.songID) == order && bench.player.queue.repeatMode == .all)
         #expect(bench.player.currentSong?.id == "c" && bench.player.position == 12.5)
