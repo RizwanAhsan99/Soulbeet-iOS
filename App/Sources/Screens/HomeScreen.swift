@@ -4,6 +4,7 @@ import SwiftUI
 struct HomeScreen: View {
     let account: Account
     @Environment(AppServices.self) private var services
+    @Environment(Navigator.self) private var navigator
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var home: HomeContent?
     @State private var error: String?
@@ -25,6 +26,7 @@ struct HomeScreen: View {
                 if let home {
                     if !home.tiles.isEmpty { jumpBackIn(home.tiles) }
                     if let mix = home.mixes.seasonal { MixCard(mix: mix, shape: .strip).padding(.horizontal, 16) }
+                    if !services.edits.deck.isEmpty { reviewButton(services.edits.deck.count) }
                     if !home.mixes.topMoments.isEmpty { mixes("Right Now", home.mixes.topMoments, shape: .wide) }
                     if !home.mixes.dailyMixes.isEmpty { mixes("Daily Mixes", home.mixes.dailyMixes, shape: .small) }
                     if !home.playlists.isEmpty {
@@ -81,6 +83,29 @@ struct HomeScreen: View {
     /// Large text needs the whole width.
     private var heading: AnyLayout {
         textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout())
+    }
+
+    private func reviewButton(_ count: Int) -> some View {
+        Button { navigator.select(.discover) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "sparkles").font(.system(size: 16))
+                Text(count == 1 ? "1 new song to review" : "\(count) new songs to review").role(.small, weight: .medium)
+                    .foregroundStyle(Palette.text)
+                Spacer(minLength: 0)
+                Image(systemName: "arrow.right").font(.system(size: 15, weight: .semibold))
+            }
+            .foregroundStyle(Palette.pink)
+            .multilineTextAlignment(.leading)
+            .padding(.horizontal, 14).padding(.vertical, 12)
+            .frame(minHeight: 52)
+            .background(Palette.pinkSurface, in: .rect(cornerRadius: Corner.md))
+            .overlay { RoundedRectangle(cornerRadius: Corner.md).strokeBorder(Palette.pink.opacity(0.35)) }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens Discover")
+        .padding(.horizontal, 16)
     }
 
     private func mixes(_ title: String, _ mixes: [FfiPlaylist], shape: MixCard.Shape) -> some View {

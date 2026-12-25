@@ -131,6 +131,12 @@ final class Stage {
                 coverArtId: "cover\(index)", slug: nil, kind: nil, songId: "s\(index)", index: 0,
                 positionMs: UInt64(index) * 30_000, durationMs: 150_000, finishing: false)
         }
+        answers.playlists += [
+            .mix("focus", cover: "cover1"), .mix("balanced", kind: "discovery", cover: "cover2"),
+            .mix("deep_cuts", kind: "discovery", cover: "cover0"), .mix("forgotten_gems", cover: "cover3"),
+            .mix("fresh_arrivals", cover: "cover4"), .mix("decade_90s", cover: "cover5"), .mix("decade_2000s"),
+            .mix("taste_island_specialty_kids", cover: "cover1"),
+        ]
         answers.listsSongs = true
         let titles = [
             "Morning Tide", "A Very Long Song Title That Does Not Fit on One Line at All", "Echo", "Kestrel", "Under Glass",
@@ -144,7 +150,15 @@ final class Stage {
             song.coverArtId = "cover\(index % 6)"
             song.starred = index % 4 == 0
             song.userRating = Int64(index % 6)
+            song.isDiscovery = (6...8).contains(index)
             return song
+        }
+        answers.triage = (6...8).map { index in
+            let expires = Date.now.addingTimeInterval(Double(index - 6) * 3 * 86_400 + 7_200).formatted(.iso8601)
+            var row = FfiDiscoveryTrack.fake("pick\(index)", song: "s\(index)", expires: expires)
+            row.mixSlug = index == 7 ? "deep_cuts" : "balanced"
+            if index < 8 { row.reasonJson = #"{"summary":"Because you often play Static Harbor in the evening"}"# }
+            return row
         }
     }
 }
@@ -159,6 +173,18 @@ struct ScreenPictures {
         navigator.select(area)
         try await stage.show(MainScreen(account: stage.account, navigator: navigator))
         try stage.save("\(area)-\(look)")
+    }
+
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func discover(look: Look, size: DynamicTypeSize) async throws {
+        let stage = try await Stage(look: look)
+        let navigator = Navigator()
+        navigator.select(.discover)
+        try await stage.show(MainScreen(account: stage.account, navigator: navigator), size: size)
+        try stage.save("discover-top-\(look)-\(size)")
+        _ = try stage.coveredAtTheEnd()
+        try await stage.settle()
+        try stage.save("discover-end-\(look)-\(size)")
     }
 
     @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])

@@ -25,6 +25,7 @@ final class EditService {
     @ObservationIgnored var onDropped: (String) -> Void = { _ in }
 
     private var known: [String: Pick] = [:]
+    private var waiting: [WaitingSong] = []
     /// What the user just set. The songs in the lists are older.
     private var hearts: [String: Bool] = [:]
     private var ratings: [String: Int] = [:]
@@ -64,6 +65,9 @@ final class EditService {
     /// Nil when there is nothing to decide. Seasonal songs stay until their season ends.
     func pick(for song: FfiTrack) -> Pick? { song.isDiscovery && !song.isSeasonal ? known[song.id] : nil }
 
+    /// The new songs to review. Without the one that is about to be dropped.
+    var deck: [WaitingSong] { waiting.filter { !library.hidden.contains($0.song.id) } }
+
     /// Call when the library changed.
     func refresh() async {
         await readPicks()
@@ -76,6 +80,14 @@ final class EditService {
         guard let core = core(), let rows = try? await core.listDiscoveryTriage(pendingOnly: true) else { return }
         let new = picks(rows)
         if new != known { known = new }
+        guard let found = try? await core.getTracksByIds(ids: rows.compactMap(\.songId)) else { return }
+        let songs = Dictionary(found.map { ($0.id, $0) }) { first, _ in first }
+        let deck = rows.compactMap { row -> WaitingSong? in
+            // The same songs that `pick(for:)` has something to say about.
+            guard let song = row.songId.flatMap({ songs[$0] }), new[song.id]?.id == row.id, pick(for: song) != nil else { return nil }
+            return WaitingSong(row: row, song: song)
+        }
+        if deck != waiting { waiting = deck }
     }
 
     // MARK: Hearts and ratings
@@ -143,6 +155,17 @@ final class EditService {
             .keep(songId: song.id, discoveryTrackId: $0, targetFolderId: nil)
         }
         if outcome == .saved { tell("“\(song.title)” stays in your library.") }
+    }
+
+    /// The button says what it does, so it does not ask first.
+    func favoriteAndKeep(_ song: FfiTrack) async {
+        hearts[song.id] = true
+        let outcome = await change(song, isDecision: true) { .star(songId: song.id, discoveryTrackId: $0) }
+        if outcome == .saved {
+            tell("“\(song.title)” stays in your library.")
+        } else if hearts[song.id] == true {
+            hearts[song.id] = nil
+        }
     }
 
     /// Hides the song at once. Nothing is sent or saved while Undo is offered.

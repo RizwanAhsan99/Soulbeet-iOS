@@ -3,6 +3,7 @@ import SwiftUI
 /// The pages that can be opened from more than one place.
 enum Route: Hashable {
     case section(LibrarySection)
+    case moments
     case album(id: String)
     /// From a song, with its album: not every artist of a song has a page.
     case artist(id: String, albumID: String? = nil)
@@ -114,6 +115,7 @@ extension View {
         navigationDestination(for: Route.self) { route in
             switch route {
             case .section(let section): SectionList(section: section).pageTop(section.title)
+            case .moments: MomentsScreen()
             case .album(let id): AlbumScreen(id: id)
             case .artist(let id, let albumID): ArtistScreen(id: id, albumID: albumID)
             case .playlist(let id, let name): PlaylistScreen(id: id, name: name)
