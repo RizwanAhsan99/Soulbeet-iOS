@@ -182,6 +182,7 @@ struct SongRows: View {
 
 struct PlayButtons: View {
     let songs: [FfiTrack]
+    var hasMenu = false
     @Environment(AppServices.self) private var services
 
     var body: some View {
@@ -191,6 +192,10 @@ struct PlayButtons: View {
             }
             Button { services.play(songs, shuffled: true) } label: {
                 Label("Shuffle", systemImage: "shuffle").frame(maxWidth: .infinity)
+            }
+            if hasMenu {
+                Menu { QueueActions(songs: songs) } label: { Image(systemName: "ellipsis").frame(minHeight: 22) }
+                    .accessibilityLabel("More")
             }
         }
         .buttonStyle(.bordered)
@@ -234,7 +239,7 @@ struct AlbumScreen: View {
                     PageHeader(
                         title: found.album.name, subtitle: subtitle(found.album), coverID: found.album.coverArtId,
                         icon: "square.stack")
-                    PlayButtons(songs: found.songs)
+                    PlayButtons(songs: found.songs, hasMenu: true)
                     let discs = Dictionary(grouping: found.songs) { $0.discNumber ?? 1 }.sorted { $0.key < $1.key }
                     ForEach(discs, id: \.key) { disc in
                         Section {
@@ -284,7 +289,7 @@ struct PlaylistScreen: View {
             load: { try await services.library.songs(ofPlaylist: id) }, isEmpty: \.isEmpty
         ) { songs in
             List {
-                PlayButtons(songs: songs)
+                PlayButtons(songs: songs, hasMenu: true)
                 SongRows(songs: songs)
             }
             .listStyle(.plain)

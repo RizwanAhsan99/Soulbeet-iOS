@@ -29,6 +29,7 @@ struct MainScreen: View {
     let account: Account
     @Environment(AppServices.self) private var services
     @State private var navigator = Navigator()
+    @State private var isShowingPlayer = false
 
     var body: some View {
         TabView(selection: $navigator.area) {
@@ -36,12 +37,24 @@ struct MainScreen: View {
                 NavigationStack(path: $navigator.libraryPath) {
                     LibraryScreen(account: account).routes()
                 }
+                .aboveTabs { isShowingPlayer = true }
             }
             Tab("Search", systemImage: "magnifyingglass", value: .search, role: .search) {
                 NavigationStack(path: $navigator.searchPath) {
                     SearchScreen().routes()
                 }
+                .aboveTabs { isShowingPlayer = true }
             }
+        }
+        .miniPlayer(isShown: services.player.queue.current != nil) { isShowingPlayer = true }
+        .sheet(isPresented: $isShowingPlayer) {
+            NowPlayingScreen { route in
+                isShowingPlayer = false
+                navigator.open(route)
+            }
+        }
+        .onChange(of: services.player.notice) {
+            if let notice = services.player.notice { AccessibilityNotification.Announcement(notice).post() }
         }
         .environment(navigator)
         .task { await services.libraryOpened() }

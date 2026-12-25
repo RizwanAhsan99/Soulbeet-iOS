@@ -43,19 +43,41 @@ struct SongRow: View {
 
     let song: FfiTrack
     var lead = Lead.cover
+    /// Nil: whether this song plays now.
+    var isCurrent: Bool?
+    var hasMenu = true
     let play: () -> Void
     @Environment(AppServices.self) private var services
+    @Environment(Navigator.self) private var navigator
 
     var body: some View {
         let isDimmed = services.isOutOfReach(song)
-        let isCurrent = services.player.currentSong?.id == song.id
-        Button(action: play) { content }
-            .buttonStyle(.plain)
-            .foregroundStyle(isCurrent ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-            .opacity(isDimmed ? 0.4 : 1)
-            .accessibilityElement(children: .combine)
-            .accessibilityHint(isDimmed ? "Not on your iPhone" : "")
-            .accessibilityAddTraits(isCurrent ? .isSelected : [])
+        let isCurrent = isCurrent ?? (services.player.currentSong?.id == song.id)
+        HStack(spacing: 4) {
+            Button(action: play) { content }
+                .buttonStyle(.plain)
+                .foregroundStyle(isCurrent ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                .opacity(isDimmed ? 0.4 : 1)
+                .accessibilityElement(children: .combine)
+                .accessibilityHint(isDimmed ? "Not on your iPhone" : "")
+                .accessibilityAddTraits(isCurrent ? .isSelected : [])
+            if hasMenu {
+                Menu {
+                    QueueActions(songs: [song])
+                    if let id = song.albumId {
+                        Button("Go to Album", systemImage: "square.stack") { navigator.open(.album(id: id)) }
+                    }
+                    if let id = song.artistId {
+                        Button("Go to Artist", systemImage: "music.mic") { navigator.open(.artist(id: id)) }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis").foregroundStyle(.secondary).frame(width: 36, height: 44)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("More for \(song.title)")
+            }
+        }
     }
 
     private var content: some View {
@@ -68,13 +90,7 @@ struct SongRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(song.title).lineLimit(2)
                 HStack(spacing: 6) {
-                    if song.isDiscovery {
-                        Text("Discovery")
-                            .font(.caption2.weight(.semibold))
-                            .padding(.horizontal, 6).padding(.vertical, 2)
-                            .background(.tint.opacity(0.15), in: .capsule)
-                            .foregroundStyle(.tint)
-                    }
+                    if song.isDiscovery { DiscoveryLabel() }
                     Text(song.artistName).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
@@ -83,6 +99,32 @@ struct SongRow: View {
                 .accessibilityLabel(spokenTime(song.durationSecs))
         }
         .contentShape(.rect)
+    }
+}
+
+struct DiscoveryLabel: View {
+    var body: some View {
+        Text("Discovery")
+            .font(.caption2.weight(.semibold))
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .background(.tint.opacity(0.15), in: .capsule)
+            .foregroundStyle(.tint)
+    }
+}
+
+struct QueueActions: View {
+    let songs: [FfiTrack]
+    @Environment(AppServices.self) private var services
+
+    var body: some View {
+        Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") {
+            services.player.playNext(songs)
+            services.player.tell("Plays next.")
+        }
+        Button("Add to Queue", systemImage: "text.line.last.and.arrowtriangle.forward") {
+            services.player.addToQueue(songs)
+            services.player.tell("Added to the queue.")
+        }
     }
 }
 
