@@ -22,6 +22,7 @@ final class AppServices {
     let activity: ServerActivity
     let lyrics: LyricsStore
     let devices: DeviceService
+    private let arriving: ArrivingMusic
     private let keeper: QueueKeeper
     private let controls: SystemControls
 
@@ -71,10 +72,13 @@ final class AppServices {
         let devices = DeviceService(
             session: session, sync: sync, player: player, reporter: reporter, connection: connection)
         self.devices = devices
+        let arriving = ArrivingMusic(devices: devices, player: player, reporter: reporter) { session.core }
+        self.arriving = arriving
         player.isDownloaded = { downloads.songIDs.contains($0) }
         follow({ connection.isOnline }) { isOnline in if isOnline { sync.syncSoon() } }
         session.beforeClosing = { [keeper, edits, recorder] in
             await devices.close()
+            arriving.close()
             transfers.close()
             inbox.close()
             activity.close()
@@ -113,6 +117,7 @@ final class AppServices {
         guard let index = index ?? songs.firstIndex(where: { !isOutOfReach($0) }) else {
             return player.tell("These songs are not on your iPhone.")
         }
+        arriving.musicChosen()
         let source = playlist.map { PlaylistSource(id: $0, songIDs: songs.map(\.id)) }
         Task { await player.play(songs, at: index, shuffled: shuffled, source: source, from: seconds) }
     }

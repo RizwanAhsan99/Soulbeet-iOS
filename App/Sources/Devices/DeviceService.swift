@@ -27,10 +27,14 @@ final class DeviceService {
     let ownID: String
     var ownName: String { connection.settings.deviceName }
 
-    /// Something about the devices or the connection has changed.
-    @ObservationIgnored var onState: (FfiConnectState) -> Void = { _ in }
-    /// Another device tells what it plays.
-    @ObservationIgnored var onHeard: (String, FfiPlaybackSnapshot) -> Void = { _, _ in }
+    enum News {
+        /// Something about the devices or the connection has changed.
+        case state(FfiConnectState)
+        /// Another device tells what it plays.
+        case heard(String, FfiPlaybackSnapshot)
+    }
+    @ObservationIgnored private var observers: [(News) -> Void] = []
+
     /// Commands that bring songs, and every pause, because it also stops songs that are still on their way.
     @ObservationIgnored var onMusic: (FfiConnectCommand, _ sender: String) -> Void = { _, _ in }
     /// The answer to music that was sent here.
@@ -77,6 +81,9 @@ final class DeviceService {
             if isOnline, let self, reach != .connected { retry() }
         }
     }
+
+    func observe(_ action: @escaping (News) -> Void) { observers.append(action) }
+    private func notify(_ news: News) { for observer in observers { observer(news) } }
 
     // MARK: Names
 
@@ -178,12 +185,16 @@ final class DeviceService {
     }
 
     private func forgetOthers() {
+        let wasConnected = state != nil
         state = nil
         devices = []
         activeID = nil
         hasSentName = false
         ticking?.cancel()
         ticking = nil
+        if wasConnected {
+            notify(.state(FfiConnectState(connected: false, devices: [], activeDeviceId: nil, snapshots: [:])))
+        }
     }
 
     // MARK: What happens
@@ -217,7 +228,7 @@ final class DeviceService {
         switch news {
         case .state(let state): received(state)
         case .event(.command(let sender, let command)): obey(command, from: sender)
-        case .event(.playbackUpdated(let id, let music)): if id != ownID { onHeard(id, music) }
+        case .event(.playbackUpdated(let id, let music)): if id != ownID { notify(.heard(id, music)) }
         case .event(.deviceList): break
         }
     }
@@ -241,7 +252,7 @@ final class DeviceService {
             hasSentName = true
             Task { [linked, ownName] in try? await linked?.connectRenameDevice(name: ownName) }
         }
-        onState(new)
+        notify(.state(new))
     }
 
     private func obey(_ command: FfiConnectCommand, from sender: String) {
