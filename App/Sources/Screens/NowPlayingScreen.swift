@@ -15,6 +15,7 @@ struct NowPlayingScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     @State private var isShowingQueue = false
     @State private var isShowingLyrics = false
+    @State private var isShowingDevices = false
 
     var body: some View {
         let player = services.shown
@@ -62,11 +63,13 @@ struct NowPlayingScreen: View {
             .ignoresSafeArea()
         }
         .overlay(alignment: .bottom) { NoticeView() }
-        .editQuestions(isInFront: !isShowingQueue && !isShowingLyrics)
+        .editQuestions(isInFront: !isShowingQueue && !isShowingLyrics && !isShowingDevices)
         .presentationDragIndicator(.visible)
         .sheet(isPresented: $isShowingQueue) { QueueScreen() }
         .sheet(isPresented: $isShowingLyrics) { LyricsScreen() }
-        .onChange(of: player.queue.current == nil) { if player.queue.current == nil { dismiss() } }
+        .sheet(isPresented: $isShowingDevices) { DevicesScreen() }
+        // Devices stays open, whatever becomes of the music.
+        .onChange(of: services.showsPlayer || isShowingDevices) { _, isNeeded in if !isNeeded { dismiss() } }
     }
 
     private var topBar: some View {
@@ -77,7 +80,9 @@ struct NowPlayingScreen: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
-            Text("Now Playing").role(.small, weight: .semibold).foregroundStyle(Palette.textOnTint)
+            Text(services.place.alone ?? "Now Playing").role(.small, weight: .semibold)
+                .foregroundStyle(services.place.alone == nil ? Palette.textOnTint : Palette.green)
+                .multilineTextAlignment(.center).lineLimit(2)
                 .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 .frame(maxWidth: .infinity)
                 .accessibilityAddTraits(.isHeader)
@@ -182,7 +187,13 @@ struct NowPlayingScreen: View {
     /// What opens over the player.
     private var pages: some View {
         let count = songCount(services.shown.queue.entries.count)
+        let other = services.otherDeviceName
         return HStack(spacing: 0) {
+            Button { isShowingDevices = true } label: {
+                pageLabel(other ?? "Devices", icon: "hifispeaker.2", color: other == nil ? Palette.textOnTint : Palette.green)
+            }
+            .accessibilityLabel("Devices")
+            .accessibilityValue(services.place.alone ?? other.map { "Playing on \($0)" } ?? "")
             Button { isShowingLyrics = true } label: { pageLabel("Lyrics", icon: "quote.bubble") }
             Button { isShowingQueue = true } label: {
                 ViewThatFits(in: .horizontal) {
@@ -198,14 +209,16 @@ struct NowPlayingScreen: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 
-    private func pageLabel(_ title: String, icon: String, detail: String? = nil) -> some View {
+    private func pageLabel(
+        _ title: String, icon: String, detail: String? = nil, color: Color = Palette.textOnTint
+    ) -> some View {
         HStack(spacing: 8) {
             Image(systemName: icon).font(.system(size: 15, weight: .medium))
             Text(title).role(.small, weight: .semibold)
             if let detail { Text(detail).role(.mono) }
         }
         .lineLimit(1)
-        .foregroundStyle(Palette.textOnTint)
+        .foregroundStyle(color)
         .frame(maxWidth: .infinity, minHeight: 44)
         .contentShape(.rect)
     }

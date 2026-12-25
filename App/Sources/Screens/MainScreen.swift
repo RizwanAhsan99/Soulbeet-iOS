@@ -45,6 +45,7 @@ struct MainScreen: View {
     @Environment(AppServices.self) private var services
     @State private var navigator: Navigator
     @State private var isShowingPlayer = false
+    @State private var isShowingDevices = false
     @State private var tint: RGB?
 
     init(account: Account, navigator: Navigator = Navigator()) {
@@ -60,13 +61,14 @@ struct MainScreen: View {
                     NavigationStack(path: Binding { navigator.path(of: area) } set: { navigator.setPath($0, of: area) }) {
                         firstPage(area).routes()
                     }
-                    .aboveTabs(tint: tint) { isShowingPlayer = true }
+                    .aboveTabs(tint: tint, open: openPlayer)
                 }
                 .badge(area == .activity ? countText(services.transfers.badge).map { Text($0) } : nil)
             }
         }
         .shrinkingBar(look == .glass)
-        .miniPlayer(isShown: services.shown.queue.current != nil && look == .glass) { isShowingPlayer = true }
+        .miniPlayer(isShown: services.showsPlayer && look == .glass, open: openPlayer)
+        .sheet(isPresented: $isShowingDevices) { DevicesScreen() }
         .sheet(isPresented: $isShowingPlayer) {
             NowPlayingScreen(tint: tint) { route in
                 isShowingPlayer = false
@@ -90,6 +92,11 @@ struct MainScreen: View {
         .task(id: services.sync.lastSync) { await services.libraryChanged() }
         // Another account starts at the top.
         .id(account)
+    }
+
+    /// Without a song, there is nothing to show but the devices.
+    private func openPlayer() {
+        if services.shown.queue.current == nil { isShowingDevices = true } else { isShowingPlayer = true }
     }
 
     @ViewBuilder private func firstPage(_ area: Navigator.Area) -> some View {

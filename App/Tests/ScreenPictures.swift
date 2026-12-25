@@ -261,6 +261,70 @@ struct ScreenPictures {
         try stage.save("end-\(look)-\(route == .section(.songs) ? "songs" : "album")")
     }
 
+    /// Every state of the page, and the player while another device plays.
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func devices(look: Look, size: DynamicTypeSize) async throws {
+        let stage = try await Stage(look: look)
+        let (services, core) = (stage.services, stage.core)
+        func page(_ name: String, _ view: some View = DevicesScreen()) async throws {
+            try await stage.show(view, size: size, most: 8)
+            #expect(try stage.overflow().width <= 0.5, "\(name)")
+            try stage.save("devices-\(name)-\(look)-\(size)")
+        }
+        func hear(_ others: [FfiConnectDevice], active: String? = nil) async throws {
+            core.hear([.fake(CoreStore.deviceID(), name: "iPhone")] + others, active: active)
+            for _ in 0..<100 where services.devices.devices != others { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(services.devices.devices.map(\.deviceId) == others.map(\.deviceId))
+        }
+        var music = FfiPlaybackSnapshot.fake(["s3", "s4"], seconds: 73)
+        music.title = "Kestrel"
+        music.coverArtId = "cover3"
+        let kitchen = FfiConnectDevice.fake("kitchen", music: music)
+        let long = FfiConnectDevice.fake("long", name: "The Computer in the Very Large Living Room Upstairs")
+
+        services.devices.screenChanged(isOnScreen: true)
+        for _ in 0..<100 where !core.journal.all.contains("link 30") { try await Task.sleep(for: .milliseconds(10)) }
+        music.isPlaying = true
+        try await hear([.fake("kitchen", music: music)], active: "kitchen")
+        #expect(services.showsPlayer && services.otherDeviceName == "Kitchen")
+        try await page("elsewhere", MainScreen(account: stage.account))
+        stage.load(song: 0)
+        try await hear([])
+        try await page("none")
+        try await hear([kitchen, long])
+        try await page("list")
+        // Asked while the page is open. Closing the page takes the question back.
+        try await stage.show(DevicesScreen(), size: size, most: 8)
+        services.mover.move(to: "kitchen")
+        #expect(services.mover.question != nil)
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(try stage.overflow().width <= 0.5, "question")
+        try stage.save("devices-question-\(look)-\(size)")
+        try await page("list")
+        #expect(services.mover.question == nil)
+        services.mover.move(to: "long")
+        try await page("moving")
+        core.answers.cannotSend = true
+        services.mover.forget()
+        services.mover.move(to: "long")
+        try await page("no-answer")
+        services.mover.forget()
+        try await hear([.fake("kitchen", music: music), long], active: "kitchen")
+        services.remote.control("kitchen")
+        try await page("controlled")
+        try await page("bar", MainScreen(account: stage.account))
+        try await page("player", NowPlayingScreen(tint: RGB(0x30B0C7)) { _ in }.padding(.top, 12))
+        if size == .large { #expect(try stage.overflow().height <= 0.5, "It must fit without scrolling.") }
+        // Nothing plays there. The devices must stay in reach.
+        try await hear([long])
+        services.remote.control("long")
+        #expect(services.shown.queue.current == nil && services.showsPlayer)
+        try await page("empty")
+        try await page("empty-bar", MainScreen(account: stage.account))
+        services.remote.stopControlling()
+        #expect(services.shown.queue.current != nil && services.otherDeviceName == nil)
+    }
+
     @Test func anotherLookKeepsTabAndPages() async throws {
         let stage = try await Stage()
         let navigator = Navigator()

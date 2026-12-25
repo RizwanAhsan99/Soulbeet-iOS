@@ -34,13 +34,43 @@ struct PlayerRow: View {
 
     var body: some View {
         let player = services.shown
+        if player.queue.current == nil { nothing } else { row(player) }
+    }
+
+    /// Music plays elsewhere, or could.
+    private var nothing: some View {
+        let isPlaying = services.playingElsewhere != nil
+        let line = isPlaying ? "Playing on \(services.otherDeviceName ?? "")" : services.place.line
+        return Button(action: open) {
+            HStack(spacing: 10) {
+                Image(systemName: "hifispeaker.2").font(.system(size: 17, weight: .medium)).frame(width: coverSide, height: coverSide)
+                Text(line).role(.body, weight: .semibold).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(isPlaying ? Palette.green : Palette.text)
+            .frame(minHeight: 44)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens Devices")
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+    }
+
+    /// Instead of the artist.
+    private var place: String? {
+        guard let device = services.remote.device, services.mover.open == nil, !services.remote.isAway else { return services.place.alone }
+        return "On \(shortName(device.name))"
+    }
+
+    private func row(_ player: any ShownPlayer) -> some View {
         HStack(spacing: 0) {
             Button(action: open) {
                 HStack(spacing: 10) {
                     CoverView(id: player.currentSong?.coverArtId, side: coverSide)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(player.currentSong?.title ?? "").role(.body, weight: .semibold).foregroundStyle(Palette.text)
-                        Text(player.currentSong?.artistName ?? "").role(.small).foregroundStyle(Palette.textOnTint)
+                        Text(place ?? player.currentSong?.artistName ?? "").role(.small)
+                            .foregroundStyle(place == nil ? Palette.textOnTint : Palette.green)
                     }
                     .lineLimit(1)
                     Spacer(minLength: 0)
@@ -161,7 +191,7 @@ private struct AboveTabs: ViewModifier {
                             // As with iOS's tabs, the keyboard covers it.
                             if !isTyping { BottomPanel(tint: tint, open: open) }
                         } else if #available(iOS 26.1, *) {
-                        } else if #available(iOS 26, *), services.shown.queue.current != nil {
+                        } else if #available(iOS 26, *), services.showsPlayer {
                             GlassPlayer(open: open).padding(.vertical, 2).glassEffect(.regular, in: .capsule)
                                 .padding(.horizontal, 20).padding(.bottom, 8)
                         }
