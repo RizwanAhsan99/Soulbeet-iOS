@@ -4,6 +4,7 @@ import SwiftUI
 struct SoulbeetApp: App {
     @State private var services = AppServices()
     @Environment(\.scenePhase) private var phase
+    @State private var isAskingToStartOver = false
 
     init() { CoreStore.enterCachesFolder() }
 
@@ -34,6 +35,14 @@ struct SoulbeetApp: App {
                     Text("Nothing was deleted.")
                 } actions: {
                     Button("Try Again") { Task { await services.session.start() } }
+                    Button("Start Over", role: .destructive) { isAskingToStartOver = true }
+                }
+                .alert("Start Over?", isPresented: $isAskingToStartOver) {
+                    Button("Cancel", role: .cancel) {}
+                    // If this fails, the page above says why.
+                    Button("Delete and Start Over", role: .destructive) { try? services.session.startOver() }
+                } message: {
+                    Text("This deletes the library, downloads and unsent changes on this iPhone. Your music on the server stays.")
                 }
             }
         }

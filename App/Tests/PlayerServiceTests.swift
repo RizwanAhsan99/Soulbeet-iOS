@@ -317,6 +317,45 @@ final class PlayerServiceTests {
         #expect(connection.isOnline && player.isOffline)
     }
 
+    /// The network is fine, so a stream would go on using it.
+    @Test func offlineOnlyStopsAStream() async throws {
+        core.answers.files = ["c"]
+        await player.play(songs, at: 0, shuffled: false)
+        connection.settings.isOfflineOnly = true
+        try await eventually { engine.loaded == ["a/original", file("c")] && player.state == .playing }
+        #expect(player.notice == "Offline. Playing what is on your iPhone.")
+    }
+
+    @Test func offlineOnlyLeavesAFilePlaying() async throws {
+        core.answers.files = ["a"]
+        await player.play(songs, at: 0, shuffled: false)
+        connection.settings.isOfflineOnly = true
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(engine.loaded == [file("a")] && engine.isPlaying && player.state == .playing)
+    }
+
+    @Test func offlineOnlyWithoutDownloadsKeepsThePlace() async throws {
+        await player.play(songs, at: 0, shuffled: false)
+        engine.move(to: 42)
+        connection.settings.isOfflineOnly = true
+        try await eventually { player.state == .paused }
+        #expect(player.currentSong?.id == "a" && player.position == 42 && engine.currentID == nil)
+        #expect(player.notice == "Offline Only is on, and this music is not on your iPhone.")
+        connection.settings.isOfflineOnly = false
+        player.togglePlay()
+        try await eventually { engine.loaded.count == 2 && player.state == .playing }
+        #expect(engine.starts.last == 42)
+    }
+
+    @Test func offlineOnlyUnloadsAPausedStreamQuietly() async throws {
+        core.answers.files = ["c"]
+        await player.play(songs, at: 0, shuffled: false)
+        player.togglePlay()
+        connection.settings.isOfflineOnly = true
+        try await eventually { engine.currentID == nil }
+        #expect(player.currentSong?.id == "a" && player.state == .paused && player.notice == nil)
+    }
+
     @Test func theRestOfTheQueueWaitsForTheConnection() async throws {
         core.answers.files = ["a"]
         goOffline()

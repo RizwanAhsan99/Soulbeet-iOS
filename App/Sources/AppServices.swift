@@ -15,6 +15,7 @@ final class AppServices {
     let downloads: DownloadService
     let player: PlayerService
     let edits: EditService
+    let discoveryPlays: DiscoveryPlays
     private let keeper: QueueKeeper
     private let controls: SystemControls
 
@@ -30,6 +31,7 @@ final class AppServices {
         signIn = SignInModel(session: session)
         library = LibraryStore { session.core }
         artwork = ArtworkStore { session.core }
+        discoveryPlays = DiscoveryPlays { session.core }
         let downloads = DownloadService(session: session, connection: connection, library: library)
         self.downloads = downloads
         player = PlayerService(session: session, sync: sync, library: library, connection: connection)
@@ -94,6 +96,19 @@ final class AppServices {
 
     func removeDownload(_ target: FfiPinTarget) {
         Task { do { try await downloads.remove(target) } catch { player.tell(plainText(error)) } }
+    }
+
+    /// Changes made here that the server does not have yet.
+    func waitingChanges() async -> [WaitingChange] {
+        guard let core = session.core, let pending = try? await core.pendingOutbox(),
+            let failed = try? await core.deadLetterOutbox()
+        else { return [] }
+        return Soulbeet.waitingChanges(pending: pending, failed: failed)
+    }
+
+    func retryChanges() async {
+        do { _ = try await session.core?.retryDeadLetters() } catch { player.tell(plainText(error)) }
+        await sync.syncNow()
     }
 
     func screenChanged(isOnScreen: Bool) {

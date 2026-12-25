@@ -172,6 +172,17 @@ final class SessionService {
         }
     }
 
+    /// For a library that cannot be opened. Deletes everything on this phone; the server is not told.
+    func startOver() throws {
+        guard case .failed = state, !isBusy else { return }
+        do {
+            try forget()
+        } catch {
+            state = .failed(plainText(error))
+            throw error
+        }
+    }
+
     private func use(_ session: SavedSession, in core: any SessionCore) async throws {
         try store.save(session)
         saved = session

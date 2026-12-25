@@ -19,7 +19,11 @@ targets:
   Soulbeet:
     type: application
     platform: iOS
-    sources: Sources
+    sources:
+      - Sources
+      # Shown in Settings.
+      - path: ../vendor/soulbeet/LICENSE
+        buildPhase: resources
     dependencies:
       - package: SoulbeetCore
     settings:

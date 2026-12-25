@@ -5,7 +5,6 @@ struct DownloadedScreen: View {
     @Environment(AppServices.self) private var services
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var kept = LibraryStore.Kept()
-    @State private var limitError: String?
 
     private struct Request: Equatable {
         let targets: Set<FfiPinTarget>
@@ -16,7 +15,7 @@ struct DownloadedScreen: View {
         let downloads = services.downloads
         List {
             Section {
-                storage
+                StorageRows()
             } footer: {
                 Text("Downloads continue while Soulbeet is open or playing music.")
             }
@@ -60,24 +59,6 @@ struct DownloadedScreen: View {
         .task(id: Request(targets: Set(downloads.collections.keys), moment: services.moment)) {
             if let new = try? await services.library.downloaded(), !Task.isCancelled { kept = new }
         }
-        .alert("Limit Not Changed", isPresented: Binding { limitError != nil } set: { if !$0 { limitError = nil } }) {
-        } message: {
-            Text(limitError ?? "")
-        }
-    }
-
-    @ViewBuilder private var storage: some View {
-        if let stats = services.downloads.stats {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("\(sizeText(stats.totalAudioBytes)) of \(sizeText(stats.maxAudioBytes)) used")
-                ProgressView(value: min(1, Double(stats.totalAudioBytes) / Double(max(stats.maxAudioBytes, 1))))
-                    .accessibilityHidden(true)
-            }
-            .padding(.vertical, 4)
-            Picker("Storage Limit", selection: Binding { stats.maxAudioBytes } set: { setLimit($0) }) {
-                ForEach(DownloadService.limits, id: \.self) { Text(sizeText($0)).tag($0) }
-            }
-        }
     }
 
     @ViewBuilder private func pauseRows(_ pause: DownloadService.Pause) -> some View {
@@ -109,19 +90,6 @@ struct DownloadedScreen: View {
                 }
             }
             DownloadButton(target: target, name: name).buttonStyle(.borderless)
-        }
-    }
-
-    private func setLimit(_ bytes: UInt64) {
-        Task {
-            do {
-                try await services.downloads.setLimit(bytes)
-            } catch FfiError.AudioStorageFull {
-                let needed = services.downloads.stats?.pinnedAudioBytes ?? 0
-                limitError = "Your downloads need \(sizeText(needed)). Remove some first."
-            } catch {
-                limitError = plainText(error)
-            }
         }
     }
 }

@@ -79,6 +79,7 @@ final class PlayerService {
         self.stallLimit = stallLimit
         engine.onEvent = { [weak self] in self?.received($0) }
         follow({ [weak self] in self?.isOffline }) { [weak self] _ in self?.prepareNext() }
+        follow({ connection.settings.isOfflineOnly }) { [weak self] isOn in if isOn { self?.leaveStream() } }
         follow({ [weak self] in self?.library.hidden }) { [weak self] _ in self?.passOverHidden() }
         follow({ [weak self] in self?.library.version }) { [weak self] _ in Task { await self?.refreshSongs() } }
     }
@@ -457,6 +458,18 @@ final class PlayerService {
         await skip(attempt)
     }
 
+    /// The network works, so a stream would go on using it. With a stop, it loads nothing more.
+    private func leaveStream() {
+        guard let attempt = current, !attempt.isFile else { return }
+        let place = position
+        engine.stop()
+        current = nil
+        upcoming = nil
+        position = place
+        guard wantsToPlay else { return stopPlaying() }
+        Task { await continueOffline(after: attempt) }
+    }
+
     /// With the songs that are on this phone, if there are any.
     private func continueOffline(after attempt: Attempt) async {
         guard wantsToPlay else { return giveUp("Your server cannot be reached.") }
@@ -465,7 +478,9 @@ final class PlayerService {
         // Downloaded while it played from the server.
         if isDownloaded(failed) { return await start(at: position) }
         guard queue.advance(isAutomatic: false, where: isHere) != nil else {
-            return giveUp("Your server cannot be reached.")
+            return giveUp(
+                connection.settings.isOfflineOnly
+                    ? "Offline Only is on, and this music is not on your iPhone." : "Your server cannot be reached.")
         }
         tell("Offline. Playing what is on your iPhone.")
         newPlay()

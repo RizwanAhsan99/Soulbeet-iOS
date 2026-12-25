@@ -259,4 +259,33 @@ final class SessionServiceTests {
         core.answers.summary = .failure(.Database(detail: ""))
         #expect(await service.whatWouldBeLost() == nil)
     }
+
+    // MARK: Starting over
+
+    @Test func startingOverDeletesWhatCannotBeOpened() async throws {
+        try saveSession()
+        cores.openError = .Database(detail: "")
+        await service.start()
+        #expect(!journal.all.contains("delete"))
+        try service.startOver()
+        #expect(service.state == .signedOut && journal.all.last == "delete")
+        #expect(try store.load() == nil)
+    }
+
+    @Test func startingOverNeverTouchesAnOpenLibrary() async throws {
+        try saveSession()
+        await service.start()
+        try service.startOver()
+        #expect(service.state == .signedIn(account()) && !journal.all.contains("delete"))
+    }
+
+    @Test func aFailedStartOverSaysSo() async throws {
+        try saveSession()
+        cores.openError = .Database(detail: "")
+        await service.start()
+        cores.cannotDelete = true
+        #expect(throws: (any Error).self) { try service.startOver() }
+        guard case .failed = service.state else { return #expect(Bool(false), "\(service.state)") }
+        #expect(try store.load() != nil)
+    }
 }
