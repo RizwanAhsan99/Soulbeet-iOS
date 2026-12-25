@@ -31,6 +31,9 @@ protocol SessionCore: AnyObject, Sendable {
     func listTracksByPlaylist(playlistId: String) async throws -> [FfiTrack]
     func getTracksByIds(ids: [String]) async throws -> [FfiTrack]
     func searchLocal(query: String, limit: UInt32) async throws -> FfiSearchResults
+    func resolvePlaybackSource(trackId: String, profile: FfiAudioQualityProfile) async throws -> FfiPlaybackSource
+    /// From the server, also when the song is on this phone.
+    func resolveStreamSource(trackId: String, profile: FfiAudioQualityProfile) async throws -> FfiPlaybackSource
     func getOrFetchCoverArt(coverArtId: String, size: UInt32?) async throws -> String
 }
 
@@ -46,6 +49,8 @@ protocol CoreOpening: Sendable {
 struct CoreStore: CoreOpening {
     var data = URL.applicationSupportDirectory.appending(path: "Soulbeet", directoryHint: .isDirectory)
     var artwork = URL.cachesDirectory.appending(path: "Artwork", directoryHint: .isDirectory)
+
+    var storage: DownloadStorage { DownloadStorage(folder: data.appending(path: "Audio", directoryHint: .isDirectory)) }
 
     func open(_ session: SavedSession) async throws -> any SessionCore {
         try prepareFolder()
@@ -71,8 +76,7 @@ struct CoreStore: CoreOpening {
                     autoPinActiveSeasonal: false,
                     autoPinDriveMix: false)))
         // Before anything else: the core must never look for downloads without it.
-        core.setSharedAudioStorage(
-            storage: DownloadStorage(folder: data.appending(path: "Audio", directoryHint: .isDirectory)))
+        core.setSharedAudioStorage(storage: storage)
         _ = try? await core.enforceCacheBudget()
         return core
     }

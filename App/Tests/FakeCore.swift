@@ -28,6 +28,10 @@ final class FakeCore: SessionCore {
         /// Files by cover. A cover that is not here fails.
         var covers: [String: String] = [:]
         var holdsCovers = false
+        /// How long the core takes to find a song, in milliseconds.
+        var delays: [String: Int] = [:]
+        /// Used up one by one, for any song.
+        var sourceErrors: [FfiError] = []
     }
 
     let journal: Journal
@@ -131,6 +135,25 @@ final class FakeCore: SessionCore {
     func searchLocal(query: String, limit: UInt32) async throws -> FfiSearchResults {
         journal.add("search \(query)")
         return .empty(query)
+    }
+
+    func resolvePlaybackSource(trackId: String, profile: FfiAudioQualityProfile) async throws -> FfiPlaybackSource {
+        try await source(trackId, profile)
+    }
+
+    func resolveStreamSource(trackId: String, profile: FfiAudioQualityProfile) async throws -> FfiPlaybackSource {
+        try await source(trackId, profile)
+    }
+
+    private func source(_ id: String, _ profile: FfiAudioQualityProfile) async throws -> FfiPlaybackSource {
+        let error = state.withLock { $0.sourceErrors.isEmpty ? nil : $0.sourceErrors.removeFirst() }
+        if let delay = answers.delays[id] {
+            // Like the core, this does not notice that nobody waits any more.
+            await Task.detached { try? await Task.sleep(for: .milliseconds(delay)) }.value
+        }
+        if let error { throw error }
+        let format = if case .customTranscode(let format, let rate) = profile { "\(format)\(rate)" } else { "original" }
+        return .streamUrl(url: "https://example.com/\(id)/\(format)", format: format, bitRate: nil, headers: [])
     }
 
     private let fetching = Mutex((now: 0, most: 0))

@@ -11,6 +11,7 @@ final class AppServices {
     let connection = Connection()
     let library: LibraryStore
     let artwork: ArtworkStore
+    let player: PlayerService
 
     private var hasSongs = false
     private var downloaded: Set<String> = []
@@ -22,6 +23,7 @@ final class AppServices {
         signIn = SignInModel(session: session)
         library = LibraryStore { session.core }
         artwork = ArtworkStore { session.core }
+        player = PlayerService(session: session, sync: sync, library: library, connection: connection)
     }
 
     /// Whether the library was here before, so that an empty list means there is nothing to show.
@@ -29,10 +31,18 @@ final class AppServices {
     var isOffline: Bool { !connection.isOnline || sync.status == .offline }
     func isOutOfReach(_ song: FfiTrack) -> Bool { isOffline && !downloaded.contains(song.id) }
 
+    func play(_ songs: [FfiTrack], at index: Int = 0, shuffled: Bool = false) {
+        guard songs.indices.contains(index) else { return }
+        if !shuffled, isOutOfReach(songs[index]) { return player.tell("This song is not on your iPhone.") }
+        if shuffled, songs.allSatisfy(isOutOfReach) { return player.tell("These songs are not on your iPhone.") }
+        Task { await player.play(songs, at: index, shuffled: shuffled) }
+    }
+
     /// Call at the start and after every sync.
     func libraryChanged() async {
         artwork.librarySynced()
         downloaded = (try? await library.downloadedIDs()) ?? []
         hasSongs = await library.hasSongs()
+        await player.libraryChanged()
     }
 }

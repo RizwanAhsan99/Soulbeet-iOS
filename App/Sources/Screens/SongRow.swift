@@ -43,10 +43,22 @@ struct SongRow: View {
 
     let song: FfiTrack
     var lead = Lead.cover
+    let play: () -> Void
     @Environment(AppServices.self) private var services
 
     var body: some View {
         let isDimmed = services.isOutOfReach(song)
+        let isCurrent = services.player.currentSong?.id == song.id
+        Button(action: play) { content }
+            .buttonStyle(.plain)
+            .foregroundStyle(isCurrent ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+            .opacity(isDimmed ? 0.4 : 1)
+            .accessibilityElement(children: .combine)
+            .accessibilityHint(isDimmed ? "Not on your iPhone" : "")
+            .accessibilityAddTraits(isCurrent ? .isSelected : [])
+    }
+
+    private var content: some View {
         HStack(spacing: 12) {
             switch lead {
             case .cover: CoverView(id: song.coverArtId, side: 44)
@@ -70,9 +82,7 @@ struct SongRow: View {
             Text(playingTime(song.durationSecs)).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
                 .accessibilityLabel(spokenTime(song.durationSecs))
         }
-        .opacity(isDimmed ? 0.4 : 1)
-        .accessibilityElement(children: .combine)
-        .accessibilityHint(isDimmed ? "Not on your iPhone" : "")
+        .contentShape(.rect)
     }
 }
 

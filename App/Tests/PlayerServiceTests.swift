@@ -1,0 +1,254 @@
+import Foundation
+import SoulbeetCore
+import Testing
+
+@testable import Soulbeet
+
+@MainActor
+@Suite(.timeLimit(.minutes(1)))
+final class PlayerServiceTests {
+    private let core = FakeCore()
+    private let engine = FakeEngine()
+    private let store: SessionStore
+    private let folder = URL.temporaryDirectory.appending(path: "PlayerServiceTests-\(UUID().uuidString)")
+    private let session: SessionService
+    private let sync: SyncService
+    private let connection = Connection()
+    private let player: PlayerService
+    private let songs: [FfiTrack] = ["a", "b", "c", "d", "e"].map { .fake($0) }
+
+    init() async throws {
+        core.answers.songs = songs
+        store = SessionStore(service: folder.lastPathComponent, mark: folder.appending(path: "installed"))
+        _ = try store.load()
+        let server = try #require(URL(string: "https://example.com"))
+        let account = Account(server: server, userID: "u1", username: "alice")
+        try store.save(SavedSession(account: account, token: "old", renewedAt: .now, isLeaving: false))
+        let session = SessionService(store: store, cores: FakeCores(core), stepLimit: .milliseconds(200))
+        self.session = session
+        sync = SyncService(session: session, delay: .milliseconds(10))
+        player = PlayerService(
+            session: session, sync: sync, library: LibraryStore { session.core }, connection: connection, engine: engine)
+        await session.start()
+    }
+
+    isolated deinit {
+        try? store.clear()
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    private func eventually(_ condition: () -> Bool, _ line: SourceLocation = #_sourceLocation) async throws {
+        for _ in 0..<300 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(condition(), "\(engine.loaded) next \(engine.next?.name ?? "-") \(player.state)", sourceLocation: line)
+    }
+
+    @Test func playsTheTappedSongAndPreparesTheNext() async throws {
+        await player.play(songs, at: 1, shuffled: false)
+        #expect(engine.loaded == ["b/original"] && player.currentSong?.id == "b" && player.state == .playing)
+        try await eventually { engine.next?.name == "c/original" }
+    }
+
+    @Test func movesOnByItself() async throws {
+        await player.play(songs, at: 0, shuffled: false)
+        try await eventually { engine.next != nil }
+        engine.finish()
+        #expect(player.currentSong?.id == "b" && engine.loaded == ["a/original"])
+        try await eventually { engine.next?.name == "c/original" }
+    }
+
+    @Test func movesOnWhenTheNextSongWasNotReady() async throws {
+        core.answers.delays = ["b": 200]
+        await player.play(songs, at: 0, shuffled: false)
+        engine.finish()
+        #expect(player.state == .loading)
+        try await eventually { engine.loaded == ["a/original", "b/original"] && player.state == .playing }
+        #expect(player.currentSong?.id == "b")
+    }
+
+    @Test func aChangedQueuePreparesAnotherSong() async throws {
+        await player.play(songs, at: 0, shuffled: false)
+        try await eventually { engine.next?.name == "b/original" }
+        player.playNext([songs[4]])
+        try await eventually { engine.next?.name == "e/original" }
+        player.setRepeatMode(.one)
+        try await eventually { engine.next?.name == "a/original" }
+    }
+
+    @Test func repeatingOneSongKeepsPlayingIt() async throws {
+        await player.play([songs[0]], at: 0, shuffled: false)
+        player.setRepeatMode(.one)
+        for _ in 0..<3 {
+            try await eventually { engine.next?.name == "a/original" }
+            engine.finish()
+            #expect(player.currentSong?.id == "a" && player.state == .playing)
+        }
+    }
+
+    @Test func onlyTheLastOfQuickTapsPlays() async throws {
+        core.answers.delays = ["a": 250, "b": 200, "c": 150, "d": 100, "e": 50]
+        let taps = songs.indices.map { index in
+            Task { await player.play(songs, at: index, shuffled: false) }
+        }
+        for tap in taps { await tap.value }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(engine.loaded == ["e/original"] && player.currentSong?.id == "e")
+    }
+
+    @Test func syncsOnceWhenTheMusicServerIsNotKnownYet() async throws {
+        core.answers.sourceErrors = [.NotConfigured(field: "navidrome credentials")]
+        await player.play(songs, at: 0, shuffled: false)
+        #expect(engine.loaded == ["a/original"] && player.state == .playing && player.notice == nil)
+        #expect(core.journal.all.filter { $0 == "sync" }.count == 1)
+    }
+
+    @Test func triesAFailedSongOnceAsMP3AtTheSamePlace() async throws {
+        await player.play(songs, at: 0, shuffled: false)
+        engine.move(to: 42)
+        engine.fail()
+        try await eventually { engine.loaded == ["a/original", "a/mp3320"] }
+        #expect(engine.starts.last == 42 && player.notice == nil)
+    }
+
+    @Test func thenSkipsItAndSaysSo() async throws {
+        await player.play(songs, at: 0, shuffled: false)
+        engine.fail()
+        try await eventually { engine.loaded.last == "a/mp3320" }
+        engine.fail()
+        try await eventually { engine.loaded.last == "b/original" }
+        #expect(player.notice == "Skipped “Song a”. It could not be played." && player.state == .playing)
+    }
+
+    @Test func stopsAfterThreeSongsInARow() async throws {
+        engine.playsAtOnce = false
+        await player.play(songs, at: 0, shuffled: false)
+        for song in ["a", "b", "c"] {
+            try await eventually { engine.loaded.last == "\(song)/original" }
+            engine.fail()
+            try await eventually { engine.loaded.last == "\(song)/mp3320" }
+            engine.fail()
+        }
+        try await eventually { player.state == .paused }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(engine.loaded.last == "c/mp3320")
+        #expect(player.notice == "Playback stopped. Three songs in a row could not be played.")
+    }
+
+    @Test func aSongThatPlaysStartsTheCountAgain() async throws {
+        for index in 0..<4 {
+            engine.playsAtOnce = index == 2
+            if index == 0 { await player.play(songs, at: 0, shuffled: false) }
+            let song = songs[index].id
+            try await eventually { engine.loaded.last == "\(song)/original" }
+            engine.playsAtOnce = false
+            engine.fail()
+            try await eventually { engine.loaded.last == "\(song)/mp3320" }
+            engine.fail()
+        }
+        try await eventually { engine.loaded.last == "e/original" }
+    }
+
+    @Test func aServerThatIsAwayPausesInsteadOfSkipping() async throws {
+        await player.play(songs, at: 0, shuffled: false)
+        engine.move(to: 30)
+        core.answers.syncs = [.failure(.Http(detail: ""))]
+        engine.fail()
+        try await eventually { engine.loaded.last == "a/mp3320" }
+        engine.fail()
+        try await eventually { player.state == .paused }
+        #expect(player.currentSong?.id == "a" && player.notice == "Your server cannot be reached.")
+        player.togglePlay()
+        try await eventually { player.state == .playing }
+        #expect(engine.loaded.last == "a/original" && engine.starts.last == 30)
+    }
+
+    @Test func withoutANetworkItPausesAtOnce() async throws {
+        await player.play(songs, at: 0, shuffled: false)
+        connection.update(isOnline: false, isLimited: false)
+        engine.fail()
+        try await eventually { player.state == .paused }
+        #expect(engine.loaded == ["a/original"] && player.notice == "Your server cannot be reached.")
+    }
+
+    @Test func anEndedSessionPausesAndAsksToSignIn() async throws {
+        await player.play(songs, at: 0, shuffled: false)
+        engine.fail()
+        try await eventually { engine.loaded.last == "a/mp3320" }
+        session.sessionEnded()
+        engine.fail()
+        try await eventually { player.state == .paused }
+        #expect(player.currentSong?.id == "a" && player.notice == "Sign in again to keep listening.")
+    }
+
+    @Test func aNextSongThatFailsEarlyIsPreparedAsMP3() async throws {
+        await player.play(songs, at: 0, shuffled: false)
+        try await eventually { engine.next?.name == "b/original" }
+        engine.onEvent?(.failed(try #require(engine.next?.id)))
+        try await eventually { engine.next?.name == "b/mp3320" }
+        #expect(player.currentSong?.id == "a" && player.state == .playing)
+    }
+
+    @Test func previousRestartsAfterThreeSeconds() async throws {
+        await player.play(songs, at: 1, shuffled: false)
+        engine.move(to: 4)
+        player.previous()
+        #expect(engine.seeks == [0] && player.currentSong?.id == "b")
+        engine.move(to: 2)
+        player.previous()
+        try await eventually { engine.loaded.last == "a/original" }
+    }
+
+    @Test func nextUsesThePreparedSong() async throws {
+        await player.play(songs, at: 0, shuffled: false)
+        try await eventually { engine.next != nil }
+        player.next()
+        #expect(player.currentSong?.id == "b" && engine.loaded == ["a/original"])
+        try await eventually { engine.next?.name == "c/original" }
+    }
+
+    @Test func theEndReturnsToTheFirstSongPaused() async throws {
+        await player.play([songs[0], songs[1]], at: 1, shuffled: false)
+        engine.finish()
+        #expect(player.state == .paused && player.currentSong?.id == "a" && player.position == 0)
+        player.togglePlay()
+        try await eventually { engine.loaded.last == "a/original" && player.state == .playing }
+    }
+
+    @Test func dropsMissingSongsButFinishesTheCurrentOne() async throws {
+        await player.play(songs, at: 0, shuffled: false)
+        core.answers.songs = [songs[2], songs[3]]
+        await player.libraryChanged()
+        #expect(player.queue.entries.map(\.songID) == ["a", "c", "d"] && player.currentSong?.id == "a")
+        #expect(player.state == .playing)
+        try await eventually { engine.next?.name == "c/original" }
+    }
+
+    @Test func pausingWhileLoadingStaysPaused() async throws {
+        core.answers.delays = ["a": 100]
+        let start = Task { await player.play(songs, at: 0, shuffled: false) }
+        try await eventually { player.state == .loading }
+        player.togglePlay()
+        await start.value
+        #expect(player.state == .paused && !engine.isPlaying)
+    }
+
+    @Test func musicKeepsTheLiveConnection() async throws {
+        #expect(!sync.isPlaying)
+        await player.play(songs, at: 0, shuffled: false)
+        #expect(sync.isPlaying)
+        player.togglePlay()
+        #expect(!sync.isPlaying)
+    }
+
+    @Test func closingForgetsEverything() async throws {
+        await player.play(songs, at: 0, shuffled: false)
+        player.close()
+        #expect(player.state == .stopped && player.queue.entries.isEmpty && player.currentSong == nil)
+        #expect(!engine.isPlaying && engine.currentID == nil)
+    }
+
+    @Test func onMobileDataLargeSongsAreConverted() async throws {
+        connection.update(isOnline: true, isLimited: true)
+        await player.play([.fake("big", suffix: "flac", bitRate: 900, isLossless: true)], at: 0, shuffled: false)
+        #expect(engine.loaded == ["big/mp3192"])
+    }
+}

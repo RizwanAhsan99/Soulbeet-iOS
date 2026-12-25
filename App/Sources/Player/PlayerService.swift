@@ -1,0 +1,385 @@
+import AVFoundation
+import Observation
+import SoulbeetCore
+
+/// Plays the queue. Knows nothing about screens.
+@MainActor
+@Observable
+final class PlayerService {
+    enum State: Equatable {
+        /// Nothing in the queue.
+        case stopped
+        case loading, playing, paused
+    }
+
+    private(set) var queue = PlayQueue()
+    private(set) var state = State.stopped {
+        didSet {
+            let isPlaying = state == .playing || state == .loading
+            if sync.isPlaying != isPlaying { sync.isPlaying = isPlaying }
+        }
+    }
+    private(set) var position = 0.0
+    /// Something the listener should know. Goes away after a few seconds.
+    private(set) var notice: String?
+    /// The songs of the queue.
+    private(set) var songs: [String: FfiTrack] = [:]
+
+    /// One try to play a song.
+    private struct Attempt {
+        let id = UUID()
+        let entry: PlayQueue.Entry
+        let isFallback: Bool
+    }
+    private var current: Attempt?
+    private var upcoming: Attempt?
+    /// An answer that belongs to an older turn is ignored.
+    private var turn = 0
+    private var upcomingTurn = 0
+    private var wantsToPlay = false
+    private var failuresInARow = 0
+    private var hidingNotice: Task<Void, Never>?
+
+    private let session: SessionService
+    private let sync: SyncService
+    private let library: LibraryStore
+    private let connection: Connection
+    private let engine: any AudioEngine
+    private let storage: DownloadStorage
+
+    init(
+        session: SessionService, sync: SyncService, library: LibraryStore, connection: Connection,
+        engine: any AudioEngine = QueueEngine(), storage: DownloadStorage = CoreStore().storage
+    ) {
+        self.session = session
+        self.sync = sync
+        self.library = library
+        self.connection = connection
+        self.engine = engine
+        self.storage = storage
+        engine.onEvent = { [weak self] in self?.received($0) }
+    }
+
+    var currentSong: FfiTrack? { queue.current.flatMap { songs[$0.songID] } }
+    var duration: Double { engineDuration ?? Double(currentSong?.durationSecs ?? 0) }
+    private var engineDuration: Double? { current == nil ? nil : engine.duration }
+
+    // MARK: Controls
+
+    func play(_ new: [FfiTrack], at index: Int, shuffled: Bool) async {
+        guard !new.isEmpty else { return }
+        songs = Dictionary(new.map { ($0.id, $0) }) { first, _ in first }
+        let repeatMode = queue.repeatMode
+        queue.start(new.map(\.id), at: index, shuffled: shuffled)
+        queue.repeatMode = repeatMode
+        failuresInARow = 0
+        wantsToPlay = true
+        await start()
+    }
+
+    func togglePlay() {
+        if state == .playing || state == .loading { pause() } else { resume() }
+    }
+
+    func pause() {
+        guard state == .playing || state == .loading else { return }
+        wantsToPlay = false
+        engine.pause()
+        state = .paused
+    }
+
+    func resume() {
+        guard state == .paused, queue.current != nil else { return }
+        wantsToPlay = true
+        tell(nil)
+        guard current != nil else {
+            failuresInARow = 0
+            state = .loading
+            Task { await start(at: position) }
+            return
+        }
+        state = .loading
+        engine.play()
+    }
+
+    func next() {
+        guard queue.current != nil else { return }
+        guard let entry = queue.advance(isAutomatic: false) else { return end() }
+        moved(to: entry)
+    }
+
+    /// Restarts the song first, as most players do.
+    func previous() {
+        guard queue.current != nil else { return }
+        if position <= 3, let entry = queue.goBack() { moved(to: entry) } else { seek(to: 0) }
+    }
+
+    func jump(to id: UUID) {
+        guard id != queue.current?.id else { return }
+        queue.jump(to: id)
+        wantsToPlay = true
+        startSoon()
+    }
+
+    func seek(to seconds: Double) {
+        guard queue.current != nil else { return }
+        position = max(0, duration > 0 ? min(seconds, duration) : seconds)
+        if current != nil { engine.seek(to: position) }
+    }
+
+    // MARK: Queue
+
+    func playNext(_ new: [FfiTrack]) {
+        add(new) { $0.playNext($1) }
+    }
+
+    func addToQueue(_ new: [FfiTrack]) {
+        add(new) { $0.append($1) }
+    }
+
+    func move(fromOffsets source: IndexSet, toOffset target: Int) {
+        queue.move(fromOffsets: source, toOffset: target)
+        prepareNext()
+    }
+
+    func remove(_ id: UUID) {
+        let isCurrent = id == queue.current?.id
+        queue.remove(id)
+        if queue.current == nil {
+            close()
+        } else if isCurrent {
+            startSoon()
+        } else {
+            prepareNext()
+        }
+    }
+
+    func setShuffled(_ on: Bool) {
+        queue.setShuffled(on)
+        prepareNext()
+    }
+
+    func setRepeatMode(_ mode: PlayQueue.RepeatMode) {
+        queue.repeatMode = mode
+        prepareNext()
+    }
+
+    private func add(_ new: [FfiTrack], _ change: (inout PlayQueue, [String]) -> Void) {
+        guard !new.isEmpty else { return }
+        let wasEmpty = queue.current == nil
+        songs.merge(new.map { ($0.id, $0) }) { $1 }
+        change(&queue, new.map(\.id))
+        if wasEmpty { state = .paused } else { prepareNext() }
+    }
+
+    /// Call after every sync.
+    func libraryChanged() async {
+        guard session.core != nil, queue.current != nil else { return }
+        let ids = Array(Set(queue.entries.map(\.songID)))
+        guard let found = try? await library.songs(ids: ids), session.core != nil else { return }
+        songs.merge(found.map { ($0.id, $0) }) { $1 }
+        // Songs added while the library answered are not in this answer.
+        queue.keepOnly(Set(found.map(\.id)).union(Set(queue.entries.map(\.songID)).subtracting(ids)))
+        prepareNext()
+    }
+
+    /// Stops and forgets everything.
+    func close() {
+        turn += 1
+        upcomingTurn += 1
+        current = nil
+        upcoming = nil
+        wantsToPlay = false
+        engine.stop()
+        queue = PlayQueue()
+        songs = [:]
+        position = 0
+        tell(nil)
+        state = .stopped
+    }
+
+    func tell(_ text: String?) {
+        hidingNotice?.cancel()
+        if notice != text { notice = text }
+        guard text != nil else { return }
+        hidingNotice = Task {
+            do { try await Task.sleep(for: .seconds(4)) } catch { return }
+            notice = nil
+        }
+    }
+
+    // MARK: Loading
+
+    private func moved(to entry: PlayQueue.Entry) {
+        guard let upcoming, upcoming.entry == entry, current != nil, wantsToPlay else { return startSoon() }
+        turn += 1
+        upcomingTurn += 1
+        current = upcoming
+        self.upcoming = nil
+        position = 0
+        state = .loading
+        engine.skipToNext()
+        engine.play()
+    }
+
+    /// The old song stops at once, and the new one follows when it is ready.
+    private func startSoon() {
+        position = 0
+        failuresInARow = 0
+        Task { await start() }
+    }
+
+    private func start(at seconds: Double = 0, isFallback: Bool = false) async {
+        guard let entry = queue.current else { return }
+        turn += 1
+        upcomingTurn += 1
+        let turn = turn
+        current = nil
+        upcoming = nil
+        engine.pause()
+        position = seconds
+        state = wantsToPlay ? .loading : .paused
+        let attempt = Attempt(entry: entry, isFallback: isFallback)
+        do {
+            let asset = try await asset(for: entry, isFallback: isFallback)
+            guard turn == self.turn else { return }
+            current = attempt
+            engine.load(asset, id: attempt.id, at: seconds)
+            if wantsToPlay { engine.play() }
+        } catch {
+            guard turn == self.turn else { return }
+            await failed(attempt)
+        }
+    }
+
+    private func asset(for entry: PlayQueue.Entry, isFallback: Bool) async throws -> AVURLAsset {
+        do {
+            return try await find(entry, isFallback: isFallback)
+        } catch FfiError.NotConfigured {
+            // The app started without a connection. A sync brings the music server's details.
+            await sync.syncNow()
+            return try await find(entry, isFallback: isFallback)
+        }
+    }
+
+    private func find(_ entry: PlayQueue.Entry, isFallback: Bool) async throws -> AVURLAsset {
+        guard let core = session.core, let song = songs[entry.songID] else { throw PlaybackError.unusableAddress }
+        let isLimited = connection.isLimited
+        let source =
+            isFallback
+            ? try await core.resolveStreamSource(trackId: song.id, profile: mp3Fallback(isLimited: isLimited))
+            : try await core.resolvePlaybackSource(
+                trackId: song.id, profile: songFormat(for: song, isLimited: isLimited))
+        return try makeAsset(source, storage: storage)
+    }
+
+    /// Early, because the server can need ten seconds to convert a song.
+    private func prepareNext(isFallback: Bool = false) {
+        guard current != nil else { return }
+        let entry = queue.next(isAutomatic: true)
+        if let upcoming, upcoming.entry == entry, !isFallback { return }
+        upcomingTurn += 1
+        let turn = upcomingTurn
+        if upcoming != nil {
+            upcoming = nil
+            engine.setNext(nil, id: nil)
+        }
+        guard let entry else { return }
+        Task {
+            // When this fails, the song gets its real chance once it is due.
+            guard let asset = try? await asset(for: entry, isFallback: isFallback), turn == upcomingTurn else { return }
+            let attempt = Attempt(entry: entry, isFallback: isFallback)
+            upcoming = attempt
+            engine.setNext(asset, id: attempt.id)
+        }
+    }
+
+    // MARK: What happened
+
+    private func received(_ event: EngineEvent) {
+        switch event {
+        case .playing:
+            guard wantsToPlay, current != nil else { return }
+            state = .playing
+            failuresInARow = 0
+            prepareNext()
+        case .waiting:
+            if wantsToPlay, current != nil { state = .loading }
+        case .paused:
+            pause()
+        case .moved:
+            if current != nil { position = engine.position }
+        case .started(let id):
+            guard let upcoming, upcoming.id == id else { return }
+            _ = queue.advance(isAutomatic: true)
+            current = upcoming
+            self.upcoming = nil
+            upcomingTurn += 1
+            position = 0
+        case .finished(let id):
+            // With a prepared song, `started` follows.
+            guard id == current?.id, upcoming == nil else { return }
+            if queue.advance(isAutomatic: true) == nil { end() } else { Task { await start() } ; state = .loading }
+        case .failed(let id):
+            if let upcoming, upcoming.id == id {
+                if upcoming.isFallback {
+                    self.upcoming = nil
+                    engine.setNext(nil, id: nil)
+                } else {
+                    prepareNext(isFallback: true)
+                }
+            } else if let current, current.id == id {
+                self.current = nil
+                state = wantsToPlay ? .loading : .paused
+                Task { await failed(current) }
+            }
+        case .reset:
+            current = nil
+            upcoming = nil
+            if wantsToPlay { Task { await start(at: position) } }
+        }
+    }
+
+    private func failed(_ attempt: Attempt) async {
+        let place = position
+        let turn = turn
+        guard connection.isOnline else { return giveUp("Your server cannot be reached.") }
+        if !attempt.isFallback { return await start(at: place, isFallback: true) }
+        // The sync tells whether it is this song, the server or the session.
+        await sync.syncNow()
+        guard turn == self.turn else { return }
+        if case .ended = session.state { return giveUp("Sign in again to keep listening.") }
+        if sync.status == .offline || !connection.isOnline { return giveUp("Your server cannot be reached.") }
+        failuresInARow += 1
+        if failuresInARow >= 3 {
+            return giveUp("Playback stopped. Three songs in a row could not be played.")
+        }
+        tell("Skipped “\(songs[attempt.entry.songID]?.title ?? "")”. It could not be played.")
+        if queue.advance(isAutomatic: false) == nil { end() } else { await start() }
+    }
+
+    /// Stays at this song and place, for another try.
+    private func giveUp(_ text: String) {
+        turn += 1
+        upcomingTurn += 1
+        current = nil
+        upcoming = nil
+        wantsToPlay = false
+        engine.pause()
+        state = .paused
+        tell(text)
+    }
+
+    /// Back to the first song, paused.
+    private func end() {
+        turn += 1
+        upcomingTurn += 1
+        current = nil
+        upcoming = nil
+        wantsToPlay = false
+        engine.stop()
+        if let first = queue.entries.first { queue.jump(to: first.id) }
+        position = 0
+        state = .paused
+    }
+}

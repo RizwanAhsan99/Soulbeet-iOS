@@ -92,7 +92,11 @@ struct SongsScreen: View {
 
     var body: some View {
         Loaded(emptyText: "No Songs", emptyIcon: "music.note", load: allSongs, isEmpty: \.isEmpty) { songs in
-            List { SongRows(songs: songs) }.listStyle(.plain)
+            List {
+                PlayButtons(songs: songs)
+                SongRows(songs: songs)
+            }
+            .listStyle(.plain)
         }
         // A new order starts at the top again.
         .id(order)
@@ -148,7 +152,11 @@ struct FavoritesScreen: View {
     var body: some View {
         Loaded(emptyText: "No Favorites", emptyIcon: "heart", load: services.library.favorites, isEmpty: \.isEmpty) {
             songs in
-            List { SongRows(songs: songs) }.listStyle(.plain)
+            List {
+                PlayButtons(songs: songs)
+                SongRows(songs: songs)
+            }
+            .listStyle(.plain)
         }
         .navigationTitle("Favorites")
     }
@@ -158,11 +166,37 @@ struct FavoritesScreen: View {
 struct SongRows: View {
     let songs: [FfiTrack]
     var showsNumbers = false
+    /// When this is a part of a longer list: that list, and where this part begins.
+    var whole: [FfiTrack]?
+    var start = 0
+    @Environment(AppServices.self) private var services
 
     var body: some View {
-        ForEach(Array(songs.enumerated()), id: \.offset) { _, song in
-            SongRow(song: song, lead: showsNumbers ? .number(song.trackNumber) : .cover)
+        ForEach(Array(songs.enumerated()), id: \.offset) { index, song in
+            SongRow(song: song, lead: showsNumbers ? .number(song.trackNumber) : .cover) {
+                services.play(whole ?? songs, at: start + index)
+            }
         }
+    }
+}
+
+struct PlayButtons: View {
+    let songs: [FfiTrack]
+    @Environment(AppServices.self) private var services
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button { services.play(songs) } label: {
+                Label("Play", systemImage: "play.fill").frame(maxWidth: .infinity)
+            }
+            Button { services.play(songs, shuffled: true) } label: {
+                Label("Shuffle", systemImage: "shuffle").frame(maxWidth: .infinity)
+            }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.large)
+        .listRowSeparator(.hidden)
+        .disabled(songs.isEmpty)
     }
 }
 
@@ -200,10 +234,13 @@ struct AlbumScreen: View {
                     PageHeader(
                         title: found.album.name, subtitle: subtitle(found.album), coverID: found.album.coverArtId,
                         icon: "square.stack")
+                    PlayButtons(songs: found.songs)
                     let discs = Dictionary(grouping: found.songs) { $0.discNumber ?? 1 }.sorted { $0.key < $1.key }
                     ForEach(discs, id: \.key) { disc in
                         Section {
-                            SongRows(songs: disc.value, showsNumbers: true)
+                            SongRows(
+                                songs: disc.value, showsNumbers: true, whole: found.songs,
+                                start: found.songs.count { ($0.discNumber ?? 1) < disc.key })
                         } header: {
                             if discs.count > 1 { Text("Disc \(disc.key)") }
                         }
@@ -246,7 +283,11 @@ struct PlaylistScreen: View {
             emptyText: "No Songs in This Playlist", emptyIcon: "music.note.list",
             load: { try await services.library.songs(ofPlaylist: id) }, isEmpty: \.isEmpty
         ) { songs in
-            List { SongRows(songs: songs) }.listStyle(.plain)
+            List {
+                PlayButtons(songs: songs)
+                SongRows(songs: songs)
+            }
+            .listStyle(.plain)
         }
         .navigationTitle(name)
     }
