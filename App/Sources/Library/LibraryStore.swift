@@ -1,0 +1,62 @@
+import Foundation
+import SoulbeetCore
+
+/// Reads the copy of the library on this phone. Nothing here needs a connection.
+@MainActor
+final class LibraryStore {
+    static let pageSize = 500
+    private let core: () -> (any SessionCore)?
+
+    init(core: @escaping () -> (any SessionCore)?) { self.core = core }
+
+    func albums() async throws -> [FfiAlbum] { try await core()?.listAlbums(artistId: nil) ?? [] }
+    func artists() async throws -> [FfiArtist] { try await core()?.listArtists() ?? [] }
+    func playlists() async throws -> [FfiPlaylist] { try await core()?.listPlaylists() ?? [] }
+    func favorites() async throws -> [FfiTrack] { try await core()?.listStarredTracks() ?? [] }
+
+    func songs(sort: FfiTrackSort, ascending: Bool, page: Int) async throws -> FfiTrackPage {
+        try await core()?.listTracks(
+            query: nil, sort: sort, ascending: ascending, offlineOnly: false, starredOnly: false,
+            limit: UInt32(Self.pageSize), offset: UInt32(page * Self.pageSize))
+            ?? FfiTrackPage(tracks: [], totalCount: 0)
+    }
+
+    func album(id: String) async throws -> (album: FfiAlbum, songs: [FfiTrack])? {
+        guard let core = core(), let album = try await core.getAlbum(albumId: id) else { return nil }
+        return (album, try await core.listTracksByAlbum(albumId: id))
+    }
+
+    func artist(id: String) async throws -> (artist: FfiArtist, albums: [FfiAlbum])? {
+        guard let core = core(), let artist = try await core.getArtist(artistId: id) else { return nil }
+        return (artist, try await core.listAlbums(artistId: id))
+    }
+
+    func songs(ofPlaylist id: String) async throws -> [FfiTrack] {
+        try await core()?.listTracksByPlaylist(playlistId: id) ?? []
+    }
+
+    /// In the order given. Songs that are no longer in the library are left out.
+    func songs(ids: [String]) async throws -> [FfiTrack] {
+        let found = try await core()?.getTracksByIds(ids: ids) ?? []
+        let songs = Dictionary(found.map { ($0.id, $0) }) { first, _ in first }
+        return ids.compactMap { songs[$0] }
+    }
+
+    func search(_ text: String) async throws -> FfiSearchResults {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, let core = core() else { return .empty(text) }
+        return try await core.searchLocal(query: text, limit: 50)
+    }
+
+    func downloadedIDs() async throws -> Set<String> {
+        Set(try await core()?.listOfflineTracks().map(\.trackId) ?? [])
+    }
+}
+
+extension FfiSearchResults {
+    static func empty(_ query: String) -> FfiSearchResults {
+        FfiSearchResults(
+            query: query, offlineOnly: false, elapsedMs: 0, localTracks: [], localAlbums: [], localArtists: [],
+            onlineTracks: [], onlineAlbums: [], onlineArtists: [], remoteProvider: nil, remoteFallbackUsed: false)
+    }
+}

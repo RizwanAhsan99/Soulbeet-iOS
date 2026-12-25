@@ -16,6 +16,22 @@ protocol SessionCore: AnyObject, Sendable {
     func connectTransfersWs() async throws
     func disconnectTransfersWs() async throws
     func shutdown() async throws
+
+    func listAlbums(artistId: String?) async throws -> [FfiAlbum]
+    func listArtists() async throws -> [FfiArtist]
+    func listPlaylists() async throws -> [FfiPlaylist]
+    func listStarredTracks() async throws -> [FfiTrack]
+    func listTracks(
+        query: String?, sort: FfiTrackSort, ascending: Bool, offlineOnly: Bool, starredOnly: Bool, limit: UInt32,
+        offset: UInt32
+    ) async throws -> FfiTrackPage
+    func getAlbum(albumId: String) async throws -> FfiAlbum?
+    func getArtist(artistId: String) async throws -> FfiArtist?
+    func listTracksByAlbum(albumId: String) async throws -> [FfiTrack]
+    func listTracksByPlaylist(playlistId: String) async throws -> [FfiTrack]
+    func getTracksByIds(ids: [String]) async throws -> [FfiTrack]
+    func searchLocal(query: String, limit: UInt32) async throws -> FfiSearchResults
+    func getOrFetchCoverArt(coverArtId: String, size: UInt32?) async throws -> String
 }
 
 extension SoulbeetCoreHandle: SessionCore {}

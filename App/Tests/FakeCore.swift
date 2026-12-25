@@ -23,6 +23,11 @@ final class FakeCore: SessionCore {
         var syncs: [Result<Void, FfiError>] = []
         var holdsSync = false
         var connectFails = false
+        var songs: [FfiTrack] = []
+        var albums: [FfiAlbum] = []
+        /// Files by cover. A cover that is not here fails.
+        var covers: [String: String] = [:]
+        var holdsCovers = false
     }
 
     let journal: Journal
@@ -95,6 +100,68 @@ final class FakeCore: SessionCore {
     func disconnectTransfersWs() async throws { journal.add("disconnect") }
 
     func shutdown() async throws { journal.add("shutdown") }
+
+    // MARK: Library
+
+    func listAlbums(artistId: String?) async throws -> [FfiAlbum] {
+        answers.albums.filter { artistId == nil || $0.artistId == artistId }
+    }
+    func listArtists() async throws -> [FfiArtist] { [] }
+    func listPlaylists() async throws -> [FfiPlaylist] { [] }
+    func listStarredTracks() async throws -> [FfiTrack] { answers.songs.filter(\.starred) }
+    func getAlbum(albumId: String) async throws -> FfiAlbum? { answers.albums.first { $0.id == albumId } }
+    func getArtist(artistId: String) async throws -> FfiArtist? { nil }
+    func listTracksByAlbum(albumId: String) async throws -> [FfiTrack] { answers.songs.filter { $0.albumId == albumId } }
+    func listTracksByPlaylist(playlistId: String) async throws -> [FfiTrack] { answers.songs }
+
+    /// Like the core: each song once.
+    func getTracksByIds(ids: [String]) async throws -> [FfiTrack] {
+        let songs = answers.songs
+        return Set(ids).compactMap { id in songs.first { $0.id == id } }
+    }
+
+    func listTracks(
+        query: String?, sort: FfiTrackSort, ascending: Bool, offlineOnly: Bool, starredOnly: Bool, limit: UInt32,
+        offset: UInt32
+    ) async throws -> FfiTrackPage {
+        journal.add("songs \(offset)+\(limit)")
+        return FfiTrackPage(tracks: [], totalCount: 0)
+    }
+
+    func searchLocal(query: String, limit: UInt32) async throws -> FfiSearchResults {
+        journal.add("search \(query)")
+        return .empty(query)
+    }
+
+    private let fetching = Mutex((now: 0, most: 0))
+    var mostCoversAtOnce: Int { fetching.withLock { $0.most } }
+
+    func getOrFetchCoverArt(coverArtId: String, size: UInt32?) async throws -> String {
+        journal.add("cover \(coverArtId) \(size ?? 0)")
+        fetching.withLock {
+            $0.now += 1
+            $0.most = max($0.most, $0.now)
+        }
+        defer { fetching.withLock { $0.now -= 1 } }
+        while answers.holdsCovers { try await Task.sleep(for: .milliseconds(5)) }
+        guard let file = answers.covers[coverArtId] else { throw FfiError.InvalidInput(detail: "") }
+        return file
+    }
+}
+
+extension FfiTrack {
+    static func fake(
+        _ id: String, album: String? = nil, seconds: Int64 = 200, suffix: String? = "mp3", bitRate: Int64? = 192,
+        isLossless: Bool = false, isDiscovery: Bool = false
+    ) -> FfiTrack {
+        FfiTrack(
+            id: id, title: "Song \(id)", artistId: nil, artistName: "Artist", albumId: album, albumName: "Album",
+            trackNumber: nil, discNumber: nil, durationSecs: seconds, year: nil, genre: nil, bitRate: bitRate,
+            suffix: suffix, contentType: nil, sizeBytes: nil, coverArtId: nil, path: nil, starred: false,
+            userRating: 0, playCount: 0, lastPlayedAt: nil, musicbrainzId: nil, isDiscovery: isDiscovery,
+            rgTrackGain: nil, rgAlbumGain: nil, rgTrackPeak: nil, rgAlbumPeak: nil, updatedAt: 0,
+            isLossless: isLossless)
+    }
 }
 
 final class FakeCores: CoreOpening {
