@@ -62,7 +62,7 @@ private struct TabRow: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(Navigator.Area.allCases, id: \.self) { area in
+            ForEach(Navigator.Area.order(in: .classic), id: \.self) { area in
                 let isOpen = area == navigator.area
                 Button { navigator.select(area) } label: {
                     VStack(spacing: 3) {
