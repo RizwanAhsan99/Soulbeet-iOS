@@ -15,15 +15,18 @@ concurrency:
   # Never in the middle of a release.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+
 jobs:
-  test:
-    name: Test and build
+  core:
+    name: Soulbeet's core
     runs-on: xcode-27
-    timeout-minutes: 90
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    timeout-minutes: 60
     outputs:
+      key: ${{ steps.core.outputs.cache-primary-key }}
       tag: ${{ steps.version.outputs.tag }}
+      build: ${{ steps.version.outputs.build }}
       is-new: ${{ steps.version.outputs.is-new }}
     steps:
       - uses: actions/checkout@v7
@@ -53,6 +56,7 @@ jobs:
             SoulbeetCore/client_coreFFI.xcframework
             SoulbeetCore/Sources/SoulbeetCore/Generated
           key: core-xcode-27.3-${{ hashFiles('scripts/build-core.sh') }}
+          lookup-only: true
 
       - name: Build Soulbeet's core
         if: steps.core.outputs.cache-hit != 'true'
@@ -60,7 +64,6 @@ jobs:
           rustup toolchain install 1.91 --profile minimal --target aarch64-apple-ios,aarch64-apple-ios-sim
           scripts/build-core.sh
 
-      # At once: a failed test must not cost the core.
       - name: Keep the core
         if: steps.core.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
@@ -70,20 +73,75 @@ jobs:
             SoulbeetCore/Sources/SoulbeetCore/Generated
           key: ${{ steps.core.outputs.cache-primary-key }}
 
+  # Each group has a Mac of its own, all at the same time.
+  test:
+    name: Test ${{ matrix.group }}
+    needs: core
+    runs-on: xcode-27
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [logic, pages, sheets]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+          persist-credentials: false
+
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            SoulbeetCore/client_coreFFI.xcframework
+            SoulbeetCore/Sources/SoulbeetCore/Generated
+          key: ${{ needs.core.outputs.key }}
+          fail-on-cache-miss: true
+
       - name: Install XcodeGen
         run: brew install --quiet xcodegen
 
-      - name: Run every test
-        run: scripts/test.sh
+      - name: Run the tests
+        env:
+          GROUP: ${{ matrix.group }}
+        run: scripts/test.sh "$GROUP"
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: logs-${{ matrix.group }}
+          path: build/*.log
+          retention-days: 7
+
+  app:
+    name: Build the app file
+    needs: core
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+          persist-credentials: false
+
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            SoulbeetCore/client_coreFFI.xcframework
+            SoulbeetCore/Sources/SoulbeetCore/Generated
+          key: ${{ needs.core.outputs.key }}
+          fail-on-cache-miss: true
+
+      - name: Install XcodeGen
+        run: brew install --quiet xcodegen
 
       - name: Build the app file
         env:
-          TAG: ${{ steps.version.outputs.tag }}
-          BUILD: ${{ steps.version.outputs.build }}
+          TAG: ${{ needs.core.outputs.tag }}
+          BUILD: ${{ needs.core.outputs.build }}
         run: |
           scripts/build-ipa.sh "$BUILD"
           mkdir release
-          mv "build/Soulbeet-${TAG#v}-$BUILD.ipa" "release/soulbeet-$TAG-ios.ipa"
+          mv "build/Soulbeet-${TAG#v}-$BUILD.ipa" "release/soulbeet-$TAG.ipa"
           cd release
           shasum -a 256 *.ipa | tee SHA256SUMS.txt
 
@@ -98,14 +156,15 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: logs
+          name: logs-app
           path: build/*.log
           retention-days: 7
 
+  # Only when every test passed.
   release:
     name: Release
-    needs: test
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.test.outputs.is-new == 'true'
+    needs: [core, test, app]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.core.outputs.is-new == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -125,8 +184,11 @@ jobs:
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.test.outputs.tag }}
+          TAG: ${{ needs.core.outputs.tag }}
         run: |
           (cd release && sha256sum --check SHA256SUMS.txt)
           scripts/release-notes.sh "$TAG" "$GITHUB_SHA" | tee notes.md
+          # Signing apps read it at releases/latest/download/apps.json, so every release needs one.
+          scripts/make-source.py "release/soulbeet-$TAG.ipa" "$TAG" notes.md > apps.json
+          mv apps.json release/
           gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --notes-file notes.md release/*

@@ -124,5 +124,10 @@ private struct SwipeBack: UIViewControllerRepresentable {
             guard let stack = navigationController else { return false }
             return stack.viewControllers.count > 1 && stack.transitionCoordinator == nil
         }
+
+        /// The edge goes first. Otherwise a row with swipe actions takes the swipe.
+        func gestureRecognizer(
+            _ recognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer
+        ) -> Bool { other is UIPanGestureRecognizer }
     }
 }

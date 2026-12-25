@@ -13,10 +13,11 @@ enum ListState: Equatable {
     }
 }
 
-/// Loads something from the library, loads it again after every sync and change, and says why there is nothing.
+/// Loads something from the library, loads it again after every sync, change and new order, and says why there is nothing.
 struct Loaded<Value, Content: View>: View {
     let emptyText: String
     let emptyIcon: String
+    var order: ListOrder?
     let load: () async throws -> Value
     let isEmpty: (Value) -> Bool
     @ViewBuilder let content: (Value) -> Content
@@ -24,6 +25,11 @@ struct Loaded<Value, Content: View>: View {
     @Environment(AppServices.self) private var services
     @State private var value: Value?
     @State private var error: String?
+
+    private struct Request: Equatable {
+        let moment: AppServices.Moment
+        let order: ListOrder?
+    }
 
     var body: some View {
         ZStack {
@@ -36,7 +42,7 @@ struct Loaded<Value, Content: View>: View {
             }
         }
         .refreshable { await services.sync.syncNow() }
-        .task(id: services.moment) {
+        .task(id: Request(moment: services.moment, order: order)) {
             do {
                 let new = try await load()
                 guard !Task.isCancelled else { return }

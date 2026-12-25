@@ -59,69 +59,82 @@ struct ArtistsList: View {
 }
 
 struct SongsList: View {
-    private enum Order: String, CaseIterable {
-        case title = "Title"
-        case artist = "Artist"
-        case recent = "Recently Added"
-
-        var sort: FfiTrackSort {
-            switch self {
-            case .title: .title
-            case .artist: .artist
-            case .recent: .recentlyAdded
-            }
-        }
-    }
-
     @Environment(AppServices.self) private var services
-    @AppStorage("songOrder") private var order = Order.title
 
     var body: some View {
-        Loaded(emptyText: "No Songs", emptyIcon: "music.note", load: allSongs, isEmpty: \.isEmpty) { songs in
+        let order = services.choices.order(of: .songs)
+        Loaded(
+            emptyText: "No Songs", emptyIcon: "music.note", order: order, load: { try await services.library.songs(by: order) },
+            isEmpty: \.isEmpty
+        ) { songs in
             PlainList {
                 PlayRow(songs: songs)
                 SongRows(songs: songs)
             }
-        }
-        // A new order starts at the top again.
-        .id(order)
-        .pageActions {
-            Menu("Sort", systemImage: "arrow.up.arrow.down") {
-                Picker("Sort", selection: $order) {
-                    ForEach(Order.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }
-            }
-        }
-    }
-
-    private func allSongs() async throws -> [FfiTrack] {
-        var songs: [FfiTrack] = []
-        var page = 0
-        while true {
-            let next = try await services.library.songs(sort: order.sort, ascending: order != .recent, page: page)
-            songs += next.tracks
-            page += 1
-            if next.tracks.isEmpty || songs.count >= next.totalCount { return songs }
+            .pageActions { SortMenu(list: .songs) }
         }
     }
 }
 
 struct PlaylistsList: View {
     @Environment(AppServices.self) private var services
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
+    /// The pinned ones have handles. Dragging without them would open the menu of the row and choose something in it.
+    @State private var isArranging = false
 
     var body: some View {
+        let pins = services.choices.pinnedPlaylists
         Loaded(
             emptyText: "No Playlists", emptyIcon: "music.note.list", load: services.library.playlists, isEmpty: \.isEmpty
         ) { playlists in
+            // Without those that are not in the library now.
+            let shownPins = pins.filter { id in playlists.contains { $0.id == id } }
+            let canArrange = shownPins.count > 1
+            let all = pinnedFirst(playlists, pins: pins)
             PlainList {
-                ForEach(playlists, id: \.id) { playlist in
+                // iOS takes a row back that is dropped among those that cannot move, so they are gone meanwhile.
+                ForEach(isArranging ? Array(all.prefix(shownPins.count)) : all, id: \.id) { playlist in
+                    let isPinned = pins.contains(playlist.id)
                     NavigationLink(value: Route.playlist(id: playlist.id, name: playlist.name)) {
                         NamedRow(
                             cover: playlist.coverArtId, icon: "music.note.list", name: playlist.name,
-                            detail: songCount(Int(playlist.songCount)), side: 52)
+                            detail: songCount(Int(playlist.songCount)), side: 52, isPinned: isPinned)
                     }
+                    .swipeActions(edge: .leading) { pinButton(playlist.id, isPinned: isPinned).tint(Palette.surfaceHighest) }
+                    .contextMenu {
+                        if !isArranging {
+                            pinButton(playlist.id, isPinned: isPinned)
+                            if isPinned, canArrange { arrangeButton }
+                        }
+                    }
+                    .navigationLinkIndicatorVisibility(isArranging ? .hidden : .automatic)
+                    .moveDisabled(!isArranging)
+                }
+                .onMove { services.choices.arrangePins(moved(shownPins, from: $0, to: $1)) }
+            }
+            .animation(reducesMotion ? nil : .snappy, value: pins)
+            .environment(\.editMode, .constant(isArranging ? .active : .inactive))
+            .pageActions {
+                if isArranging {
+                    Button("Done") { arrange(false) }
+                } else if canArrange {
+                    Menu("More", systemImage: "ellipsis") { arrangeButton }
                 }
             }
+            // One may be deleted on the server meanwhile.
+            .onChange(of: canArrange) { if !canArrange { arrange(false) } }
+        }
+    }
+
+    private var arrangeButton: some View {
+        Button("Rearrange Pins", systemImage: "line.3.horizontal") { arrange(true) }
+    }
+
+    private func arrange(_ on: Bool) { withAnimation(reducesMotion ? nil : .snappy) { isArranging = on } }
+
+    private func pinButton(_ id: String, isPinned: Bool) -> some View {
+        Button(isPinned ? "Unpin" : "Pin", systemImage: isPinned ? "pin.slash" : "pin") {
+            services.choices.setPinned(!isPinned, playlist: id)
         }
     }
 }
@@ -133,6 +146,8 @@ struct NamedRow: View {
     let name: String
     let detail: String?
     var side: CGFloat = 44
+    var isPinned = false
+    @ScaledMetric(relativeTo: .footnote) private var pinSize: CGFloat = 11
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
@@ -141,7 +156,15 @@ struct NamedRow: View {
             if !textSize.isAccessibilitySize { CoverView(id: cover, side: side, icon: icon) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).role(.body).foregroundStyle(Palette.text)
-                if let detail { Text(detail).role(.small).foregroundStyle(Palette.textSecondary) }
+                if isPinned || detail != nil {
+                    HStack(spacing: 6) {
+                        if isPinned {
+                            Image(systemName: "pin.fill").font(.system(size: pinSize)).foregroundStyle(Palette.green)
+                                .accessibilityLabel("Pinned")
+                        }
+                        if let detail { Text(detail).role(.small).foregroundStyle(Palette.textSecondary) }
+                    }
+                }
             }
         }
     }
@@ -151,12 +174,16 @@ struct FavoritesList: View {
     @Environment(AppServices.self) private var services
 
     var body: some View {
-        Loaded(emptyText: "No Favorites", emptyIcon: "heart", load: services.library.favorites, isEmpty: \.isEmpty) {
-            songs in
+        let order = services.choices.order(of: .favorites)
+        Loaded(
+            emptyText: "No Favorites", emptyIcon: "heart", order: order,
+            load: { await sortedAside(try await services.library.favorites(), by: order, given: .newestFirst) }, isEmpty: \.isEmpty
+        ) { songs in
             PlainList {
                 PlayRow(songs: songs)
                 SongRows(songs: songs)
             }
+            .pageActions { SortMenu(list: .favorites) }
         }
     }
 }
@@ -232,8 +259,13 @@ private struct ListLength: View {
 
 extension View {
     /// In the bar at the top.
-    fileprivate func queueMenu(_ songs: [FfiTrack]) -> some View {
-        pageActions { Menu("More", systemImage: "ellipsis") { QueueActions(songs: songs) } }
+    fileprivate func queueMenu(_ songs: [FfiTrack], sorted list: SortedList? = nil) -> some View {
+        pageActions {
+            Menu("More", systemImage: "ellipsis") {
+                QueueActions(songs: songs)
+                if let list { SortOptions(list: list) }
+            }
+        }
     }
 }
 
@@ -330,6 +362,7 @@ struct PlaylistScreen: View {
     var body: some View {
         Loaded(
             emptyText: "No Songs in This Playlist", emptyIcon: "music.note.list",
+            order: services.choices.chosen(for: .playlist(id: id, isMix: false)),
             load: { try await services.library.playlist(id: id) }, isEmpty: \.songs.isEmpty
         ) { playlist, songs in
             PlainList {
@@ -339,7 +372,7 @@ struct PlaylistScreen: View {
                 PlayRow(songs: songs, playlist: id, download: (.playlist(id: id), playlist?.name ?? name))
                 SongRows(songs: songs, playlist: id)
             }
-            .queueMenu(songs)
+            .queueMenu(songs, sorted: .playlist(id: id, isMix: playlist?.isMix ?? false))
             .onAppear { hasHeader = true }
             .onDisappear { hasHeader = false }
         }

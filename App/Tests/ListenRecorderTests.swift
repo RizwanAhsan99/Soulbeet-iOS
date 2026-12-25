@@ -82,9 +82,19 @@ struct ListenRecorderTests {
     @Test func aSongThatIsInAPlaylistTwiceKeepsItsPlace() async throws {
         let bench = try await bench()
         let songs = [bench.songs[0], bench.songs[1], bench.songs[0]]
+        bench.core.answers.members[.playlist(id: "p")] = ["a", "b", "a"]
         await bench.player.play(songs, at: 2, shuffled: false, source: PlaylistSource(id: "p", songIDs: ["a", "b", "a"]))
         bench.engine.move(to: 5)
         #expect(await heard(bench) == ["a playlist:p #2 5000"])
+    }
+
+    /// The website shows the playlist in the server's order.
+    @Test func tellsTheServersPlaceOfASortedPlaylist() async throws {
+        let bench = try await bench()
+        let ids = ["d", "c", "b", "a"]
+        await bench.player.play(bench.songs.reversed(), at: 0, shuffled: false, source: PlaylistSource(id: "p", songIDs: ids))
+        bench.engine.move(to: 5)
+        #expect(await heard(bench) == ["d playlist:p #3 5000"])
     }
 
     /// The core would replace the playlist's place with a song that is not in it.
@@ -96,6 +106,15 @@ struct ListenRecorderTests {
         try await bench.eventually { bench.player.currentSong?.id == "c" && bench.player.state == .playing }
         bench.engine.move(to: 4)
         #expect(await heard(bench) == ["c album #2 4000"])
+    }
+
+    /// Someone took it out of the playlist while it was playing.
+    @Test func aSongThatLeftThePlaylistCountsForItsAlbum() async throws {
+        let bench = try await bench()
+        bench.core.answers.members[.playlist(id: "p")] = ["a", "b"]
+        await bench.player.play(bench.songs, at: 2, shuffled: false, source: PlaylistSource(id: "p", songIDs: ["a", "b", "c", "d"]))
+        bench.engine.move(to: 5)
+        #expect(await heard(bench) == ["c album #2 5000"])
     }
 
     @Test func sendsNothingOffline() async throws {

@@ -12,7 +12,7 @@ final class Stage {
     let services: AppServices
     let account: Account
     private let folder = URL.temporaryDirectory.appending(path: "Stage-\(UUID().uuidString)")
-    private var window: UIWindow?
+    private(set) var window: UIWindow?
 
     init(look: Look = .glass, pages: [String: String] = [:], prepare: (inout FakeCore.Answers) -> Void = { _ in }) async throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -32,7 +32,7 @@ final class Stage {
             session: SessionService(
                 store: store, cores: FakeCores(core),
                 client: { _ in SignInClient(server: website.url, configuration: StubServer.configuration) },
-                stepLimit: .milliseconds(200)), settings: settings,
+                stepLimit: .milliseconds(200)), settings: settings, choices: nil,
             engine: engine)
         await services.session.start()
         await services.sync.syncNow()
@@ -234,7 +234,9 @@ struct ScreenPictures {
 
     @Test(arguments: Look.allCases)
     func collections(look: Look) async throws {
-        let stage = try await Stage(look: look)
+        let stage = try await Stage(look: look) {
+            $0.pins = [.album(id: "album4"), .album(id: "album1"), .playlist(id: "Road Trip"), .track(id: "s3"), .track(id: "s2")]
+        }
         let sections = LibrarySection.allCases.map { ($0.rawValue, Route.section($0)) }
         let pages = [
             ("album", Route.album(id: "album1")), ("artist", .artist(id: "artist1", albumID: "album1")),
@@ -387,6 +389,33 @@ struct SheetPictures {
         await failed.services.activity.load(.imports)
         try await failed.show(NavigationStack { ActivityScreen(section: .imports) }, size: size)
         try failed.save("server-failed-\(look)-\(size)")
+    }
+
+    /// A row that is swiped to pin must not take the swipe from the edge.
+    @Test(arguments: Look.allCases)
+    func theEdgeGoesBack(look: Look) async throws {
+        let stage = try await Stage(look: look)
+        try await stage.show(
+            NavigationStack(path: .constant([1])) {
+                Text("Home").navigationDestination(for: Int.self) { _ in SectionList(section: .playlists).pageTop("Playlists") }
+            })
+        func stack(in controller: UIViewController?) -> UINavigationController? {
+            controller as? UINavigationController ?? controller?.children.lazy.compactMap(stack).first
+        }
+        let edge = try #require(stack(in: stage.window?.rootViewController)?.interactivePopGestureRecognizer)
+        let rules = try #require(edge.delegate)
+        #expect(rules.gestureRecognizerShouldBegin?(edge) == true)
+        #expect(rules.gestureRecognizer?(edge, shouldBeRequiredToFailBy: UIPanGestureRecognizer()) == true)
+        #expect(rules.gestureRecognizer?(edge, shouldBeRequiredToFailBy: UITapGestureRecognizer()) == false)
+    }
+
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func pinnedPlaylists(look: Look, size: DynamicTypeSize) async throws {
+        let stage = try await Stage(look: look)
+        for id in ["For the Long Way Home", "gone", "drive"] { stage.services.choices.setPinned(true, playlist: id) }
+        try await stage.show(NavigationStack { SectionList(section: .playlists).pageTop("Playlists") }, size: size)
+        #expect(try stage.overflow().width <= 0.5)
+        try stage.save("pins-\(look)-\(size)")
     }
 
     @Test(arguments: Look.allCases)

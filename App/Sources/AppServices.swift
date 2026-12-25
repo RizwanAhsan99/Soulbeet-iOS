@@ -10,6 +10,7 @@ final class AppServices {
     let sync: SyncService
     let signIn: SignInModel
     let connection: Connection
+    let choices: ListChoices
     let library: LibraryStore
     let artwork: ArtworkStore
     let downloads: DownloadService
@@ -32,7 +33,7 @@ final class AppServices {
 
     init(
         session: SessionService = SessionService(), settings: AppSettings = AppSettings(defaults: .standard),
-        engine: any AudioEngine = QueueEngine()
+        choices defaults: UserDefaults? = .standard, engine: any AudioEngine = QueueEngine()
     ) {
         self.session = session
         let connection = Connection(settings: settings)
@@ -40,7 +41,14 @@ final class AppServices {
         let sync = SyncService(session: session, connection: connection)
         self.sync = sync
         signIn = SignInModel(session: session)
-        library = LibraryStore { session.core }
+        let choices = ListChoices(defaults: defaults) {
+            switch session.state {
+            case .signedIn(let account), .ended(let account): account
+            case .opening, .signedOut, .failed: nil
+            }
+        }
+        self.choices = choices
+        library = LibraryStore(choices: choices) { session.core }
         artwork = ArtworkStore { session.core }
         discoveryPlays = DiscoveryPlays { session.core }
         let transfers = TransferStore { session.core }
