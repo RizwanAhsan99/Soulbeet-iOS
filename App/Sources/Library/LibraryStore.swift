@@ -124,6 +124,8 @@ final class LibraryStore {
 }
 
 extension FfiSearchResults {
+    var isEmpty: Bool { localTracks.isEmpty && localAlbums.isEmpty && localArtists.isEmpty }
+
     static func empty(_ query: String) -> FfiSearchResults {
         FfiSearchResults(
             query: query, offlineOnly: false, elapsedMs: 0, localTracks: [], localAlbums: [], localArtists: [],

@@ -16,7 +16,7 @@ struct PlayPauseButton: View {
                 }
             }
             .font(.system(size: size))
-            .frame(width: size * 1.8, height: size * 1.8)
+            .frame(width: max(44, size * 1.8), height: max(44, size * 1.8))
             .contentShape(.rect)
         }
         .accessibilityLabel(player.isActive ? "Pause" : "Play")
@@ -30,7 +30,7 @@ struct MiniPlayer: View {
 
     var body: some View {
         let player = services.player
-        HStack(spacing: 8) {
+        HStack(spacing: 0) {
             Button(action: open) {
                 HStack(spacing: 10) {
                     CoverView(id: player.currentSong?.coverArtId, side: 32)
@@ -47,12 +47,12 @@ struct MiniPlayer: View {
             .accessibilityHint("Opens Now Playing")
             PlayPauseButton(size: 20)
             Button { player.next() } label: {
-                Image(systemName: "forward.fill").font(.system(size: 18)).frame(width: 36, height: 36).contentShape(.rect)
+                Image(systemName: "forward.fill").font(.system(size: 18)).frame(width: 44, height: 44).contentShape(.rect)
             }
             .accessibilityLabel("Next")
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, 14)
+        .padding(.leading, 14).padding(.trailing, 10)
         // The bar has a fixed height.
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }

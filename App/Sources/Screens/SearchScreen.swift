@@ -10,11 +10,18 @@ struct SearchScreen: View {
     private struct Request: Equatable {
         let text: String
         let moment: AppServices.Moment
+        let isOfflineOnly: Bool
     }
 
     var body: some View {
+        // The core leaves out the rest then.
+        let isOfflineOnly = services.connection.settings.isOfflineOnly
         List {
             if let found {
+                if isOfflineOnly, !found.isEmpty {
+                    Label("Offline Only is on. These are your downloads.", systemImage: "wifi.slash")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
                 section("Songs", found.localTracks) { SongRows(songs: found.localTracks) }
                 section("Albums", found.localAlbums) {
                     ForEach(found.localAlbums, id: \.id) { album in
@@ -36,17 +43,26 @@ struct SearchScreen: View {
         }
         .listStyle(.plain)
         .overlay {
-            if let found, found.localTracks.isEmpty, found.localAlbums.isEmpty, found.localArtists.isEmpty {
-                ContentUnavailableView.search(text: found.query)
+            if let found, found.isEmpty {
+                if isOfflineOnly {
+                    ContentUnavailableView("Not in Your Downloads", systemImage: "wifi.slash",
+                        description: Text("Offline Only is on, so search finds only downloaded music."))
+                } else {
+                    ContentUnavailableView.search(text: found.query)
+                }
             } else if found == nil {
                 ContentUnavailableView("Search Your Library", systemImage: "magnifyingglass",
-                    description: Text("Finds songs, albums and artists, also offline."))
+                    description: isOfflineOnly
+                        ? Text("Offline Only is on, so search finds only downloaded music.")
+                        : Text("Finds songs, albums and artists, also offline."))
             }
         }
         .navigationTitle("Search")
         .searchable(text: $text, prompt: "Songs, albums and artists")
         .autocorrectionDisabled()
-        .task(id: Request(text: text, moment: services.moment)) { await search() }
+        .task(id: Request(text: text, moment: services.moment, isOfflineOnly: services.connection.settings.isOfflineOnly)) {
+            await search()
+        }
     }
 
     @ViewBuilder
