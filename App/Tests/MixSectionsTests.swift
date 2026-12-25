@@ -50,5 +50,14 @@ struct MixSectionsTests {
         #expect(mixTag(.mix(slug, kind: kind)) == tag)
     }
 
+    @Test(arguments: [
+        "soulbeet:contextual:drive offline_priority", "soulbeet:contextual:rainy_day", "Soulbeet discovery (Adventurous)",
+        "Auto-managed by Soulbeet discovery (Balanced)", "Auto-managed by Soulful discovery (Conservative)", " ",
+    ])
+    func theNoteOfTheServerIsNotShown(note: String) { #expect(shownComment(note) == nil) }
+
+    @Test(arguments: ["For the road", "soulbeet:contextual:drive and more", "My soulbeet discovery (balanced)"])
+    func aCommentOfTheUserIsShown(text: String) { #expect(shownComment(" \(text) ") == text) }
+
     @Test func ownPlaylistsHaveNoTag() { #expect(mixTag(.own("Road Trip")) == nil) }
 }

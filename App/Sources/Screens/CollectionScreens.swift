@@ -334,7 +334,7 @@ struct PlaylistScreen: View {
         ) { playlist, songs in
             PlainList {
                 PageHeader(
-                    title: playlist?.name ?? name, subtitle: playlist?.comment, coverID: playlist?.coverArtId,
+                    title: playlist?.name ?? name, subtitle: shownComment(playlist?.comment), coverID: playlist?.coverArtId,
                     icon: "music.note.list", songs: songs, mix: playlist)
                 PlayRow(songs: songs, playlist: id, download: (.playlist(id: id), playlist?.name ?? name))
                 SongRows(songs: songs, playlist: id)

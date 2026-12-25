@@ -69,6 +69,13 @@ func decadeName(_ slug: String) -> String {
     return name.count == 3 ? "19" + name : name
 }
 
+/// What the user wrote about a playlist. The server marks its mixes there, too. As in Soulbeet's Android app.
+func shownComment(_ comment: String?) -> String? {
+    guard let text = comment?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+    let mark = /soulbeet:contextual:[a-z0-9_-]+( offline_priority)?|(auto-managed by )?(soulbeet|soulful) discovery \((conservative|balanced|adventurous)\)/
+    return text.wholeMatch(of: mark.ignoresCase()) == nil ? text : nil
+}
+
 /// A word for the kind of a mix. Nil for a playlist of the user.
 func mixTag(_ mix: FfiPlaylist) -> String? {
     guard let slug = mix.slug.map(plainSlug), !slug.isEmpty else { return nil }
