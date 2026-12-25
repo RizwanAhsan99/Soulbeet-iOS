@@ -17,9 +17,19 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "0.6.7",
+          "buildVersion": "15",
+          "date": "2026-12-25T23:54:54Z",
+          "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.7/soulbeet-v0.6.7.ipa",
+          "size": 12477169,
+          "sha256": "f6bb9aaed85d26a9d6668b441276d4bcd1b1b84ef17237200ef6c46f2a72dd58",
+          "minOSVersion": "18.0",
+          "localizedDescription": "• Count iPhone downloads on the Activity tab, and tidy the top of Home\n• feat(devices): add AirPlay and Bluetooth speakers\n• ci: leave version commits in the new style out of the release notes\n• feat(cast): find Google Cast speakers and speak their language\n• refactor(player): let the engine hold more than one song ahead\n• feat(cast): play the queue on a Google Cast speaker\n• feat(cast): move the music to a speaker and back\n• feat(cast): pick up the music after locking or closing the app\n• feat(devices): show Google Cast speakers and their volume\n• fix(cast): keep looking for a lost speaker and restart a stopped song\n• fix(cast): stop at the right song after quick skips\n• fix(player): leave songs skipped to their end out of the play counts\n• fix(devices): read the speaker's volume out as a percentage"
+        },
+        {
           "version": "0.6.6",
           "buildVersion": "14",
-          "date": "2026-12-25T21:15:19Z",
+          "date": "2026-12-25T21:15:28Z",
           "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.6/soulbeet-v0.6.6.ipa",
           "size": 12303079,
           "sha256": "11f2590a121042f11fc66f2be9d0514c6567460ee57975e3ac72854a45516e45",
@@ -50,14 +60,14 @@
         "entitlements": [],
         "privacy": {
           "NSCameraUsageDescription": "Scan the code shown on the Soulbeet website to sign in.",
-          "NSLocalNetworkUsageDescription": "Soulbeet connects to your music server at home."
+          "NSLocalNetworkUsageDescription": "Soulbeet connects to your music server at home and finds speakers on your Wi-Fi."
         }
       },
-      "version": "0.6.6",
-      "versionDate": "2026-12-25T21:15:19Z",
-      "versionDescription": "• Keep the source for signing apps on a branch of its own\n• Fix the narrow, black Home page during the first sync\n• Download up to 4 songs at once and show them in Activity\n• Ask the server for songs, folder and editions\n• Search the catalog and the download services, and download what is found\n• Fix what searching on a real server showed",
-      "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.6/soulbeet-v0.6.6.ipa",
-      "size": 12303079
+      "version": "0.6.7",
+      "versionDate": "2026-12-25T23:54:54Z",
+      "versionDescription": "• Count iPhone downloads on the Activity tab, and tidy the top of Home\n• feat(devices): add AirPlay and Bluetooth speakers\n• ci: leave version commits in the new style out of the release notes\n• feat(cast): find Google Cast speakers and speak their language\n• refactor(player): let the engine hold more than one song ahead\n• feat(cast): play the queue on a Google Cast speaker\n• feat(cast): move the music to a speaker and back\n• feat(cast): pick up the music after locking or closing the app\n• feat(devices): show Google Cast speakers and their volume\n• fix(cast): keep looking for a lost speaker and restart a stopped song\n• fix(cast): stop at the right song after quick skips\n• fix(player): leave songs skipped to their end out of the play counts\n• fix(devices): read the speaker's volume out as a percentage",
+      "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.7/soulbeet-v0.6.7.ipa",
+      "size": 12477169
     }
   ],
   "news": []
