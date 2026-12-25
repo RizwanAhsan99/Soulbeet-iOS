@@ -1,29 +1,40 @@
 import Foundation
+import Observation
 import SoulbeetCore
 
 /// Reads the copy of the library on this phone. Nothing here needs a connection.
 @MainActor
+@Observable
 final class LibraryStore {
     static let pageSize = 500
+    /// Goes up with every change made on this phone, so that the lists load again. A sync has its own sign.
+    private(set) var version = 0
+    /// Songs that are about to be dropped. They are left out of every list.
+    var hidden: Set<String> = [] { didSet { if hidden != oldValue { changed() } } }
     private let core: () -> (any SessionCore)?
 
     init(core: @escaping () -> (any SessionCore)?) { self.core = core }
 
+    func changed() { version += 1 }
+    private func shown(_ songs: [FfiTrack]) -> [FfiTrack] { hidden.isEmpty ? songs : songs.filter { !hidden.contains($0.id) } }
+
     func albums() async throws -> [FfiAlbum] { try await core()?.listAlbums(artistId: nil) ?? [] }
     func artists() async throws -> [FfiArtist] { try await core()?.listArtists() ?? [] }
     func playlists() async throws -> [FfiPlaylist] { try await core()?.listPlaylists() ?? [] }
-    func favorites() async throws -> [FfiTrack] { try await core()?.listStarredTracks() ?? [] }
+    func favorites() async throws -> [FfiTrack] { shown(try await core()?.listStarredTracks() ?? []) }
 
     func songs(sort: FfiTrackSort, ascending: Bool, page: Int) async throws -> FfiTrackPage {
-        try await core()?.listTracks(
+        guard let core = core() else { return FfiTrackPage(tracks: [], totalCount: 0) }
+        var page = try await core.listTracks(
             query: nil, sort: sort, ascending: ascending, offlineOnly: false, starredOnly: false,
             limit: UInt32(Self.pageSize), offset: UInt32(page * Self.pageSize))
-            ?? FfiTrackPage(tracks: [], totalCount: 0)
+        page.tracks = shown(page.tracks)
+        return page
     }
 
     func album(id: String) async throws -> (album: FfiAlbum, songs: [FfiTrack])? {
         guard let core = core(), let album = try await core.getAlbum(albumId: id) else { return nil }
-        return (album, try await core.listTracksByAlbum(albumId: id))
+        return (album, shown(try await core.listTracksByAlbum(albumId: id)))
     }
 
     /// Navidrome has pages only for the artists of albums. For the others, this is the artist of the album.
@@ -38,7 +49,43 @@ final class LibraryStore {
     }
 
     func songs(ofPlaylist id: String) async throws -> [FfiTrack] {
-        try await core()?.listTracksByPlaylist(playlistId: id) ?? []
+        shown(try await core()?.listTracksByPlaylist(playlistId: id) ?? [])
+    }
+
+    /// Also the hidden ones, because they may come back.
+    func songs(in target: FfiPinTarget) async throws -> [FfiTrack] {
+        switch target {
+        case .track(let id): try await songs(ids: [id])
+        case .album(let id): try await core()?.listTracksByAlbum(albumId: id) ?? []
+        case .playlist(let id): try await core()?.listTracksByPlaylist(playlistId: id) ?? []
+        default: []
+        }
+    }
+
+    /// What the user keeps on this phone. The last one comes first.
+    struct Kept {
+        var albums: [FfiAlbum] = []
+        var playlists: [FfiPlaylist] = []
+        /// Only those kept by themselves.
+        var songs: [FfiTrack] = []
+    }
+
+    func downloaded() async throws -> Kept {
+        guard let core = core() else { return Kept() }
+        let targets = try await core.listPinnedTargets().map(\.target)
+        let playlists = try await core.listPlaylists()
+        var kept = Kept()
+        var songIDs: [String] = []
+        for target in targets {
+            switch target {
+            case .album(let id): if let album = try await core.getAlbum(albumId: id) { kept.albums.append(album) }
+            case .playlist(let id): kept.playlists += playlists.filter { $0.id == id }
+            case .track(let id): songIDs.append(id)
+            default: break
+            }
+        }
+        kept.songs = shown(try await songs(ids: songIDs))
+        return kept
     }
 
     /// In the order given. Songs that are no longer in the library are left out.
@@ -51,14 +98,12 @@ final class LibraryStore {
     func search(_ text: String) async throws -> FfiSearchResults {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, let core = core() else { return .empty(text) }
-        return try await core.searchLocal(query: text, limit: 50)
+        var found = try await core.searchLocal(query: text, limit: 50)
+        found.localTracks = shown(found.localTracks)
+        return found
     }
 
     func hasSongs() async -> Bool { (try? await core()?.libraryStats().trackCount) ?? 0 > 0 }
-
-    func downloadedIDs() async throws -> Set<String> {
-        Set(try await core()?.listOfflineTracks().map(\.trackId) ?? [])
-    }
 }
 
 extension FfiSearchResults {

@@ -15,6 +15,7 @@ final class PlayerServiceTests {
     private let sync: SyncService
     private let connection = Connection()
     private let player: PlayerService
+    private let library: LibraryStore
     private let songs: [FfiTrack] = ["a", "b", "c", "d", "e"].map { .fake($0) }
 
     init() async throws {
@@ -27,8 +28,12 @@ final class PlayerServiceTests {
         let session = SessionService(store: store, cores: FakeCores(core), stepLimit: .milliseconds(200))
         self.session = session
         sync = SyncService(session: session, delay: .milliseconds(10))
+        let library = LibraryStore { session.core }
+        self.library = library
         player = PlayerService(
-            session: session, sync: sync, library: LibraryStore { session.core }, connection: connection, engine: engine)
+            session: session, sync: sync, library: library, connection: connection, engine: engine,
+            stallLimit: .milliseconds(50))
+        player.isDownloaded = { [core] in core.answers.files.contains($0) }
         await session.start()
     }
 
@@ -167,6 +172,214 @@ final class PlayerServiceTests {
         engine.fail()
         try await eventually { player.state == .paused }
         #expect(engine.loaded == ["a/original"] && player.notice == "Your server cannot be reached.")
+    }
+
+    // MARK: Dropped songs
+
+    @Test func droppingTheSongThatPlaysMovesOn() async throws {
+        await player.play(songs, at: 0, shuffled: false)
+        library.hidden = ["a", "b"]
+        try await eventually { player.currentSong?.id == "c" && player.state == .playing }
+        player.previous()
+        #expect(player.currentSong?.id == "c" && player.queue.entries.count == 5)
+        player.forget("a")
+        #expect(player.queue.entries.map(\.songID) == ["b", "c", "d", "e"] && player.currentSong?.id == "c")
+    }
+
+    @Test func droppingTheNextSongPreparesAnother() async throws {
+        await player.play(songs, at: 0, shuffled: false)
+        try await eventually { engine.next?.name == "b/original" }
+        library.hidden = ["b"]
+        try await eventually { engine.next?.name == "c/original" }
+        #expect(player.currentSong?.id == "a" && engine.loaded == ["a/original"])
+    }
+
+    @Test func droppingAPausedSongStaysPaused() async throws {
+        await player.play(songs, at: 0, shuffled: false)
+        player.togglePlay()
+        library.hidden = ["a"]
+        try await eventually { player.currentSong?.id == "b" }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(player.state == .paused && !engine.isPlaying)
+    }
+
+    @Test func droppingTheOnlySongIsSilent() async throws {
+        await player.play([songs[0]], at: 0, shuffled: false)
+        library.hidden = ["a"]
+        try await eventually { player.state == .paused && !engine.isPlaying }
+        player.forget("a")
+        #expect(player.state == .stopped && player.queue.current == nil)
+    }
+
+    @Test func showsAChangedHeart() async throws {
+        await player.play(songs, at: 0, shuffled: false)
+        core.answers.songs[0].starred = true
+        library.changed()
+        try await eventually { player.currentSong?.starred == true }
+        #expect(player.state == .playing && engine.loaded == ["a/original"])
+    }
+
+    // MARK: Without a connection
+
+    private func file(_ id: String) -> String { "Audio/\(FakeCore.fileName(id))" }
+    private func goOffline() { connection.update(isOnline: false, isLimited: false) }
+
+    @Test func playsAFileWithoutAConnection() async throws {
+        core.answers.files = ["b"]
+        goOffline()
+        await player.play(songs, at: 1, shuffled: false)
+        #expect(engine.loaded == [file("b")] && player.state == .playing)
+        #expect(core.journal.all.contains("file b offline"))
+    }
+
+    @Test func prefersTheFileWithAConnection() async throws {
+        core.answers.files = ["a"]
+        await player.play(songs, at: 0, shuffled: false)
+        #expect(engine.loaded == [file("a")])
+        try await eventually { engine.next?.name == "b/original" }
+    }
+
+    @Test func passesOverSongsThatAreNotHereWhenOffline() async throws {
+        core.answers.files = ["a", "c", "e"]
+        goOffline()
+        await player.play(songs, at: 0, shuffled: false)
+        try await eventually { engine.next?.name == file("c") }
+        engine.finish()
+        #expect(player.currentSong?.id == "c")
+        player.next()
+        try await eventually { player.currentSong?.id == "e" && player.state == .playing }
+        engine.move(to: 1)
+        player.previous()
+        try await eventually { player.currentSong?.id == "c" && player.state == .playing }
+        #expect(player.queue.entries.count == 5 && player.notice == nil)
+    }
+
+    @Test func aConnectionThatDropsContinuesWithDownloads() async throws {
+        core.answers.files = ["c"]
+        await player.play(songs, at: 0, shuffled: false)
+        goOffline()
+        engine.fail()
+        try await eventually { engine.loaded == ["a/original", file("c")] && player.state == .playing }
+        #expect(player.currentSong?.id == "c" && player.notice == "Offline. Playing what is on your iPhone.")
+    }
+
+    /// iOS can wait for a lost connection for minutes before it reports an error.
+    @Test func aSongThatStallsOfflineContinuesWithDownloads() async throws {
+        core.answers.files = ["c"]
+        await player.play(songs, at: 0, shuffled: false)
+        engine.onEvent?(.waiting)
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(player.currentSong?.id == "a" && player.state == .loading)
+        goOffline()
+        try await eventually { player.currentSong?.id == "c" && player.state == .playing }
+    }
+
+    @Test func aStallWithoutDownloadsWaitsForTheConnection() async throws {
+        await player.play(songs, at: 0, shuffled: false)
+        goOffline()
+        engine.onEvent?(.waiting)
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(player.currentSong?.id == "a" && player.state == .loading)
+    }
+
+    @Test func aSongThatArrivedMeanwhileGoesOnFromTheFile() async throws {
+        await player.play(songs, at: 0, shuffled: false)
+        engine.move(to: 42)
+        core.answers.files = ["a", "c"]
+        goOffline()
+        engine.fail()
+        try await eventually { engine.loaded.last == file("a") }
+        #expect(engine.starts.last == 42 && player.currentSong?.id == "a")
+    }
+
+    @Test func aPausedSongStaysWhenTheConnectionDrops() async throws {
+        core.answers.files = ["c"]
+        await player.play(songs, at: 0, shuffled: false)
+        player.togglePlay()
+        goOffline()
+        engine.fail()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(player.currentSong?.id == "a" && player.state == .paused)
+        // Then the listener wants music.
+        player.togglePlay()
+        core.answers.sourceErrors = [.Offline(detail: "")]
+        try await eventually { player.currentSong?.id == "c" && player.state == .playing }
+    }
+
+    @Test func aServerThatIsAwayAlsoPlaysDownloads() async throws {
+        core.answers.files = ["c"]
+        core.answers.syncs = [.failure(.Http(detail: ""))]
+        await player.play(songs, at: 0, shuffled: false)
+        engine.fail()
+        try await eventually { engine.loaded.last == "a/mp3320" }
+        engine.fail()
+        try await eventually { player.currentSong?.id == "c" && player.state == .playing }
+        #expect(connection.isOnline && player.isOffline)
+    }
+
+    @Test func theRestOfTheQueueWaitsForTheConnection() async throws {
+        core.answers.files = ["a"]
+        goOffline()
+        await player.play(songs, at: 0, shuffled: false)
+        engine.finish()
+        #expect(player.currentSong?.id == "b" && player.state == .paused)
+        #expect(player.notice == "The rest of the queue is not on your iPhone.")
+        connection.update(isOnline: true, isLimited: false)
+        player.togglePlay()
+        try await eventually { engine.loaded.last == "b/original" && player.state == .playing }
+    }
+
+    @Test func aDamagedFileIsStreamedOnce() async throws {
+        core.answers.files = ["a"]
+        await player.play(songs, at: 0, shuffled: false)
+        engine.fail()
+        try await eventually { engine.loaded == [file("a"), "a/mp3320"] }
+        #expect(player.notice == nil)
+    }
+
+    @Test func aDamagedFileIsSkippedOffline() async throws {
+        core.answers.files = ["a", "c"]
+        goOffline()
+        await player.play(songs, at: 0, shuffled: false)
+        engine.fail()
+        try await eventually { engine.loaded == [file("a"), file("c")] }
+        #expect(player.notice == "Skipped “Song a”. It could not be played.")
+    }
+
+    @Test func onlyDamagedFilesStopAfterThree() async throws {
+        core.answers.files = ["a", "b"]
+        goOffline()
+        engine.playsAtOnce = false
+        player.setRepeatMode(.all)
+        await player.play(songs, at: 0, shuffled: false)
+        for count in 1...3 {
+            try await eventually { engine.loaded.count == count }
+            engine.fail()
+        }
+        try await eventually { player.state == .paused }
+        #expect(engine.loaded.count == 3)
+    }
+
+    @Test func preparesAgainWhenTheConnectionChanges() async throws {
+        core.answers.files = ["c"]
+        await player.play(songs, at: 0, shuffled: false)
+        try await eventually { engine.next?.name == "b/original" }
+        goOffline()
+        try await eventually { engine.next?.name == file("c") }
+        connection.update(isOnline: true, isLimited: false)
+        try await eventually { engine.next?.name == "b/original" }
+        // Loaded as a stream, and by now it is here.
+        core.answers.files = ["b"]
+        goOffline()
+        try await eventually { engine.next?.name == file("b") }
+    }
+
+    @Test func aTappedPlaceInTheQueueThatIsNotHereStays() async throws {
+        core.answers.files = ["a"]
+        goOffline()
+        await player.play(songs, at: 0, shuffled: false)
+        player.jump(to: player.queue.entries[1].id)
+        #expect(player.currentSong?.id == "a" && player.notice == "This song is not on your iPhone.")
     }
 
     @Test func anEndedSessionPausesAndAsksToSignIn() async throws {

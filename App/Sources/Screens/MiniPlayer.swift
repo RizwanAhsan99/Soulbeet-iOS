@@ -1,3 +1,4 @@
+import SoulbeetCore
 import SwiftUI
 
 struct PlayPauseButton: View {
@@ -62,19 +63,35 @@ struct NoticeView: View {
     @Environment(AppServices.self) private var services
 
     var body: some View {
-        if let notice = services.player.notice {
-            Text(notice)
-                .font(.subheadline)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 16).padding(.vertical, 10)
-                .background(.regularMaterial, in: .rect(cornerRadius: 16))
-                .padding(.horizontal, 16).padding(.bottom, 8)
-                .transition(.opacity)
+        ZStack {
+            // Undo is there for a short time only, so it comes first.
+            if let song = services.edits.dropped {
+                HStack(spacing: 16) {
+                    Text(droppedText(song))
+                    Button("Undo") { services.edits.undoDrop() }.fontWeight(.semibold)
+                }
+                .noticeStyle()
+            } else if let notice = services.player.notice {
+                Text(notice).noticeStyle()
+            }
         }
+        .animation(.default, value: services.player.notice)
+        .animation(.default, value: services.edits.dropped?.id)
     }
 }
 
+func droppedText(_ song: FfiTrack) -> String { "Dropped “\(song.title)”." }
+
 extension View {
+    fileprivate func noticeStyle() -> some View {
+        font(.subheadline)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .background(.regularMaterial, in: .rect(cornerRadius: 16))
+            .padding(.horizontal, 16).padding(.bottom, 8)
+            .transition(.opacity)
+    }
+
     /// Notices, and before iOS 26.1 also the mini player. After that, iOS has a place for it.
     func aboveTabs(open: @escaping () -> Void) -> some View { modifier(AboveTabs(open: open)) }
 
@@ -100,7 +117,6 @@ private struct AboveTabs: ViewModifier {
                     MiniPlayer(open: open).padding(.vertical, 8).background(.bar)
                 }
             }
-            .animation(.default, value: services.player.notice)
         }
     }
 }

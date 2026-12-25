@@ -31,7 +31,10 @@ protocol SessionCore: AnyObject, Sendable {
     func listTracksByPlaylist(playlistId: String) async throws -> [FfiTrack]
     func getTracksByIds(ids: [String]) async throws -> [FfiTrack]
     func searchLocal(query: String, limit: UInt32) async throws -> FfiSearchResults
-    func resolvePlaybackSource(trackId: String, profile: FfiAudioQualityProfile) async throws -> FfiPlaybackSource
+    /// The file on this phone, or else the server's address. With `offlineOnly`, also a file of an older version.
+    func resolvePlaybackSourceWithOffline(
+        trackId: String, profile: FfiAudioQualityProfile, offlineOnly: Bool
+    ) async throws -> FfiPlaybackSource
     /// From the server, also when the song is on this phone.
     func resolveStreamSource(trackId: String, profile: FfiAudioQualityProfile) async throws -> FfiPlaybackSource
     func savePlaybackSession(session: FfiPersistedPlaybackSession) async throws
@@ -43,6 +46,29 @@ protocol SessionCore: AnyObject, Sendable {
     func enqueueDiscoveryPlay(play: FfiDiscoveryPlay) async throws -> Bool
     func drainDiscoveryPlays() async throws -> Int64?
     func getOrFetchCoverArt(coverArtId: String, size: UInt32?) async throws -> String
+
+    func pin(target: FfiPinTarget) async throws -> [String]
+    func unpin(target: FfiPinTarget) async throws -> UInt64
+    func clearUnpinnedCache() async throws -> UInt64
+    func listPinnedTargets() async throws -> [FfiPinState]
+    func pendingManualPinTracks(target: FfiPinTarget) async throws -> FfiPendingPin
+    func nextPinRetryAt() async throws -> Int64?
+    /// Goes on when the task is cancelled.
+    func downloadTrack(
+        trackId: String, profile: FfiAudioQualityProfile, pinned: Bool, pinSource: String?
+    ) async throws -> FfiDownloadOutcome
+    func cacheStats() async throws -> FfiCacheStats
+    func cachePolicy() async throws -> FfiCachePolicy
+    func setCachePolicy(policy: FfiCachePolicy) async throws
+
+    func listDiscoveryTriage(pendingOnly: Bool) async throws -> [FfiDiscoveryTrack]
+    /// Whether the account deletes library songs rated one star. Nil when nobody could ask, which does not mean no.
+    func oneStarDeletion() -> Bool?
+    func refreshOneStarDeletion() async throws -> Bool?
+    /// Each of these tells every refused change once.
+    func takeRefusedHearts() async throws -> [RefusedHeart]
+    func takeRefusedRatings() async throws -> [RefusedRating]
+    func takeRefusedDecisions() async throws -> [FfiRefusedDecision]
 }
 
 extension SoulbeetCoreHandle: SessionCore {}
@@ -57,6 +83,15 @@ protocol CoreOpening: Sendable {
 struct CoreStore: CoreOpening {
     var data = URL.applicationSupportDirectory.appending(path: "Soulbeet", directoryHint: .isDirectory)
     var artwork = URL.cachesDirectory.appending(path: "Artwork", directoryHint: .isDirectory)
+
+    /// The name of the settings to use, or nil for the app's own.
+    var settings: String?
+
+    static func limit(in defaults: UserDefaults) -> UInt64 {
+        (defaults.object(forKey: "storageLimit") as? NSNumber)?.uint64Value ?? 4_294_967_296
+    }
+
+    static func setLimit(_ bytes: UInt64, in defaults: UserDefaults) { defaults.set(bytes, forKey: "storageLimit") }
 
     var storage: DownloadStorage { DownloadStorage(folder: data.appending(path: "Audio", directoryHint: .isDirectory)) }
 
@@ -73,9 +108,9 @@ struct CoreStore: CoreOpening {
                 deviceId: Self.deviceID(),
                 deviceName: "iPhone",
                 platform: .android,  // The core has no iOS type.
-                offlineOnly: false,
+                offlineOnly: Connection.isSwitchedOff,
                 cachePolicy: FfiCachePolicy(
-                    maxBytes: 4_294_967_296,
+                    maxBytes: Self.limit(in: settings.flatMap(UserDefaults.init(suiteName:)) ?? .standard),
                     coverArtMaxBytes: 268_435_456,
                     wifiOnlyAutoCache: true,
                     prefetchQueueCount: 0,

@@ -65,12 +65,14 @@ struct SongRow: View {
             if hasMenu {
                 Menu {
                     QueueActions(songs: [song])
+                    EditActions(song: song)
                     if let id = song.albumId {
                         Button("Go to Album", systemImage: "square.stack") { navigator.open(.album(id: id)) }
                     }
                     if let id = song.artistId {
                         Button("Go to Artist", systemImage: "music.mic") { navigator.open(.artist(id: id, albumID: song.albumId)) }
                     }
+                    downloadAction
                 } label: {
                     Image(systemName: "ellipsis").font(.system(size: 17)).foregroundStyle(.secondary).frame(width: 36, height: 44)
                         .contentShape(.rect)
@@ -78,6 +80,16 @@ struct SongRow: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("More for \(song.title)")
             }
+        }
+    }
+
+    /// Nothing for a song that is here because of its album or playlist.
+    @ViewBuilder private var downloadAction: some View {
+        let target = FfiPinTarget.track(id: song.id)
+        if services.downloads.collections[target] != nil {
+            Button("Remove Download", systemImage: "xmark.circle") { services.removeDownload(target) }
+        } else if !services.downloads.songIDs.contains(song.id) {
+            Button("Download", systemImage: "arrow.down.circle") { services.download(target) }
         }
     }
 
@@ -93,9 +105,16 @@ struct SongRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(song.title).lineLimit(isLarge ? 4 : 2)
                 HStack(spacing: 6) {
-                    if song.isDiscovery { DiscoveryLabel() }
+                    if services.edits.isHearted(song) {
+                        Image(systemName: "heart.fill").font(.caption).foregroundStyle(.pink).accessibilityLabel("Favorite")
+                    }
+                    if services.downloads.songIDs.contains(song.id) {
+                        Image(systemName: "arrow.down.circle.fill").font(.caption).foregroundStyle(.secondary)
+                            .accessibilityLabel("Downloaded")
+                    }
                     Text(song.artistName).font(.subheadline).foregroundStyle(.secondary).lineLimit(isLarge ? 2 : 1)
                 }
+                if song.isDiscovery { DiscoveryLabel(song: song) }
                 if isLarge { length }
             }
             Spacer(minLength: 0)
@@ -110,13 +129,22 @@ struct SongRow: View {
     }
 }
 
+/// With the days that are left to decide.
 struct DiscoveryLabel: View {
+    let song: FfiTrack
+    @Environment(AppServices.self) private var services
+
     var body: some View {
-        Text("Discovery")
-            .font(.caption2.weight(.semibold))
-            .padding(.horizontal, 6).padding(.vertical, 2)
-            .background(.tint.opacity(0.15), in: .capsule)
-            .foregroundStyle(.tint)
+        HStack(spacing: 6) {
+            Text("Discovery")
+                .font(.caption2.weight(.semibold))
+                .padding(.horizontal, 6).padding(.vertical, 2)
+                .background(.tint.opacity(0.15), in: .capsule)
+                .foregroundStyle(.tint)
+            if let days = services.edits.pick(for: song).flatMap({ daysLeft($0) }) {
+                Text(daysText(days)).font(.caption).foregroundStyle(.secondary)
+            }
+        }
     }
 }
 

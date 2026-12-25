@@ -53,13 +53,15 @@ struct PlayQueue: Equatable {
 
     // MARK: Changes
 
-    /// Shuffled, it begins with any song.
-    mutating func start(_ songIDs: [String], at index: Int, shuffled: Bool) {
+    /// Shuffled, it begins with any song that can play.
+    mutating func start(
+        _ songIDs: [String], at index: Int, shuffled: Bool, where canPlay: (String) -> Bool = { _ in true }
+    ) {
         entries = songIDs.map(Entry.init)
         original = nil
         currentIndex = entries.isEmpty ? nil : min(max(index, 0), entries.count - 1)
         guard shuffled, !entries.isEmpty else { return }
-        currentIndex = Int.random(in: entries.indices)
+        currentIndex = entries.indices.filter { canPlay(entries[$0].songID) }.randomElement() ?? 0
         setShuffled(true)
     }
 
@@ -126,30 +128,30 @@ struct PlayQueue: Equatable {
     }
 
     /// What follows by itself, or with the Next button.
-    func next(isAutomatic: Bool) -> Entry? { nextIndex(isAutomatic: isAutomatic).map { entries[$0] } }
+    func next(isAutomatic: Bool, where canPlay: (String) -> Bool = { _ in true }) -> Entry? {
+        nextIndex(isAutomatic: isAutomatic, where: canPlay).map { entries[$0] }
+    }
 
-    mutating func advance(isAutomatic: Bool) -> Entry? {
-        guard let index = nextIndex(isAutomatic: isAutomatic) else { return nil }
+    mutating func advance(isAutomatic: Bool, where canPlay: (String) -> Bool = { _ in true }) -> Entry? {
+        guard let index = nextIndex(isAutomatic: isAutomatic, where: canPlay) else { return nil }
         currentIndex = index
         return current
     }
 
-    mutating func goBack() -> Entry? {
+    mutating func goBack(where canPlay: (String) -> Bool = { _ in true }) -> Entry? {
         guard let currentIndex else { return nil }
-        if currentIndex > 0 {
-            self.currentIndex = currentIndex - 1
-        } else if repeatMode != .off {
-            self.currentIndex = entries.count - 1
-        } else {
-            return nil
-        }
+        var places = Array((0..<currentIndex).reversed())
+        if repeatMode != .off { places += (currentIndex..<entries.count).reversed() }
+        guard let index = places.first(where: { canPlay(entries[$0].songID) }) else { return nil }
+        self.currentIndex = index
         return current
     }
 
-    private func nextIndex(isAutomatic: Bool) -> Int? {
+    private func nextIndex(isAutomatic: Bool, where canPlay: (String) -> Bool) -> Int? {
         guard let currentIndex else { return nil }
         if isAutomatic, repeatMode == .one { return currentIndex }
-        if currentIndex + 1 < entries.count { return currentIndex + 1 }
-        return repeatMode == .off ? nil : 0
+        var places = Array(entries.indices.dropFirst(currentIndex + 1))
+        if repeatMode != .off { places += 0...currentIndex }
+        return places.first { canPlay(entries[$0].songID) }
     }
 }

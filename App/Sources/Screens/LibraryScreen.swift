@@ -24,6 +24,7 @@ struct LibraryScreen: View {
                 NavigationLink(value: Route.songs) { Label("Songs", systemImage: "music.note") }
                 NavigationLink(value: Route.playlists) { Label("Playlists", systemImage: "music.note.list") }
                 NavigationLink(value: Route.favorites) { Label("Favorites", systemImage: "heart") }
+                NavigationLink(value: Route.downloaded) { Label("Downloaded", systemImage: "arrow.down.circle") }
             } footer: {
                 if let last = services.sync.lastSync {
                     Text("Last synced at \(last, format: .dateTime.hour().minute())")
@@ -43,10 +44,8 @@ struct LibraryScreen: View {
     }
 
     private var note: (text: String, icon: String)? {
-        switch services.sync.status {
-        case .offline: ("Offline. This is what is on your iPhone.", "wifi.slash")
-        case .failed(let text): (text, "exclamationmark.triangle")
-        case .idle, .syncing: nil
-        }
+        if services.isOffline { return ("Offline. Downloaded music still plays.", "wifi.slash") }
+        if case .failed(let text) = services.sync.status { return (text, "exclamationmark.triangle") }
+        return nil
     }
 }

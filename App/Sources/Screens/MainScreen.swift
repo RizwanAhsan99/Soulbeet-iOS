@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The pages that can be opened from more than one place.
 enum Route: Hashable {
-    case albums, artists, songs, playlists, favorites
+    case albums, artists, songs, playlists, favorites, downloaded
     case album(id: String)
     /// From a song, with its album: not every artist of a song has a page.
     case artist(id: String, albumID: String? = nil)
@@ -57,6 +57,12 @@ struct MainScreen: View {
         .onChange(of: services.player.notice) {
             if let notice = services.player.notice { AccessibilityNotification.Announcement(notice).post() }
         }
+        .onChange(of: services.edits.dropped?.id) {
+            if let song = services.edits.dropped {
+                AccessibilityNotification.Announcement(droppedText(song) + " Undo is possible for 5 seconds.").post()
+            }
+        }
+        .editQuestions(isInFront: !isShowingPlayer)
         .environment(navigator)
         .task { await services.libraryOpened() }
         .task(id: services.sync.lastSync) { await services.libraryChanged() }
@@ -74,6 +80,7 @@ extension View {
             case .songs: SongsScreen()
             case .playlists: PlaylistsScreen()
             case .favorites: FavoritesScreen()
+            case .downloaded: DownloadedScreen()
             case .album(let id): AlbumScreen(id: id)
             case .artist(let id, let albumID): ArtistScreen(id: id, albumID: albumID)
             case .playlist(let id, let name): PlaylistScreen(id: id, name: name)

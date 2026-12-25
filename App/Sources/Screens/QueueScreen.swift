@@ -37,7 +37,7 @@ struct QueueScreen: View {
     }
 
     @ViewBuilder private func row(_ entry: PlayQueue.Entry) -> some View {
-        if let song = services.player.songs[entry.songID] {
+        if let song = services.player.songs[entry.songID], !services.library.hidden.contains(song.id) {
             SongRow(song: song, isCurrent: entry.id == services.player.queue.current?.id, hasMenu: false) {
                 services.player.jump(to: entry.id)
             }

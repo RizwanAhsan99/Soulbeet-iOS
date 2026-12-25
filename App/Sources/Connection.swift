@@ -11,7 +11,18 @@ final class Connection {
     private(set) var isLimited = false
     private let monitor = NWPathMonitor()
 
+    #if DEBUG
+        /// The launch argument "-offline YES".
+        nonisolated static var isSwitchedOff: Bool { UserDefaults.standard.bool(forKey: "offline") }
+    #else
+        nonisolated static let isSwitchedOff = false
+    #endif
+
     func start() {
+        #if DEBUG
+            // For checks in the simulator, which has the Mac's network.
+            if Self.isSwitchedOff { return update(isOnline: false, isLimited: false) }
+        #endif
         monitor.pathUpdateHandler = { [weak self] path in
             let isOnline = path.status == .satisfied
             let isLimited = path.isExpensive || path.isConstrained

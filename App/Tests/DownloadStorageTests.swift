@@ -41,6 +41,32 @@ struct DownloadStorageTests {
         #expect(try #require(try publishSample(bytes: 1, format: "m4a")).hasSuffix(".m4a"))
     }
 
+    /// A song that arrives after signing out must not leave anything behind.
+    @Test func refusesASongAfterTheLibraryWasDeleted() throws {
+        let source = FileManager.default.temporaryDirectory.appending(path: "late-\(UUID().uuidString).part")
+        try Data([1]).write(to: source)
+        defer { try? FileManager.default.removeItem(at: source) }
+        cleanUp()
+        let address = storage.publish(
+            destination: "soulbeet-ios", sourcePath: source.path, artist: "", title: "", format: "mp3")
+        #expect(address == nil && !FileManager.default.fileExists(atPath: root.path))
+    }
+
+    /// The next account's library is in a folder with the same name.
+    @Test func refusesASongForTheLibraryBefore() throws {
+        let source = FileManager.default.temporaryDirectory.appending(path: "late-\(UUID().uuidString).part")
+        try Data([1]).write(to: source)
+        defer {
+            try? FileManager.default.removeItem(at: source)
+            cleanUp()
+        }
+        cleanUp()
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let address = storage.publish(
+            destination: "soulbeet-ios", sourcePath: source.path, artist: "", title: "", format: "mp3")
+        #expect(address == nil && !FileManager.default.fileExists(atPath: folder.path))
+    }
+
     @Test func leavesTheSourceInPlace() throws {
         defer { cleanUp() }
         _ = try #require(try publishSample(bytes: 5))
