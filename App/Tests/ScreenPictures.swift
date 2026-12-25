@@ -14,7 +14,7 @@ final class Stage {
     private let folder = URL.temporaryDirectory.appending(path: "Stage-\(UUID().uuidString)")
     private var window: UIWindow?
 
-    init(look: Look = .glass, prepare: (inout FakeCore.Answers) -> Void = { _ in }) async throws {
+    init(look: Look = .glass, pages: [String: String] = [:], prepare: (inout FakeCore.Answers) -> Void = { _ in }) async throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var answers = core.answers
         try Self.addMusic(to: &answers, covers: folder)
@@ -27,8 +27,12 @@ final class Stage {
         try store.save(SavedSession(account: account, token: "old", renewedAt: .now, isLeaving: false))
         let settings = AppSettings()
         settings.lookChoice = look
+        let website = StubServer { .init(body: pages[$0.url.path()] ?? "<html></html>") }
         services = AppServices(
-            session: SessionService(store: store, cores: FakeCores(core), stepLimit: .milliseconds(200)), settings: settings,
+            session: SessionService(
+                store: store, cores: FakeCores(core),
+                client: { _ in SignInClient(server: website.url, configuration: StubServer.configuration) },
+                stepLimit: .milliseconds(200)), settings: settings,
             engine: engine)
         await services.session.start()
         await services.sync.syncNow()
@@ -298,6 +302,27 @@ struct SheetPictures {
         try await stage.settle(most: 6)
         #expect(stage.services.player.isActive)
         try stage.save("player-\(song)-\(size)-playing")
+    }
+
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func serverLists(look: Look, size: DynamicTypeSize) async throws {
+        let stage = try await Stage(
+            look: look,
+            pages: [
+                "/api/library-import/batches": ServerExamples.imports, "/api/playlists/import/jobs": ServerExamples.jobs,
+                "/api/archival-upgrades": ServerExamples.upgrades, "/api/navidrome/deletion-history": ServerExamples.deletions,
+                "/api/shares/history": ServerExamples.shares([1, 2], next: "50"),
+            ])
+        for section in [ActivitySection.imports, .upgrades, .history] {
+            await stage.services.activity.load(section)
+            try await stage.show(NavigationStack { ActivityScreen(section: section) }, size: size)
+            #expect(try stage.overflow().width <= 0.5, "\(section)")
+            try stage.save("server-\(section)-\(look)-\(size)")
+        }
+        let failed = try await Stage(look: look)
+        await failed.services.activity.load(.imports)
+        try await failed.show(NavigationStack { ActivityScreen(section: .imports) }, size: size)
+        try failed.save("server-failed-\(look)-\(size)")
     }
 
     @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])

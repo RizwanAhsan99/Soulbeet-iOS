@@ -110,6 +110,18 @@ final class SessionService {
         isConnected = true
     }
 
+    /// Reads from the server what the core does not offer.
+    func get(_ path: String, query: [URLQueryItem]) async throws -> Data {
+        guard case .signedIn = state, let saved else { throw SignInError.sessionEnded }
+        do {
+            return try await client(saved.account.server).get(path, query: query, token: saved.token)
+        } catch SignInError.sessionEnded {
+            // A renewed session or another account may have come first.
+            if self.saved == saved { sessionEnded() }
+            throw SignInError.sessionEnded
+        }
+    }
+
     /// Asks for a new session at most once a day.
     func renewIfDue() async {
         guard case .signedIn = state, !isBusy, let core, let saved else { return }

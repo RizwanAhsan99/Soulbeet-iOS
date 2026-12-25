@@ -20,6 +20,7 @@ private func plainText(_ error: SignInError) -> String {
     case .mustChangePassword: "Change the default password on the Soulbeet website first."
     case .noMusicServer: "This account has no Navidrome linked. Link it on the Soulbeet website first."
     case .notSoulbeet: "The address answered, but not like a Soulbeet server."
+    case .notOffered: "Your server does not offer this yet."
     case .sessionEnded: "Your session has ended. Sign in again."
     case .codeNotAccepted: "This code has expired or was already used. Get a new one on the Soulbeet website."
     case .browser("denied"): "The sign-in was refused or cancelled in the browser."
