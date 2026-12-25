@@ -57,7 +57,7 @@ struct DownloadedScreen: View {
                 }
             }
         }
-        .navigationTitle("Downloaded")
+        .pageTop("Downloaded")
         .refreshable { await services.sync.syncNow() }
         .task(id: Request(targets: Set(downloads.collections.keys), moment: services.moment)) {
             if let new = try? await services.library.downloaded(), !Task.isCancelled { kept = new }

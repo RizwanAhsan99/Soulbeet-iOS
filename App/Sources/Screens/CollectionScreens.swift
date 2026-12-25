@@ -32,7 +32,7 @@ struct AlbumsScreen: View {
         Loaded(emptyText: "No Albums", emptyIcon: "square.stack", load: services.library.albums, isEmpty: \.isEmpty) {
             AlbumGrid(albums: $0)
         }
-        .navigationTitle("Albums")
+        .pageTop("Albums")
     }
 }
 
@@ -56,7 +56,7 @@ struct ArtistsScreen: View {
         Loaded(emptyText: "No Artists", emptyIcon: "music.mic", load: services.library.artists, isEmpty: \.isEmpty) {
             List($0, id: \.id) { ArtistRow(artist: $0) }.listStyle(.plain)
         }
-        .navigationTitle("Artists")
+        .pageTop("Artists")
     }
 }
 
@@ -88,8 +88,7 @@ struct SongsScreen: View {
         }
         // A new order starts at the top again.
         .id(order)
-        .navigationTitle("Songs")
-        .toolbar {
+        .pageTop("Songs") {
             Menu("Sort", systemImage: "arrow.up.arrow.down") {
                 Picker("Sort", selection: $order) {
                     ForEach(Order.allCases, id: \.self) { Text(LocalizedStringKey($0.rawValue)).tag($0) }
@@ -130,7 +129,7 @@ struct PlaylistsScreen: View {
             }
             .listStyle(.plain)
         }
-        .navigationTitle("Playlists")
+        .pageTop("Playlists")
     }
 }
 
@@ -146,7 +145,7 @@ struct FavoritesScreen: View {
             }
             .listStyle(.plain)
         }
-        .navigationTitle("Favorites")
+        .pageTop("Favorites")
     }
 }
 
@@ -196,11 +195,9 @@ struct PlayButtons: View {
 extension View {
     /// In the bar at the top.
     fileprivate func collectionActions(_ target: FfiPinTarget, name: String, songs: [FfiTrack]) -> some View {
-        toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                DownloadButton(target: target, name: name)
-                Menu("More", systemImage: "ellipsis") { QueueActions(songs: songs) }
-            }
+        pageActions {
+            DownloadButton(target: target, name: name)
+            Menu("More", systemImage: "ellipsis") { QueueActions(songs: songs) }
         }
     }
 }
@@ -255,7 +252,7 @@ struct AlbumScreen: View {
                 .collectionActions(.album(id: found.album.id), name: found.album.name, songs: found.songs)
             }
         }
-        .navigationBarTitleDisplayMode(.inline)
+        .pageTop("")
     }
 
     private func subtitle(_ album: FfiAlbum) -> String {
@@ -267,6 +264,7 @@ struct ArtistScreen: View {
     let id: String
     let albumID: String?
     @Environment(AppServices.self) private var services
+    @State private var name = ""
 
     var body: some View {
         Loaded(
@@ -274,9 +272,10 @@ struct ArtistScreen: View {
             load: { try await services.library.artist(id: id, albumID: albumID) }, isEmpty: { $0 == nil }
         ) { found in
             if let found {
-                AlbumGrid(albums: found.albums).navigationTitle(found.artist.name)
+                AlbumGrid(albums: found.albums).onAppear { name = found.artist.name }
             }
         }
+        .pageTop(name)
     }
 }
 
@@ -297,6 +296,6 @@ struct PlaylistScreen: View {
             .listStyle(.plain)
             .collectionActions(.playlist(id: id), name: name, songs: songs)
         }
-        .navigationTitle(name)
+        .pageTop(name)
     }
 }

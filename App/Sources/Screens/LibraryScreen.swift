@@ -27,7 +27,7 @@ struct LibraryScreen: View {
                 }
             }
         }
-        .navigationTitle("Library")
+        .pageTop("Library", .first)
         .refreshable { await services.sync.syncNow() }
         .signInAgain(isPresented: $isSigningIn, account: account)
     }

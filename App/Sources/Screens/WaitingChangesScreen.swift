@@ -31,8 +31,7 @@ struct WaitingChangesScreen: View {
         .overlay {
             if changes.isEmpty { ContentUnavailableView("Everything Is Sent", systemImage: "checkmark.circle") }
         }
-        .navigationTitle("Waiting Changes")
-        .navigationBarTitleDisplayMode(.inline)
+        .pageTop("Waiting Changes")
         .task(id: changes) {
             let songs = (try? await services.library.songs(ids: changes.map(\.songID))) ?? []
             titles = Dictionary(songs.map { ($0.id, $0.title) }) { first, _ in first }

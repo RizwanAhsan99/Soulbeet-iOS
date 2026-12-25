@@ -12,47 +12,44 @@ enum Route: Hashable {
 @MainActor
 @Observable
 final class Navigator {
-    enum Area { case home, library, search }
-    var area = Area.home
-    var homePath: [Route] = []
-    var libraryPath: [Route] = []
-    var searchPath: [Route] = []
+    /// In the order of Soulbeet's Android app.
+    enum Area: CaseIterable { case home, discover, search, library }
+    private(set) var area = Area.home
+    private var paths: [Area: [Route]] = [:]
+
+    func path(of area: Area) -> [Route] { paths[area] ?? [] }
+    func setPath(_ path: [Route], of area: Area) { paths[area] = path }
+
+    /// The open tab goes back to its first page.
+    func select(_ area: Area) {
+        if area == self.area { paths[area] = [] }
+        self.area = area
+    }
 
     /// In the tab that is open.
-    func open(_ route: Route) {
-        switch area {
-        case .home: homePath.append(route)
-        case .library: libraryPath.append(route)
-        case .search: searchPath.append(route)
-        }
-    }
+    func open(_ route: Route) { paths[area, default: []].append(route) }
 }
 
 struct MainScreen: View {
     let account: Account
     @Environment(AppServices.self) private var services
-    @State private var navigator = Navigator()
+    @State private var navigator: Navigator
     @State private var isShowingPlayer = false
 
+    init(account: Account, navigator: Navigator = Navigator()) {
+        self.account = account
+        _navigator = State(initialValue: navigator)
+    }
+
     var body: some View {
-        TabView(selection: $navigator.area) {
-            Tab("Home", systemImage: "house.fill", value: .home) {
-                NavigationStack(path: $navigator.homePath) {
-                    HomeScreen(account: account).routes()
+        TabView(selection: Binding { navigator.area } set: { navigator.select($0) }) {
+            ForEach(Navigator.Area.allCases, id: \.self) { area in
+                Tab(area.title, systemImage: area.icon, value: area) {
+                    NavigationStack(path: Binding { navigator.path(of: area) } set: { navigator.setPath($0, of: area) }) {
+                        firstPage(area).routes()
+                    }
+                    .aboveTabs { isShowingPlayer = true }
                 }
-                .aboveTabs { isShowingPlayer = true }
-            }
-            Tab("Library", systemImage: "square.stack.fill", value: .library) {
-                NavigationStack(path: $navigator.libraryPath) {
-                    LibraryScreen(account: account).routes()
-                }
-                .aboveTabs { isShowingPlayer = true }
-            }
-            Tab("Search", systemImage: "magnifyingglass", value: .search, role: .search) {
-                NavigationStack(path: $navigator.searchPath) {
-                    SearchScreen().routes()
-                }
-                .aboveTabs { isShowingPlayer = true }
             }
         }
         .miniPlayer(isShown: services.player.queue.current != nil) { isShowingPlayer = true }
@@ -76,6 +73,35 @@ struct MainScreen: View {
         .task(id: services.sync.lastSync) { await services.libraryChanged() }
         // Another account starts at the top.
         .id(account)
+    }
+
+    @ViewBuilder private func firstPage(_ area: Navigator.Area) -> some View {
+        switch area {
+        case .home: HomeScreen(account: account)
+        case .discover: DiscoverScreen(account: account)
+        case .search: SearchScreen()
+        case .library: LibraryScreen(account: account)
+        }
+    }
+}
+
+extension Navigator.Area {
+    var title: String {
+        switch self {
+        case .home: "Home"
+        case .discover: "Discover"
+        case .search: "Search"
+        case .library: "Library"
+        }
+    }
+
+    fileprivate var icon: String {
+        switch self {
+        case .home: "house.fill"
+        case .discover: "sparkles"
+        case .search: "magnifyingglass"
+        case .library: "square.stack.fill"
+        }
     }
 }
 

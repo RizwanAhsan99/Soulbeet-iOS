@@ -1,0 +1,150 @@
+import SoulbeetCore
+import SwiftUI
+import Testing
+
+@testable import Soulbeet
+
+/// The whole app with stand-in music, in a window of its own.
+@MainActor
+final class Stage {
+    let core = FakeCore()
+    let services: AppServices
+    let account: Account
+    private let folder = URL.temporaryDirectory.appending(path: "Stage-\(UUID().uuidString)")
+    private var window: UIWindow?
+
+    init(look: Look = .glass, prepare: (inout FakeCore.Answers) -> Void = { _ in }) async throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var answers = core.answers
+        try Self.addMusic(to: &answers, covers: folder)
+        prepare(&answers)
+        core.answers = answers
+        let store = SessionStore(service: folder.lastPathComponent, mark: folder.appending(path: "installed"))
+        _ = try store.load()
+        let server = try #require(URL(string: "https://example.com"))
+        account = Account(server: server, userID: "u1", username: "alice")
+        try store.save(SavedSession(account: account, token: "old", renewedAt: .now, isLeaving: false))
+        let settings = AppSettings()
+        settings.lookChoice = look
+        services = AppServices(
+            session: SessionService(store: store, cores: FakeCores(core), stepLimit: .milliseconds(200)), settings: settings)
+        await services.session.start()
+        await services.sync.syncNow()
+    }
+
+    isolated deinit {
+        window?.isHidden = true
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    func show(_ view: some View, size: DynamicTypeSize = .large) async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(
+            rootView: view.appStyle().environment(services).environment(\.dynamicTypeSize, size))
+        window.isHidden = false
+        self.window = window
+        try await settle()
+    }
+
+    /// Waits until two pictures in a row are the same.
+    func settle() async throws {
+        var last: Data?
+        for _ in 0..<40 {
+            try await Task.sleep(for: .milliseconds(150))
+            let next = picture()?.pngData()
+            if next != nil, next == last { return }
+            last = next
+        }
+    }
+
+    func picture() -> UIImage? {
+        guard let window else { return nil }
+        return UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+    }
+
+    /// Into the folder named by PICTURES_DIR, for looking at it.
+    func save(_ name: String) throws {
+        let data = try #require(picture()?.pngData())
+        guard let folder = ProcessInfo.processInfo.environment["PICTURES_DIR"] else { return }
+        try data.write(to: URL(filePath: folder).appending(path: name + ".png"))
+    }
+
+    private static func addMusic(to answers: inout FakeCore.Answers, covers: URL) throws {
+        let colors: [UIColor] = [.systemOrange, .systemTeal, .systemIndigo, .white, .systemYellow, .systemRed]
+        for (index, color) in colors.enumerated() {
+            let image = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 300)).image { context in
+                color.setFill()
+                context.fill(CGRect(x: 0, y: 0, width: 300, height: 300))
+                UIColor.black.withAlphaComponent(0.7).setFill()
+                context.cgContext.fillEllipse(in: CGRect(x: 60, y: 60, width: 180, height: 180))
+            }
+            let file = covers.appending(path: "cover\(index).png")
+            try image.pngData()?.write(to: file)
+            answers.covers["cover\(index)"] = file.path
+        }
+        let names = ["Glass Atlas", "Night Owls", "Paper Harbor", "Long Way Down", "Kopper", "Red Letter"]
+        answers.albums = names.enumerated().map { index, name in
+            var album = FfiAlbum.fake("album\(index)", artist: "artist\(index)", cover: "cover\(index)", created: "2026-12-0\(index + 1)")
+            album.name = name
+            album.artistName = "Static Harbor"
+            album.year = 2020
+            return album
+        }
+        answers.artists = names.indices.map { FfiArtist.fake("artist\($0)", name: "Static Harbor") }
+        answers.listsSongs = true
+        let titles = [
+            "Morning Tide", "A Very Long Song Title That Does Not Fit on One Line at All", "Echo", "Kestrel", "Under Glass",
+            "Lanterns",
+        ]
+        answers.songs = (0..<24).map { index in
+            var song = FfiTrack.fake("s\(index)", album: "album\(index % 6)", seconds: Int64(150 + index * 7))
+            song.title = titles[index % 6]
+            song.artistName = "Static Harbor"
+            song.albumName = names[index % 6]
+            song.coverArtId = "cover\(index % 6)"
+            song.starred = index % 4 == 0
+            song.userRating = Int64(index % 6)
+            return song
+        }
+    }
+}
+
+@MainActor
+@Suite(.timeLimit(.minutes(2)))
+struct ScreenPictures {
+    @Test(arguments: Look.allCases, [Navigator.Area.home, .discover, .search, .library])
+    func tabs(look: Look, area: Navigator.Area) async throws {
+        let stage = try await Stage(look: look)
+        let navigator = Navigator()
+        navigator.select(area)
+        try await stage.show(MainScreen(account: stage.account, navigator: navigator))
+        try stage.save("\(area)-\(look)")
+    }
+
+    @Test(arguments: Look.allCases)
+    func collections(look: Look) async throws {
+        let stage = try await Stage(look: look)
+        for (name, route) in [("album", Route.album(id: "album1")), ("artist", .artist(id: "artist1", albumID: "album1")), ("songs", .songs)] {
+            let navigator = Navigator()
+            navigator.open(route)
+            try await stage.show(MainScreen(account: stage.account, navigator: navigator))
+            try stage.save("\(name)-\(look)")
+        }
+    }
+
+    @Test func anotherLookKeepsTabAndPages() async throws {
+        let stage = try await Stage()
+        let navigator = Navigator()
+        navigator.select(.discover)
+        navigator.open(.album(id: "album1"))
+        try await stage.show(MainScreen(account: stage.account, navigator: navigator))
+        for look in [Look.classic, .glass] {
+            stage.services.connection.settings.lookChoice = look
+            try await stage.settle()
+            #expect(navigator.area == .discover && navigator.path(of: .discover) == [.album(id: "album1")])
+        }
+    }
+}

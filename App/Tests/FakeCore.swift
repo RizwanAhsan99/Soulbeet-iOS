@@ -24,6 +24,8 @@ final class FakeCore: SessionCore {
         var holdsSync = false
         var connectFails = false
         var songs: [FfiTrack] = []
+        /// Whether lists of all songs and searches find them.
+        var listsSongs = false
         var albums: [FfiAlbum] = []
         var artists: [FfiArtist] = []
         var playlists: [FfiPlaylist] = []
@@ -258,7 +260,7 @@ final class FakeCore: SessionCore {
     func listAlbums(artistId: String?) async throws -> [FfiAlbum] {
         answers.albums.filter { artistId == nil || $0.artistId == artistId }
     }
-    func listArtists() async throws -> [FfiArtist] { [] }
+    func listArtists() async throws -> [FfiArtist] { answers.artists }
     func listPlaylists() async throws -> [FfiPlaylist] { answers.playlists }
     func listStarredTracks() async throws -> [FfiTrack] {
         let answers = answers
@@ -289,12 +291,15 @@ final class FakeCore: SessionCore {
         offset: UInt32
     ) async throws -> FfiTrackPage {
         journal.add("songs \(offset)+\(limit)")
-        return FfiTrackPage(tracks: [], totalCount: 0)
+        let songs = answers.listsSongs ? answers.songs : []
+        return FfiTrackPage(tracks: Array(songs.dropFirst(Int(offset)).prefix(Int(limit))), totalCount: numericCast(songs.count))
     }
 
     func searchLocal(query: String, limit: UInt32) async throws -> FfiSearchResults {
         journal.add("search \(query)")
-        return .empty(query)
+        var found = FfiSearchResults.empty(query)
+        if answers.listsSongs { found.localTracks = answers.songs.filter { $0.title.localizedCaseInsensitiveContains(query) } }
+        return found
     }
 
     func resolvePlaybackSourceWithOffline(
@@ -452,6 +457,12 @@ extension FfiTrack {
             userRating: 0, playCount: 0, lastPlayedAt: nil, musicbrainzId: nil, isDiscovery: isDiscovery,
             rgTrackGain: nil, rgAlbumGain: nil, rgTrackPeak: nil, rgAlbumPeak: nil, updatedAt: 0,
             isLossless: isLossless)
+    }
+}
+
+extension FfiArtist {
+    static func fake(_ id: String, name: String) -> FfiArtist {
+        FfiArtist(id: id, name: name, albumCount: 1, coverArtId: nil, starred: false, musicbrainzId: nil, updatedAt: 0)
     }
 }
 

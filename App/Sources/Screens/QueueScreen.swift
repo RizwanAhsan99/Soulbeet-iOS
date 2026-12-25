@@ -27,11 +27,9 @@ struct QueueScreen: View {
                 }
             }
             .listStyle(.plain)
-            .navigationTitle("Queue")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) { EditButton() }
-                ToolbarItem(placement: .confirmationAction) { Button("Close", systemImage: "xmark") { dismiss() } }
+            .pageTop("Queue", .sheet) {
+                EditButton()
+                Button("Close", systemImage: "xmark") { dismiss() }
             }
         }
     }

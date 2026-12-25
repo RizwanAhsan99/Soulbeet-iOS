@@ -21,6 +21,7 @@ struct SettingsScreen: View {
                 }
                 downloads
                 playback
+                appearance
                 discovery
                 if !changes.isEmpty {
                     Section {
@@ -39,9 +40,7 @@ struct SettingsScreen: View {
                     Button("Sign Out", role: .destructive) { Task { await askToLeave() } }.disabled(isLeaving)
                 }
             }
-            .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .pageTop("Settings", .sheet) { Button("Done") { dismiss() } }
         }
         .task(id: services.moment) {
             await loadChanges()
@@ -95,6 +94,26 @@ struct SettingsScreen: View {
         }
     }
 
+    /// Older phones have only one look.
+    @ViewBuilder private var appearance: some View {
+        if Look.supportsGlass {
+            Section {
+                Picker(
+                    "Look",
+                    selection: Binding { services.connection.settings.lookChoice } set: {
+                        services.connection.settings.lookChoice = $0
+                    }
+                ) {
+                    ForEach(Look.allCases, id: \.self) { Text($0.name).tag($0) }
+                }
+            } header: {
+                Text("Appearance")
+            } footer: {
+                Text("Classic looks like Soulbeet on Android.")
+            }
+        }
+    }
+
     private var discovery: some View {
         let plays = services.discoveryPlays
         return Section {
@@ -145,6 +164,15 @@ extension MobileQuality {
     fileprivate var name: String { bitRate.map { "MP3, \($0) kbps" } ?? "Original" }
 }
 
+extension Look {
+    fileprivate var name: String {
+        switch self {
+        case .glass: "Liquid Glass"
+        case .classic: "Classic"
+        }
+    }
+}
+
 private struct LicenseScreen: View {
     private static let parts = [
         ("Built on Soulbeet by Terry Raimondo", "LICENSE"), ("Font: Space Grotesk", "SpaceGrotesk-OFL.txt"),
@@ -170,7 +198,6 @@ private struct LicenseScreen: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding()
         }
-        .navigationTitle("License")
-        .navigationBarTitleDisplayMode(.inline)
+        .pageTop("License")
     }
 }

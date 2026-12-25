@@ -46,16 +46,23 @@ struct SoulbeetApp: App {
                 }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Palette.canvas)
-        .role(.body)
-        .foregroundStyle(Palette.text)
-        .tint(Palette.green)
-        .preferredColorScheme(.dark)
+        .appStyle()
         .environment(services)
         .task {
             services.connection.start()
             await services.session.start()
         }
+    }
+}
+
+extension View {
+    /// What every page starts from.
+    func appStyle() -> some View {
+        frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Palette.canvas)
+            .role(.body)
+            .foregroundStyle(Palette.text)
+            .tint(Palette.green)
+            .preferredColorScheme(.dark)
     }
 }

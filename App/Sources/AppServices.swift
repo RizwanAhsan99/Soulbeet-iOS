@@ -22,10 +22,9 @@ final class AppServices {
 
     private var hasSongs = false
 
-    init() {
-        let session = SessionService()
+    init(session: SessionService = SessionService(), settings: AppSettings = AppSettings(defaults: .standard)) {
         self.session = session
-        let connection = Connection(settings: AppSettings(defaults: .standard))
+        let connection = Connection(settings: settings)
         self.connection = connection
         let sync = SyncService(session: session, connection: connection)
         self.sync = sync

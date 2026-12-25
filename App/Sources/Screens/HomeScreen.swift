@@ -50,8 +50,7 @@ struct HomeScreen: View {
                 NothingHere(text: "Your Library Is Empty", icon: "music.note.house")
             }
         }
-        .navigationTitle("Home")
-        .toolbar { Button("Settings", systemImage: "gearshape") { isShowingSettings = true } }
+        .pageTop("Home", .first) { Button("Settings", systemImage: "gearshape") { isShowingSettings = true } }
         .refreshable { await services.sync.syncNow() }
         .task(id: Request(moment: services.moment, places: services.recorder.version)) {
             do {

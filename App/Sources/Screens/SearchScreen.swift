@@ -57,7 +57,7 @@ struct SearchScreen: View {
                         : Text("Finds songs, albums and artists, also offline."))
             }
         }
-        .navigationTitle("Search")
+        .pageTop("Search", .first)
         .searchable(text: $text, prompt: "Songs, albums and artists")
         .autocorrectionDisabled()
         .task(id: Request(text: text, moment: services.moment, isOfflineOnly: services.connection.settings.isOfflineOnly)) {
