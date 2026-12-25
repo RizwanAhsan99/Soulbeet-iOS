@@ -11,16 +11,33 @@ struct NowPlayingScreen: View {
 
     var body: some View {
         let player = services.player
+        // Keep and Drop need room too.
+        let isPick = player.currentSong.flatMap { services.edits.pick(for: $0) } != nil
         GeometryReader { space in
             ScrollView {
-                VStack(spacing: 24) {
+                VStack(spacing: isPick ? 14 : 24) {
                     CoverView(
                         id: player.currentSong?.coverArtId,
-                        side: max(0, min(space.size.width - 64, space.size.height * (textSize.isAccessibilitySize ? 0.2 : 0.48))))
-                    if let song = player.currentSong { links(song) }
+                        side: max(0, min(space.size.width - 64, space.size.height * (textSize.isAccessibilitySize ? 0.2 : isPick ? 0.32 : 0.42))))
+                    if let song = player.currentSong {
+                        // Balanced, so that the title stays in the middle.
+                        HStack(spacing: 0) {
+                            Color.clear.frame(width: 48, height: 48)
+                            links(song).frame(maxWidth: .infinity)
+                            HeartButton(song: song)
+                        }
+                        .padding(.horizontal, -12)
+                    }
                     // A new song ends a drag that began in the one before.
                     ProgressBar().id(player.queue.current?.id)
                     controls
+                    if let song = player.currentSong {
+                        RatingStars(song: song)
+                        if isPick {
+                            HStack(spacing: 16) { DecisionButtons(song: song) }.buttonStyle(.bordered).lineLimit(1)
+                                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                        }
+                    }
                     modes
                 }
                 .padding(.horizontal, 32).padding(.vertical, 28)
@@ -28,7 +45,8 @@ struct NowPlayingScreen: View {
             }
             .scrollBounceBehavior(.basedOnSize)
         }
-        .overlay(alignment: .bottom) { NoticeView().animation(.default, value: player.notice) }
+        .overlay(alignment: .bottom) { NoticeView() }
+        .editQuestions(isInFront: !isShowingQueue)
         .overlay(alignment: .topTrailing) {
             Button { dismiss() } label: {
                 Image(systemName: "chevron.down").font(.system(size: 17, weight: .semibold)).frame(width: 48, height: 48)
@@ -54,7 +72,7 @@ struct NowPlayingScreen: View {
             }
             .disabled(song.artistId == nil)
             .accessibilityHint("Opens the artist")
-            if song.isDiscovery { DiscoveryLabel().padding(.top, 4) }
+            if song.isDiscovery { DiscoveryLabel(song: song).padding(.top, 4) }
         }
         .buttonStyle(.plain)
         .multilineTextAlignment(.center)

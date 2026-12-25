@@ -57,6 +57,12 @@ struct MainScreen: View {
         .onChange(of: services.player.notice) {
             if let notice = services.player.notice { AccessibilityNotification.Announcement(notice).post() }
         }
+        .onChange(of: services.edits.dropped?.id) {
+            if let song = services.edits.dropped {
+                AccessibilityNotification.Announcement(droppedText(song) + " Undo is possible for 5 seconds.").post()
+            }
+        }
+        .editQuestions(isInFront: !isShowingPlayer)
         .environment(navigator)
         .task { await services.libraryOpened() }
         .task(id: services.sync.lastSync) { await services.libraryChanged() }

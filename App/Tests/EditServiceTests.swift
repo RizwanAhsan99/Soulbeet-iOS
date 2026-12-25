@@ -228,6 +228,27 @@ final class EditServiceTests {
         #expect(core.answers.songs.map(\.id) == ["b"])
     }
 
+    /// The app was closed while Undo was still offered.
+    @Test func aDropIsNotSavedBeforeItIsSent() async throws {
+        await makeDiscovery()
+        let library = LibraryStore { [core] in core }
+        do {
+            let closed = EditService(library: library, defaults: defaults, undoTime: .seconds(60), tell: { _ in }) { [core] in core }
+            closed.drop(try song)
+        }
+        await edits.refresh()
+        await edits.sendDrop()
+        #expect(changes.isEmpty && core.answers.songs.contains { $0.id == "a" })
+    }
+
+    @Test func aSongThatWasDecidedElsewhereIsNotDropped() async throws {
+        await makeDiscovery()
+        edits.drop(try song)
+        core.answers.triage = [.fake("pick1", song: "a", status: "promoted")]
+        await edits.sendDrop()
+        #expect(changes.isEmpty && library.hidden.isEmpty && told == ["“Song a” no longer waits for a decision."])
+    }
+
     @Test func aDropThatCannotBeSavedShowsTheSongAgain() async throws {
         await makeDiscovery()
         core.answers.editErrors = [.Database(detail: "")]
