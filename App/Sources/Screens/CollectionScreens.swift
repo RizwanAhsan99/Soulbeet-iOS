@@ -116,6 +116,7 @@ struct NamedRow: View {
     let detail: String?
     var side: CGFloat = 44
     var isPinned = false
+    @ScaledMetric(relativeTo: .footnote) private var pinSize: CGFloat = 11
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
@@ -127,7 +128,7 @@ struct NamedRow: View {
                 if isPinned || detail != nil {
                     HStack(spacing: 6) {
                         if isPinned {
-                            Image(systemName: "pin.fill").font(.system(size: 11)).foregroundStyle(Palette.green)
+                            Image(systemName: "pin.fill").font(.system(size: pinSize)).foregroundStyle(Palette.green)
                                 .accessibilityLabel("Pinned")
                         }
                         if let detail { Text(detail).role(.small).foregroundStyle(Palette.textSecondary) }

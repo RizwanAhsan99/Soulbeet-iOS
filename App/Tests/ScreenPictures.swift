@@ -12,7 +12,7 @@ final class Stage {
     let services: AppServices
     let account: Account
     private let folder = URL.temporaryDirectory.appending(path: "Stage-\(UUID().uuidString)")
-    private var window: UIWindow?
+    private(set) var window: UIWindow?
 
     init(look: Look = .glass, pages: [String: String] = [:], prepare: (inout FakeCore.Answers) -> Void = { _ in }) async throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -403,6 +403,30 @@ struct SheetPictures {
             #expect(try stage.overflow().width <= 0.5, "\(name)")
             try stage.save("sort-\(name)-\(look)-\(size)")
         }
+        // Turned around, so that the row has everything it can have.
+        stage.services.choices.choose(.album, for: .songs)
+        stage.services.choices.choose(.album, for: .songs)
+        try await stage.show(NavigationStack { SectionList(section: .songs).pageTop("Songs") }, size: size)
+        #expect(try stage.overflow().width <= 0.5)
+        try stage.save("sort-row-\(look)-\(size)")
+    }
+
+    /// A row that is swiped to pin must not take the swipe from the edge.
+    @Test(arguments: Look.allCases)
+    func theEdgeGoesBack(look: Look) async throws {
+        let stage = try await Stage(look: look)
+        try await stage.show(
+            NavigationStack(path: .constant([1])) {
+                Text("Home").navigationDestination(for: Int.self) { _ in SectionList(section: .playlists).pageTop("Playlists") }
+            })
+        func stack(in controller: UIViewController?) -> UINavigationController? {
+            controller as? UINavigationController ?? controller?.children.lazy.compactMap(stack).first
+        }
+        let edge = try #require(stack(in: stage.window?.rootViewController)?.interactivePopGestureRecognizer)
+        let rules = try #require(edge.delegate)
+        #expect(rules.gestureRecognizerShouldBegin?(edge) == true)
+        #expect(rules.gestureRecognizer?(edge, shouldBeRequiredToFailBy: UIPanGestureRecognizer()) == true)
+        #expect(rules.gestureRecognizer?(edge, shouldBeRequiredToFailBy: UITapGestureRecognizer()) == false)
     }
 
     @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])

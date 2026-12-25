@@ -108,6 +108,15 @@ struct ListenRecorderTests {
         #expect(await heard(bench) == ["c album #2 4000"])
     }
 
+    /// Someone took it out of the playlist while it was playing.
+    @Test func aSongThatLeftThePlaylistCountsForItsAlbum() async throws {
+        let bench = try await bench()
+        bench.core.answers.members[.playlist(id: "p")] = ["a", "b"]
+        await bench.player.play(bench.songs, at: 2, shuffled: false, source: PlaylistSource(id: "p", songIDs: ["a", "b", "c", "d"]))
+        bench.engine.move(to: 5)
+        #expect(await heard(bench) == ["c album #2 5000"])
+    }
+
     @Test func sendsNothingOffline() async throws {
         let bench = try await bench()
         bench.core.answers.files = ["a"]

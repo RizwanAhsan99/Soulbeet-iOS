@@ -84,6 +84,7 @@ func sorted(_ songs: [FfiTrack], by order: ListOrder, given: GivenOrder) -> [Ffi
 }
 
 /// The same, but away from the main thread: thousands of songs take long enough to stop an animation.
+@concurrent
 func sortedAside(_ songs: [FfiTrack], by order: ListOrder, given: GivenOrder) async -> [FfiTrack] {
     sorted(songs, by: order, given: given)
 }
