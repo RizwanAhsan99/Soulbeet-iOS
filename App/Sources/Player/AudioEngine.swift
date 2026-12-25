@@ -96,7 +96,8 @@ final class QueueEngine: AudioEngine {
     func play() {
         let audio = AVAudioSession.sharedInstance()
         do {
-            try audio.setCategory(.playback)
+            // Tells iOS that this is music, for AirPlay.
+            try audio.setCategory(.playback, mode: .default, policy: .longFormAudio)
             try audio.setActive(true)
         } catch {
             // For example during a phone call.

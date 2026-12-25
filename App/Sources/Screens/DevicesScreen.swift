@@ -17,10 +17,9 @@ struct DevicesScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     card(place)
-                    Text(services.shown.queue.current == nil ? "Control another device" : "Move the music to")
-                        .role(.small, weight: .semibold).foregroundStyle(Palette.textSecondary)
-                        .padding(.horizontal, 16).padding(.top, 24).padding(.bottom, 8)
-                        .accessibilityAddTraits(.isHeader)
+                    SpeakerRows()
+                    DevicesHeading(services.shown.queue.current == nil ? "Control another device" : "Move the music to")
+                        .padding(.bottom, 8)
                     VStack(spacing: 0) {
                         ownRow
                         ForEach(seen, id: \.deviceId) { device in
@@ -82,7 +81,7 @@ struct DevicesScreen: View {
                 Rectangle().fill(Palette.border).frame(height: 1)
             }
             HStack(spacing: 12) {
-                tile(icon(place), color: place.tone == .playing ? Palette.green : place.tone == .warning ? Palette.gold : Palette.textSecondary)
+                DeviceTile(icon: icon(place), color: place.tone == .playing ? Palette.green : place.tone == .warning ? Palette.gold : Palette.textSecondary)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(place.line).role(.body, weight: .semibold)
                         .foregroundStyle(place.tone == .playing ? Palette.green : Palette.text)
@@ -117,12 +116,6 @@ struct DevicesScreen: View {
         }
         .buttonStyle(QuietButton())
         Button { services.mover.moveAgain() } label: { Text("Try Again").frame(maxWidth: .infinity) }.buttonStyle(FilledButton())
-    }
-
-    private func tile(_ icon: String, color: Color) -> some View {
-        Image(systemName: icon).font(.system(size: 19, weight: .medium)).foregroundStyle(color)
-            .frame(width: 44, height: 44).background(Palette.surfaceHigh, in: .rect(cornerRadius: Corner.sm))
-            .accessibilityHidden(true)
     }
 
     // MARK: Rows
@@ -198,12 +191,8 @@ struct DevicesScreen: View {
     ) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                tile(icon, color: isChosen ? Palette.green : Palette.textSecondary)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(name).role(.body, weight: .semibold).foregroundStyle(Palette.text).lineLimit(2)
-                    Text(line).role(.small).foregroundStyle(Palette.textSecondary).lineLimit(2)
-                }
-                Spacer(minLength: 0)
+                DeviceTile(icon: icon, color: isChosen ? Palette.green : Palette.textSecondary)
+                DeviceText(name: name, line: line)
                 if target == id {
                     ProgressView()
                 } else if isChosen {

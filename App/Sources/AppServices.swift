@@ -30,6 +30,7 @@ final class AppServices {
     let picks: SourcePicks
     let direct: DirectSearch
     let remote: RemotePlayer
+    let route = AudioRoute()
     private let arriving: ArrivingMusic
     private let keeper: QueueKeeper
     private let controls: SystemControls
