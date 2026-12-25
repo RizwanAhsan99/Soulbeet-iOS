@@ -36,15 +36,18 @@ final class CastService {
 
     @ObservationIgnored private let player: PlayerService
     @ObservationIgnored private let connection: Connection
+    @ObservationIgnored private let memory: CastMemory
     @ObservationIgnored private let open: (CastSpeaker) -> any CastChannel
     @ObservationIgnored private let limits: (answer: Duration, again: Duration, pause: Duration)
 
     init(
-        player: PlayerService, connection: Connection, open: @escaping (CastSpeaker) -> any CastChannel = { $0.open() },
+        player: PlayerService, connection: Connection, memory: CastMemory = CastMemory(defaults: nil),
+        open: @escaping (CastSpeaker) -> any CastChannel = { $0.open() },
         limits: (answer: Duration, again: Duration, pause: Duration) = (.seconds(10), .seconds(15), .seconds(1))
     ) {
         self.player = player
         self.connection = connection
+        self.memory = memory
         self.open = open
         self.limits = limits
         follow({ connection.settings.isOfflineOnly }) { [weak self] isOn in
@@ -82,17 +85,69 @@ final class CastService {
 
     private func reached(_ speaker: CastSpeaker) {
         guard let new = asked else { return }
+        let old = engine
+        take(new, speaker)
+        player.setEngine(new, isElsewhere: true)
+        old?.quit()
+    }
+
+    private func take(_ new: CastEngine, _ speaker: CastSpeaker) {
         waiting?.cancel()
         asked = nil
-        let old = engine
         engine = new
         new.onReady = { [weak self] in self?.back(on: speaker) }
         new.onLost = { [weak self] in self?.lost(speaker, $0) }
         new.onVolume = { [weak self] in self?.volume = $0 }
         volume = new.volume
         state = .on(speaker)
-        player.setEngine(new, isElsewhere: true)
-        old?.quit()
+        remember()
+    }
+
+    private func remember() {
+        guard let speaker, let session = engine?.session else { return }
+        memory.save(.init(speaker: speaker.id, session: session, date: .now))
+    }
+
+    /// Call at the start, when the queue is back. The speaker may still play what the app had started.
+    func resume() {
+        guard state == .none, !player.isActive, !connection.settings.isOfflineOnly, let entry = memory.load() else {
+            return memory.clear()
+        }
+        waiting?.cancel()
+        waiting = Task {
+            finder.start()
+            defer { finder.stop() }
+            let end = ContinuousClock.now + limits.answer
+            var found: CastSpeaker?
+            while found == nil, ContinuousClock.now < end {
+                found = finder.speakers.first { $0.id == entry.speaker }
+                do { if found == nil { try await Task.sleep(for: limits.pause / 5) } } catch { return }
+            }
+            guard let found, state == .none, !player.isActive else { return forget() }
+            join(found, entry.session)
+            do { try await Task.sleep(for: limits.answer) } catch { return }
+            forget()
+        }
+    }
+
+    private func join(_ speaker: CastSpeaker, _ session: String) {
+        let new = CastEngine()
+        asked = new
+        new.onFound = { [weak self, weak new] found in
+            guard let self, let new, asked === new, let song = player.adopt(new, found) else { return nil }
+            take(new, speaker)
+            return song
+        }
+        new.onLost = { [weak self] _ in self?.forget() }
+        new.connect(open(speaker), joining: session)
+    }
+
+    /// The music there is not ours any more. It plays on.
+    private func forget() {
+        waiting?.cancel()
+        asked?.disconnect()
+        asked = nil
+        memory.clear()
     }
 
     private func notReached(_ speaker: CastSpeaker, _ before: State) {
@@ -114,6 +169,7 @@ final class CastService {
         asked = nil
         state = .none
         volume = nil
+        memory.clear()
         guard let old = engine else { return }
         engine = nil
         if paused { player.pause() }
@@ -124,7 +180,6 @@ final class CastService {
     /// Before the account is closed.
     func close() {
         leave(paused: true)
-        finder.stop()
     }
 
     // MARK: Losing it
@@ -170,6 +225,7 @@ final class CastService {
     func screenChanged(isOnScreen: Bool) {
         guard self.isOnScreen != isOnScreen else { return }
         self.isOnScreen = isOnScreen
+        if !isOnScreen { remember() }
         guard case .reconnecting(let speaker) = state else { return isOnScreen ? engine?.look() ?? () : () }
         if isOnScreen { tryAgain(speaker) } else { waiting?.cancel() }
     }

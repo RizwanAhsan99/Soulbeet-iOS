@@ -17,6 +17,15 @@ final class CastEngine: AudioEngine {
     var onReady: () -> Void = {}
     var onLost: (Loss) -> Void = { _ in }
     var onVolume: (Double) -> Void = { _ in }
+    /// What plays on a speaker that was found again. Gives the song in the queue, if there is one.
+    var onFound: ((Found) -> EngineSong?)?
+    struct Found {
+        let attempt: UUID
+        let song: String
+        let place: Int
+        let position: Double
+        let isPlaying: Bool
+    }
     let ahead = 50
     private(set) var volume: Double?
     /// The speaker's own name for what this app opened on it.
@@ -62,6 +71,13 @@ final class CastEngine: AudioEngine {
     /// Sent with the song that loads. What was pressed meanwhile follows when it is there.
     private var loading: (autoplay: Bool, seconds: Double)?
     private var idleSince: Double?
+    private var lookRequest: Int?
+    /// The list on the speaker is from before the app was closed.
+    private var isListOld = false
+    /// The last time the app was awake.
+    private var seen = (time: 0.0, position: 0.0)
+    /// From when to look back, after the app slept.
+    private var nap: (time: Double, position: Double)?
 
     private var volumeHold: (request: Int, until: Double)?
     private var isVolumeWaiting = false
@@ -79,6 +95,7 @@ final class CastEngine: AudioEngine {
         disconnect()
         self.channel = channel
         self.session = session
+        if seen.time == 0 { seen = (clock(), 0) }
         isJoining = session != nil
         let messages = channel.messages()
         listening = Task { [weak self] in
@@ -125,7 +142,7 @@ final class CastEngine: AudioEngine {
     func look() {
         guard channel != nil else { return }
         request(.receiver, "GET_STATUS")
-        if let transport { request(.media, "GET_STATUS", to: transport) }
+        if let transport { lookRequest = request(.media, "GET_STATUS", to: transport) }
     }
 
     private func lost(_ loss: Loss) {
@@ -192,6 +209,8 @@ final class CastEngine: AudioEngine {
         held = []
         listRequest = nil
         numbersRequest = nil
+        isListOld = false
+        nap = nil
         loading = nil
         needsLoad = true
         flushSoon()
@@ -298,6 +317,10 @@ final class CastEngine: AudioEngine {
     /// Brings the speaker's list to what is wanted, one message after the other. The current song never notices.
     private func followList() {
         guard listRequest == nil, numbersRequest == nil, !isListRefused, !needsLoad, let media, let transport else { return }
+        if isListOld {
+            numbersRequest = request(.media, "QUEUE_GET_ITEM_IDS", ["mediaSessionId": media], to: transport)
+            return
+        }
         let same = zip(held, wanted).prefix { $0.song.id == $1.id }.count
         if same < held.count {
             let numbers = held[same...].compactMap(\.number)
@@ -321,12 +344,15 @@ final class CastEngine: AudioEngine {
             let type = values["type"] as? String ?? values["responseType"] as? String
         else { return }
         let request = values["requestId"] as? Int ?? 0
+        wake()
         switch type {
         case "RECEIVER_STATUS":
             if let status = values["status"] as? [String: Any] { heard(speaker: status, request) }
         case "LAUNCH_ERROR": lost(.closed)
         case "MEDIA_STATUS":
-            for status in values["status"] as? [[String: Any]] ?? [] { heard(media: status, request) }
+            let statuses = values["status"] as? [[String: Any]] ?? []
+            for status in statuses { heard(media: status, request) }
+            if statuses.isEmpty, request > 0, request == lookRequest { nothingThere() }
             answered(request)
         case "QUEUE_ITEM_IDS":
             learn(values["itemIds"] as? [Int] ?? [], request)
@@ -357,6 +383,7 @@ final class CastEngine: AudioEngine {
         let id = app?["sessionId"] as? String
         if let known = session {
             guard known != id else { return join(app, id) }
+            if current != nil { _ = finishUnseen() }
             let isOther = apps.contains { $0["isIdleScreen"] as? Bool != true }
             return lost(isOther ? .takenOver : .closed)
         }
@@ -369,14 +396,16 @@ final class CastEngine: AudioEngine {
         transport = target
         session = id
         channel?.send(CastMessage(destination: target, .connection, #"{"type":"CONNECT","origin":{}}"#))
-        if isJoining { request(.media, "GET_STATUS", to: target) } else { flushSoon() }
+        if isJoining { lookRequest = request(.media, "GET_STATUS", to: target) } else { flushSoon() }
         isJoining = false
         onReady()
     }
 
     private func heard(media status: [String: Any], _ request: Int) {
-        guard let number = status["mediaSessionId"] as? Int, !needsLoad, let current else { return }
+        guard let number = status["mediaSessionId"] as? Int, !needsLoad else { return }
         let about = status["media"] as? [String: Any]
+        if current == nil, onFound != nil { guard find(status, about) else { return } }
+        guard let current else { return }
         if let hold {
             let isNews = hold.isNewSong && attempt(about) == current.id
             guard request >= hold.request || isNews || clock() > hold.until else { return }
@@ -400,12 +429,19 @@ final class CastEngine: AudioEngine {
                 // It was taken off the list in this moment.
                 return listRequest == nil ? ended(current) : ()
             }
+            if let nap {
+                let position = status["currentTime"] as? Double ?? 0
+                let songs = ([current] + wanted[...place]).map { (id: $0.song.id, seconds: Double($0.song.durationSecs)) }
+                let passed = passedSongs(songs, from: nap.position, to: position, elapsed: clock() - nap.time)
+                onEvent?(.passed(passed ?? [], heard: position))
+            }
             begin(wanted[place], at: 0)
             wanted.removeFirst(place + 1)
             if let index = held.firstIndex(where: { $0.song.id == id }) { held.removeFirst(index + 1) }
             onEvent?(.started(id))
         }
         currentNumber = playing ?? currentNumber
+        if status["playerState"] as? String != "IDLE" { nap = nil }
         if let seconds = about?["duration"] as? Double, seconds > 0 { length = seconds }
         if !catchUp(status) { show(status) }
         followList()
@@ -451,6 +487,7 @@ final class CastEngine: AudioEngine {
     private func idle(_ reason: String?, _ song: EngineSong) {
         switch reason {
         case "FINISHED":
+            if finishUnseen() { return }
             state = "IDLE"
             // The next one follows by itself, if the speaker has it.
             if held.isEmpty { ended(song) } else if idleSince == nil { idleSince = clock() }
@@ -467,6 +504,55 @@ final class CastEngine: AudioEngine {
             onEvent?(.paused)
         default: break
         }
+    }
+
+    /// The whole queue ended while the app slept. False when the time was too short for that.
+    private func finishUnseen() -> Bool {
+        guard let nap, let current else { return false }
+        self.nap = nil
+        let songs = ([current] + wanted).map { (id: $0.song.id, seconds: Double($0.song.durationSecs)) } + [("", 0)]
+        guard let passed = passedSongs(songs, from: nap.position, to: 0, elapsed: clock() - nap.time) else { return false }
+        onEvent?(.passed(passed, heard: 0))
+        media = nil
+        held = []
+        let last = wanted.last ?? current
+        if last.id != current.id {
+            begin(last, at: 0)
+            wanted = []
+            onEvent?(.started(last.id))
+        }
+        onEvent?(.finished(last.id))
+        return true
+    }
+
+    /// The player is open there and holds nothing.
+    private func nothingThere() {
+        if current == nil, onFound != nil { return lost(.closed) }
+        guard let current, !needsLoad, loading == nil, media != nil, !finishUnseen() else { return }
+        idle("CANCELLED", current)
+    }
+
+    /// Goes on with the music that the app had started before it was closed.
+    private func find(_ status: [String: Any], _ about: [String: Any]?) -> Bool {
+        let own = about?["customData"] as? [String: Any]
+        let state = status["playerState"] as? String ?? "IDLE"
+        guard let id = attempt(about), let track = own?["song"] as? String, state != "IDLE" else {
+            if about != nil || state == "IDLE" { lost(.takenOver) }
+            return false
+        }
+        let found = Found(
+            attempt: id, song: track, place: own?["place"] as? Int ?? 0, position: status["currentTime"] as? Double ?? 0,
+            isPlaying: state != "PAUSED")
+        guard let song = onFound?(found) else {
+            lost(.takenOver)
+            return false
+        }
+        onFound = nil
+        current = song
+        media = status["mediaSessionId"] as? Int
+        wantsToPlay = found.isPlaying
+        isListOld = true
+        return true
     }
 
     private func ended(_ song: EngineSong) {
@@ -503,6 +589,13 @@ final class CastEngine: AudioEngine {
     private func learn(_ numbers: [Int], _ request: Int) {
         guard request == numbersRequest else { return }
         numbersRequest = nil
+        if isListOld {
+            isListOld = false
+            let old = currentNumber.flatMap(numbers.firstIndex).map { Array(numbers[($0 + 1)...]) } ?? []
+            guard !old.isEmpty, let media, let transport else { return followList() }
+            listRequest = self.request(.media, "QUEUE_REMOVE", ["mediaSessionId": media, "itemIds": old], to: transport)
+            return
+        }
         guard numbers.count >= held.count else { return refuseList() }
         for (index, number) in zip(held.indices, numbers.suffix(held.count)) { held[index].number = number }
         followList()
@@ -547,9 +640,19 @@ final class CastEngine: AudioEngine {
         }
     }
 
+    /// Notices that the app slept. What the clock says then is not what was heard.
+    private func wake() {
+        let now = clock()
+        if now - seen.time > 5, nap == nil, current != nil, media != nil { nap = seen }
+        seen = (now, position)
+    }
+
     func tick() {
         guard let current, channel != nil else { return }
-        if state == "PLAYING", hold == nil { onEvent?(.moved) }
+        let wasAwake = nap == nil
+        wake()
+        if wasAwake, nap != nil { return look() }
+        if state == "PLAYING", hold == nil, nap == nil { onEvent?(.moved) }
         if let idleSince, clock() - idleSince > 3 { return ended(current) }
         // The answer got lost.
         if let until = hold?.until, clock() > until {

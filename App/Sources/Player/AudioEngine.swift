@@ -10,6 +10,8 @@ enum EngineEvent: Equatable {
     /// Not asked for: somebody started the speaker again.
     case resumed
     case moved
+    /// Songs that ended while the app slept. `heard`: how far the next one is, which begins after this.
+    case passed([PassedSong], heard: Double)
     /// The next song began by itself.
     case started(UUID)
     case finished(UUID)

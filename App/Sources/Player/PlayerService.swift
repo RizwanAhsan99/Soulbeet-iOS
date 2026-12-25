@@ -47,7 +47,7 @@ final class PlayerService {
 
     /// One try to play a song.
     private struct Attempt {
-        let id = UUID()
+        var id = UUID()
         let entry: PlayQueue.Entry
         let isFallback: Bool
         /// Known once the core was asked.
@@ -64,6 +64,8 @@ final class PlayerService {
     private var failuresInARow = 0
     private var hidingNotice: Task<Void, Never>?
     private var stall: Task<Void, Never>?
+    /// Songs that ended while the app slept, right before the next one begins.
+    @ObservationIgnored var onPassed: ([PassedSong], Double) -> Void = { _, _ in }
     @ObservationIgnored private var observers: [(Change) -> Void] = []
 
     private let session: SessionService
@@ -369,6 +371,38 @@ final class PlayerService {
 
     func playHere() { setEngine(home, isElsewhere: false) }
 
+    /// Goes on with what a speaker plays since before the app was closed. Nil when that is not in the queue.
+    func adopt(_ new: any AudioEngine, _ found: CastEngine.Found) -> EngineSong? {
+        guard !isActive, let playing = queue.current, let now = queue.currentIndex else { return nil }
+        let entries = queue.entries
+        let isIt = { (index: Int) in entries[index].songID == found.song }
+        let place =
+            entries.indices.contains(found.place) && isIt(found.place)
+            ? found.place : entries.indices[now...].first(where: isIt) ?? entries.indices.first(where: isIt)
+        guard let place, let track = songs[found.song] else { return nil }
+        turn += 1
+        upcomingTurn += 1
+        engine.onEvent = nil
+        engine.stop()
+        engine = new
+        engine.onEvent = { [weak self] in self?.received($0) }
+        isElsewhere = true
+        // Its address is already there.
+        let song = EngineSong(
+            id: found.attempt, source: .streamUrl(url: "", format: "", bitRate: nil, headers: []), song: track, place: place)
+        current = Attempt(id: found.attempt, entry: entries[place], isFallback: false, song: song)
+        upcoming = []
+        if entries[place].id != playing.id {
+            queue.jump(to: entries[place].id)
+            newPlay()
+        }
+        position = found.position
+        wantsToPlay = found.isPlaying
+        state = found.isPlaying ? .loading : .paused
+        prepareNext()
+        return song
+    }
+
     /// Whether a speaker could load the song that plays. Without a song, or when unsure, it may try.
     func canLeave() async -> Bool {
         guard let core = session.core, let song = currentSong,
@@ -518,6 +552,8 @@ final class PlayerService {
             guard current != nil else { return }
             position = engine.position
             notify(.moved)
+        case .passed(let songs, let heard):
+            onPassed(songs, heard)
         case .started(let id):
             guard let index = upcoming.firstIndex(where: { $0.id == id }) else { return }
             queue.jump(to: upcoming[index].entry.id)

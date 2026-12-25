@@ -28,7 +28,7 @@ final class CastServiceTests {
         bench = try await PlayerBench()
         weak var owner: CastServiceTests?
         cast = CastService(
-            player: bench.player, connection: bench.connection,
+            player: bench.player, connection: bench.connection, memory: CastMemory(defaults: bench.defaults),
             open: { _ in
                 let channel = FakeCastChannel()
                 owner?.channels.append(channel)
@@ -242,5 +242,105 @@ final class CastServiceTests {
         let controls = SystemControls(player: player, artwork: artwork)
         controls.interrupted([AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue])
         #expect(player.state == .playing)
+    }
+
+    // MARK: Asleep and closed
+
+    @Test func songsThatPassedCountOnceEach() async throws {
+        await player.play(bench.songs, at: 0, shuffled: false)
+        try await Task.sleep(for: .milliseconds(50))
+        let engine = FakeEngine()
+        engine.ahead = 3
+        player.setEngine(engine, isElsewhere: true)
+        try await eventually { engine.upcoming.count == 3 }
+        engine.onEvent?(.passed([.init(id: "a", ago: 430), .init(id: "b", ago: 230)], heard: 30))
+        engine.pass(2)
+        engine.move(to: 31)
+        #expect(player.currentSong?.id == "c")
+        var plays: [String] { bench.core.journal.all.filter { $0.hasPrefix("play ") } }
+        try await eventually { plays.count == 2 }
+        #expect(plays == ["play a true", "play b true"] && bench.reporter.counter.snapshot?.listenedMs ?? 0 >= 30_000)
+        // Nobody can tell whether a Discovery song was heard or skipped.
+        bench.core.answers.isDiscovery = true
+        engine.onEvent?(.passed([.init(id: "c", ago: 230)], heard: 30))
+        engine.pass(1)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(plays.count == 2)
+    }
+
+    private func restart(_ defaultsDate: Date = .now, speaker: String = "Kitchen") async throws -> CastMemory {
+        let memory = CastMemory(defaults: bench.defaults)
+        memory.save(.init(speaker: speaker, session: "s1", date: defaultsDate))
+        var queue = PlayQueue()
+        queue.start(bench.songs.map(\.id), at: 1, shuffled: false)
+        player.restore(queue, songs: bench.songs, position: 20)
+        cast.finder.show([kitchen])
+        cast.resume()
+        return memory
+    }
+
+    private func found(_ song: String, place: Int, _ state: String = "PLAYING") -> [String: Any] {
+        let own: [String: Any] = ["id": UUID().uuidString, "song": song, "place": place]
+        return ["playerState": state, "currentTime": 33, "currentItemId": 5, "media": ["customData": own]]
+    }
+
+    private func answerJoining(_ values: [String: Any]) async throws {
+        try await eventually { channels.last?.last("GET_STATUS") != nil }
+        channel.status(channel.last("GET_STATUS")!.request)
+        try await eventually { channel.types.suffix(2) == ["CONNECT", "GET_STATUS"] }
+        channel.media(channel.last("GET_STATUS")!.request, values)
+    }
+
+    @Test func afterANewStartItGoesOnWithTheSpeaker() async throws {
+        let memory = try await restart()
+        try await answerJoining(found("d", place: 3))
+        try await eventually { cast.state == .on(kitchen) && player.state == .playing }
+        #expect(player.currentSong?.id == "d" && player.position == 33 && player.isElsewhere && bench.engine.loaded.isEmpty)
+        #expect(channel.last("LAUNCH") == nil && channel.last("QUEUE_LOAD") == nil && memory.load() != nil)
+        // The list from before makes room for the one from now.
+        try await eventually { channel.last("QUEUE_GET_ITEM_IDS") != nil }
+        channel.say(["type": "QUEUE_ITEM_IDS", "requestId": channel.last("QUEUE_GET_ITEM_IDS")!.request, "itemIds": [4, 5, 6, 7]], from: "t-s1", .media)
+        try await eventually { channel.last("QUEUE_REMOVE")?.values["itemIds"] as? [Int] == [6, 7] }
+        channel.media(channel.last("QUEUE_REMOVE")!.request, found("d", place: 3).merging(["currentTime": 34]) { $1 })
+        try await eventually { channel.last("QUEUE_INSERT")?.songs == ["e"] }
+    }
+
+    @Test func aSongAtAnotherPlaceIsFoundByItself() async throws {
+        _ = try await restart()
+        try await answerJoining(found("e", place: 0, "PAUSED"))
+        try await eventually { cast.state == .on(kitchen) }
+        #expect(player.currentSong?.id == "e" && player.state == .paused && player.queue.currentIndex == 4)
+    }
+
+    @Test func whatIsNotOursIsLeftAlone() async throws {
+        let memory = try await restart()
+        try await answerJoining(found("unknown", place: 0))
+        try await eventually { memory.load() == nil }
+        #expect(cast.state == .none && !player.isElsewhere && player.currentSong?.id == "b" && channel.last("STOP") == nil)
+        #expect(player.notice == nil)
+    }
+
+    @Test func anOldMemoryIsForgotten() async throws {
+        let memory = try await restart(.now - 13 * 3600)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(channels.isEmpty && memory.load() == nil)
+    }
+
+    @Test func musicThatWasStartedMeanwhileWins() async throws {
+        let memory = try await restart()
+        try await eventually { channels.last?.last("GET_STATUS") != nil }
+        await player.play(bench.songs, at: 0, shuffled: false)
+        try await answerJoining(found("d", place: 3))
+        try await eventually { memory.load() == nil }
+        #expect(cast.state == .none && player.currentSong?.id == "a" && player.state == .playing)
+    }
+
+    @Test func leavingForgetsTheSpeaker() async throws {
+        let memory = CastMemory(defaults: bench.defaults)
+        await player.play(bench.songs, at: 0, shuffled: false)
+        try await moveToKitchen()
+        #expect(memory.load()?.speaker == "Kitchen" && memory.load()?.session == "s1")
+        cast.moveBack()
+        #expect(memory.load() == nil)
     }
 }

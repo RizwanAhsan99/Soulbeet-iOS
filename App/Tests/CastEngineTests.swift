@@ -349,6 +349,62 @@ final class CastEngineTests {
         #expect(channel.last("STOP")?.values["sessionId"] as? String == "s1" && channel.isClosed && losses.isEmpty)
     }
 
+    // MARK: Asleep
+
+    /// Three songs of 200 seconds, the first one at 50, and the app sleeps.
+    private func sleep(_ seconds: Double) async throws -> (one: EngineSong, next: [EngineSong]) {
+        let one = song("a"), next = songs(2)
+        try await start(one, at: 50, next: next)
+        try await eventually { channel.last("QUEUE_INSERT") != nil }
+        try await acceptList(one, next)
+        channel.media(0, playing(one, at: 50))
+        try await settle()
+        engine.tick()
+        events = []
+        time += seconds
+        return (one, next)
+    }
+
+    @Test func tellsWhatWentByWhileAsleep() async throws {
+        let (_, next) = try await sleep(380)
+        engine.tick()
+        #expect(channel.types.suffix(2) == ["GET_STATUS", "GET_STATUS"] && events.isEmpty)
+        channel.media(channel.sent.last!.request, playing(next[1], 3, at: 30))
+        try await eventually { events.last == .playing }
+        let passed = [PassedSong(id: "a", ago: 430), PassedSong(id: "n1", ago: 230)]
+        #expect(events == [.passed(passed, heard: 30), .started(next[1].id), .playing])
+    }
+
+    @Test func songsThatWereSkippedAreNotTold() async throws {
+        let (_, next) = try await sleep(60)
+        channel.media(0, playing(next[1], 3, at: 30))
+        try await eventually { events.last == .playing }
+        #expect(events.first == .passed([], heard: 30))
+    }
+
+    @Test(arguments: ["idle", "empty", "closed"])
+    func theQueueCanEndUnseen(way: String) async throws {
+        let (_, next) = try await sleep(3600)
+        engine.look()
+        switch way {
+        case "idle": channel.media(channel.sent.last!.request, ["playerState": "IDLE", "idleReason": "FINISHED"])
+        case "empty": channel.say(["type": "MEDIA_STATUS", "requestId": channel.sent.last!.request, "status": [Any]()], from: "t-s1", .media)
+        default: channel.status(app: nil)
+        }
+        try await eventually { events.last == .finished(next[1].id) }
+        #expect(events.count == 3 && events[1] == .started(next[1].id))
+        guard case .passed(let songs, 0) = events[0] else { Issue.record("\(events)"); return }
+        #expect(songs.map(\.id) == ["a", "n1", "n2"])
+        #expect(losses == (way == "closed" ? [.closed] : []))
+    }
+
+    @Test func aShortNapInTheSameSongIsNothing() async throws {
+        let (one, _) = try await sleep(60)
+        channel.media(0, playing(one, at: 110))
+        try await eventually { events == [.playing] }
+        #expect(engine.position == 110)
+    }
+
     // MARK: Volume
 
     @Test func theVolumeIsSentRarelyAndEndsRight() async throws {

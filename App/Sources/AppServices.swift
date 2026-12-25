@@ -84,7 +84,7 @@ final class AppServices {
         let reporter = PlayReporter(player: player) { session.core }
         keeper = QueueKeeper(player: player, reporter: reporter, library: library) { session.core }
         controls = SystemControls(player: player, artwork: artwork)
-        let cast = CastService(player: player, connection: connection)
+        let cast = CastService(player: player, connection: connection, memory: CastMemory(defaults: defaults))
         self.cast = cast
         let devices = DeviceService(
             session: session, sync: sync, player: player, reporter: reporter, connection: connection)
@@ -289,6 +289,7 @@ final class AppServices {
     /// Call when a library was opened.
     func libraryOpened() async {
         await keeper.restore()
+        cast.resume()
         await transfers.refresh()
         await inbox.refresh()
     }

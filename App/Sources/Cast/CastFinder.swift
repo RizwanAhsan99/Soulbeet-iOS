@@ -36,8 +36,15 @@ final class CastFinder {
     /// The listener did not let the app look around in the local network.
     private(set) var isDenied = false
     @ObservationIgnored private var browser: NWBrowser?
+    @ObservationIgnored private var users = 0
 
+    /// Goes on until everybody who started it has stopped it.
     func start() {
+        users += 1
+        browse()
+    }
+
+    private func browse() {
         guard browser == nil else { return }
         let browser = NWBrowser(for: .bonjourWithTXTRecord(type: "_googlecast._tcp", domain: nil), using: .tcp)
         self.browser = browser
@@ -56,6 +63,11 @@ final class CastFinder {
 
     /// What was found stays, for a page that opens again.
     func stop() {
+        users = max(0, users - 1)
+        if users == 0 { end() }
+    }
+
+    private func end() {
         browser?.cancel()
         browser = nil
     }
@@ -69,7 +81,7 @@ final class CastFinder {
         switch state {
         case .waiting(let error), .failed(let error):
             isDenied = isDenial(error)
-            if case .failed = state { stop() }
+            if case .failed = state { end() }
         case .ready: isDenied = false
         default: break
         }
