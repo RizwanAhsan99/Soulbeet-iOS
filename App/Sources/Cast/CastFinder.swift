@@ -37,6 +37,10 @@ final class CastFinder {
     private(set) var isDenied = false
     @ObservationIgnored private var browser: NWBrowser?
     @ObservationIgnored private var users = 0
+    @ObservationIgnored private let looks: Bool
+
+    /// Without `looks`, it shows only what it is told.
+    init(looks: Bool = true) { self.looks = looks }
 
     /// Goes on until everybody who started it has stopped it.
     func start() {
@@ -45,7 +49,7 @@ final class CastFinder {
     }
 
     private func browse() {
-        guard browser == nil else { return }
+        guard looks, browser == nil else { return }
         let browser = NWBrowser(for: .bonjourWithTXTRecord(type: "_googlecast._tcp", domain: nil), using: .tcp)
         self.browser = browser
         browser.browseResultsChangedHandler = { [weak self] results, _ in

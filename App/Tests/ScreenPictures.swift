@@ -9,6 +9,7 @@ import Testing
 final class Stage {
     let core = FakeCore()
     let engine = FakeEngine()
+    let speaker = FakeCastChannel()
     let services: AppServices
     let account: Account
     private let folder = URL.temporaryDirectory.appending(path: "Stage-\(UUID().uuidString)")
@@ -33,7 +34,8 @@ final class Stage {
                 store: store, cores: FakeCores(core),
                 client: { _ in SignInClient(server: website.url, configuration: StubServer.configuration) },
                 stepLimit: .milliseconds(200)), settings: settings, choices: nil,
-            engine: engine)
+            engine: engine, finder: CastFinder(looks: false),
+            speaker: { [speaker] _ in speaker })
         await services.session.start()
         // A sync that is held never ends.
         if answers.holdsSync { Task { [services] in await services.sync.syncNow() } } else { await services.sync.syncNow() }
@@ -385,6 +387,44 @@ struct ScreenPictures {
         try await page("empty-bar", MainScreen(account: stage.account))
         services.remote.stopControlling()
         #expect(services.shown.queue.current != nil && services.otherDeviceName == nil)
+    }
+
+    /// Google Cast speakers on the Devices page, and the player while one of them plays.
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func speakers(look: Look, size: DynamicTypeSize) async throws {
+        let stage = try await Stage(look: look)
+        let (services, channel) = (stage.services, stage.speaker)
+        func page(_ name: String, _ view: some View = DevicesScreen()) async throws {
+            try await stage.show(view, size: size, most: 8)
+            #expect(try stage.overflow().width <= 0.5, "\(name)")
+            try stage.save("speakers-\(name)-\(look)-\(size)")
+        }
+        let kitchen = CastSpeaker.fake("Kitchen")
+        stage.load(song: 0)
+        services.cast.finder.changed(.waiting(.dns(-65570)))
+        try await page("denied")
+        services.cast.finder.changed(.ready)
+        services.cast.finder.show([kitchen, .fake("The Speaker in the Very Large Living Room Upstairs")])
+        try await page("list")
+        services.cast.move(to: kitchen)
+        try await page("connecting")
+        try await page("connecting-bar", MainScreen(account: stage.account))
+        for _ in 0..<100 where channel.last("LAUNCH") == nil { try await Task.sleep(for: .milliseconds(10)) }
+        channel.status(try #require(channel.last("LAUNCH")).request, level: 0.4)
+        for _ in 0..<100 where services.cast.state != .on(kitchen) { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(services.otherDeviceName == "Kitchen" && services.cast.volume == 0.4)
+        services.player.resume()
+        for _ in 0..<100 where channel.last("QUEUE_LOAD") == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let load = try #require(channel.last("QUEUE_LOAD")), media = try #require(load.items.first?["media"])
+        channel.media(load.request, ["playerState": "PLAYING", "currentTime": 20, "currentItemId": 1, "media": media])
+        for _ in 0..<100 where services.player.state != .playing { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(services.place.line == "Playing on Kitchen")
+        try await page("on")
+        try await page("bar", MainScreen(account: stage.account))
+        try await page("player", NowPlayingScreen(tint: RGB(0x30B0C7)) { _ in }.padding(.top, 12))
+        services.connection.settings.isOfflineOnly = true
+        for _ in 0..<100 where services.cast.state != .none { try await Task.sleep(for: .milliseconds(10)) }
+        try await page("offline")
     }
 
     /// The library, the catalog with every kind of button, and every way to find nothing.

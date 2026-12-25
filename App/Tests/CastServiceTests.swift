@@ -29,6 +29,7 @@ final class CastServiceTests {
         weak var owner: CastServiceTests?
         cast = CastService(
             player: bench.player, connection: bench.connection, memory: CastMemory(defaults: bench.defaults),
+            finder: CastFinder(looks: false),
             open: { _ in
                 let channel = FakeCastChannel()
                 owner?.channels.append(channel)

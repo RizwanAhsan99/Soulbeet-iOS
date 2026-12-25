@@ -17,7 +17,7 @@ final class CastService {
     private(set) var state = State.none
     /// Of the speaker, between 0 and 1.
     private(set) var volume: Double?
-    let finder = CastFinder()
+    let finder: CastFinder
 
     /// The speaker with the music.
     var speaker: CastSpeaker? {
@@ -42,12 +42,14 @@ final class CastService {
 
     init(
         player: PlayerService, connection: Connection, memory: CastMemory = CastMemory(defaults: nil),
+        finder: CastFinder = CastFinder(),
         open: @escaping (CastSpeaker) -> any CastChannel = { $0.open() },
         limits: (answer: Duration, again: Duration, pause: Duration) = (.seconds(10), .seconds(15), .seconds(1))
     ) {
         self.player = player
         self.connection = connection
         self.memory = memory
+        self.finder = finder
         self.open = open
         self.limits = limits
         follow({ connection.settings.isOfflineOnly }) { [weak self] isOn in
@@ -158,6 +160,9 @@ final class CastService {
         state = before
         player.tell("Couldn’t reach \(shortName(speaker.name)). Nothing was changed.")
     }
+
+    /// Another Soulbeet device has the music now.
+    func release() { leave(paused: true) }
 
     /// The music goes on here, or stays paused.
     func moveBack() { leave(paused: false) }

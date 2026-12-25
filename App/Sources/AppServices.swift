@@ -40,7 +40,8 @@ final class AppServices {
 
     init(
         session: SessionService = SessionService(), settings: AppSettings = AppSettings(defaults: .standard),
-        choices defaults: UserDefaults? = .standard, engine: any AudioEngine = QueueEngine()
+        choices defaults: UserDefaults? = .standard, engine: any AudioEngine = QueueEngine(),
+        finder: CastFinder = CastFinder(), speaker: @escaping (CastSpeaker) -> any CastChannel = { $0.open() }
     ) {
         self.session = session
         let connection = Connection(settings: settings)
@@ -84,7 +85,7 @@ final class AppServices {
         let reporter = PlayReporter(player: player) { session.core }
         keeper = QueueKeeper(player: player, reporter: reporter, library: library) { session.core }
         controls = SystemControls(player: player, artwork: artwork)
-        let cast = CastService(player: player, connection: connection, memory: CastMemory(defaults: defaults))
+        let cast = CastService(player: player, connection: connection, memory: CastMemory(defaults: defaults), finder: finder, open: speaker)
         self.cast = cast
         let devices = DeviceService(
             session: session, sync: sync, player: player, reporter: reporter, connection: connection)
@@ -95,6 +96,7 @@ final class AppServices {
         self.mover = mover
         let remote = RemotePlayer(devices: devices, arriving: arriving, mover: mover, player: player, library: library)
         self.remote = remote
+        follow({ remote.device != nil }) { isThere in if isThere { cast.release() } }
         let requests = MusicRequests(
             server: CatalogServer(session: session, connection: connection), connection: connection, owned: { catalog.owned },
             choices: { arriving.turn + remote.starts }

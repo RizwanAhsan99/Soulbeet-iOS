@@ -38,7 +38,11 @@ struct DevicesScreen: View {
         .overlay(alignment: .bottom) { NoticeView() }
         .onChange(of: services.devices.devices, initial: true) { meet() }
         .onChange(of: place.line) { AccessibilityNotification.Announcement("\(place.line). \(place.detail)").post() }
-        .onDisappear { services.mover.closeQuestion() }
+        .onAppear { services.cast.finder.start() }
+        .onDisappear {
+            services.mover.closeQuestion()
+            services.cast.finder.stop()
+        }
         .alert("Rename This iPhone", isPresented: $isRenaming) {
             TextField("Name", text: $newName)
             Button("Save") { rename() }
@@ -107,6 +111,7 @@ struct DevicesScreen: View {
 
     private func icon(_ place: MusicPlace) -> String {
         if place.tone == .warning { return "exclamationmark.triangle" }
+        if place.isSpeaker { return "hifispeaker" }
         return deviceIcon(place.device.flatMap { id in seen.first { $0.deviceId == id }?.platform ?? .web })
     }
 
@@ -128,15 +133,16 @@ struct DevicesScreen: View {
 
     private var ownRow: some View {
         let id = services.devices.ownID
-        let isHere = services.remote.device == nil
+        let isControlling = services.remote.device != nil
+        let isHere = !isControlling && services.cast.speaker == nil
         var own = services.devices.ownMusic()
         own.movedAway = isMovedAway(own: own, listed: services.devices.ownListed)
-        let line = isHere ? services.devices.ownName : deviceLine(musicThere(held: own, movingSong: nil), song: nil)
+        let line = !isControlling ? services.devices.ownName : deviceLine(musicThere(held: own, movingSong: nil), song: nil)
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
                 rowButton(id: id, name: "This iPhone", line: line, icon: "iphone", isChosen: isHere) {
                     // Without control, the other music comes with the menu of its device.
-                    if !isHere { services.mover.move(to: id) }
+                    if isControlling { services.mover.move(to: id) } else if !isHere { services.cast.moveBack() }
                 }
                 menu("This iPhone") {
                     Button("Rename This iPhone", systemImage: "pencil") {
