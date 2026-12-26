@@ -17,9 +17,19 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "0.6.8",
+          "buildVersion": "16",
+          "date": "2026-12-26T03:55:21Z",
+          "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.8/soulbeet-v0.6.8.ipa",
+          "size": 12585969,
+          "sha256": "f9262072e57f7252bb0a1e4fdee47b148e8d454bb46e952f75bc1a6816bbcf79",
+          "minOSVersion": "18.0",
+          "localizedDescription": "• docs: add a README with screenshots in both looks\n• fix(activity): show the tab's count in green in Liquid Glass\n• feat(playback): choose the quality on Wi-Fi and start mobile data at 320 kbps\n• feat(lyrics): search LRCLIB for the lyrics of a song\n• feat(lyrics): keep picked lyrics on the iPhone\n• feat(lyrics): pick lyrics from LRCLIB for songs without any\n• docs: name SideStore and show the green count in the pictures\n• feat(cast): control the speaker with the iPhone's volume buttons"
+        },
+        {
           "version": "0.6.7",
           "buildVersion": "15",
-          "date": "2026-12-25T23:54:54Z",
+          "date": "2026-12-25T23:54:58Z",
           "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.7/soulbeet-v0.6.7.ipa",
           "size": 12477169,
           "sha256": "f6bb9aaed85d26a9d6668b441276d4bcd1b1b84ef17237200ef6c46f2a72dd58",
@@ -63,11 +73,11 @@
           "NSLocalNetworkUsageDescription": "Soulbeet connects to your music server at home and finds speakers on your Wi-Fi."
         }
       },
-      "version": "0.6.7",
-      "versionDate": "2026-12-25T23:54:54Z",
-      "versionDescription": "• Count iPhone downloads on the Activity tab, and tidy the top of Home\n• feat(devices): add AirPlay and Bluetooth speakers\n• ci: leave version commits in the new style out of the release notes\n• feat(cast): find Google Cast speakers and speak their language\n• refactor(player): let the engine hold more than one song ahead\n• feat(cast): play the queue on a Google Cast speaker\n• feat(cast): move the music to a speaker and back\n• feat(cast): pick up the music after locking or closing the app\n• feat(devices): show Google Cast speakers and their volume\n• fix(cast): keep looking for a lost speaker and restart a stopped song\n• fix(cast): stop at the right song after quick skips\n• fix(player): leave songs skipped to their end out of the play counts\n• fix(devices): read the speaker's volume out as a percentage",
-      "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.7/soulbeet-v0.6.7.ipa",
-      "size": 12477169
+      "version": "0.6.8",
+      "versionDate": "2026-12-26T03:55:21Z",
+      "versionDescription": "• docs: add a README with screenshots in both looks\n• fix(activity): show the tab's count in green in Liquid Glass\n• feat(playback): choose the quality on Wi-Fi and start mobile data at 320 kbps\n• feat(lyrics): search LRCLIB for the lyrics of a song\n• feat(lyrics): keep picked lyrics on the iPhone\n• feat(lyrics): pick lyrics from LRCLIB for songs without any\n• docs: name SideStore and show the green count in the pictures\n• feat(cast): control the speaker with the iPhone's volume buttons",
+      "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.8/soulbeet-v0.6.8.ipa",
+      "size": 12585969
     }
   ],
   "news": []
