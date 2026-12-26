@@ -98,10 +98,11 @@ struct SignInForm: View {
         .pageTop(model.server?.url.host() ?? "Sign In", cancel == nil ? .pushed : .sheet) {
             if let cancel { Button("Cancel", action: cancel) }
         }
-        .alert("Pairing Code", isPresented: $isTypingCode) {
+        .question("Pairing Code", isPresented: $isTypingCode) {
             TextField("K7P4-M9X2", text: $code)
                 .textInputAutocapitalization(.characters)
                 .autocorrectionDisabled()
+        } actions: {
             Button("Cancel", role: .cancel) {}
             Button("Sign In") { signIn(.code(code)) }
         } message: {
@@ -172,7 +173,7 @@ private struct WorkButton: View {
 
 extension View {
     fileprivate func signInQuestions(_ model: SignInModel) -> some View {
-        alert(
+        question(
             model.question?.title ?? "",
             isPresented: Binding { model.question != nil } set: { if !$0 { model.question = nil } },
             presenting: model.question

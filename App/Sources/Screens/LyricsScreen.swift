@@ -41,7 +41,7 @@ struct LyricsScreen: View {
             .pinnedAtTop { if let song { header(song) } }
             .pageTop("Lyrics", .sheet) {
                 if services.lyrics.isPicked {
-                    Menu("Lyrics Options", systemImage: "ellipsis") {
+                    ActionMenu("Lyrics Options", systemImage: "ellipsis") {
                         Button("Choose Other Lyrics", systemImage: "magnifyingglass", action: openSearch)
                         Button("Remove Lyrics", systemImage: "trash", role: .destructive) {
                             Task { await services.lyrics.removePicked() }

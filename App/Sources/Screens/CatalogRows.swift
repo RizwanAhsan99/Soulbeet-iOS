@@ -211,7 +211,7 @@ struct MoreButton<Entries: View>: View {
     @ViewBuilder let entries: Entries
 
     var body: some View {
-        SwiftUI.Menu { entries } label: {
+        ActionMenu { entries } label: {
             Image(systemName: "ellipsis").font(.system(size: 17)).foregroundStyle(Palette.textSecondary)
                 .frame(width: 44, height: 44).contentShape(.rect)
         }

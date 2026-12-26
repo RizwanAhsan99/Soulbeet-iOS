@@ -15,7 +15,7 @@ struct DownloadButton: View {
         }
         .accessibilityLabel(progress == nil ? "Download" : "Download of \(name)")
         .accessibilityValue(progress.map(progressText) ?? "")
-        .confirmationDialog(name, isPresented: $isAsking, titleVisibility: .visible) {
+        .options(name, isPresented: $isAsking) {
             if case .incomplete = progress { Button("Try Again") { services.download(target) } }
             Button(progress == .complete ? "Remove Download" : "Stop and Remove Download", role: .destructive) {
                 services.removeDownload(target)

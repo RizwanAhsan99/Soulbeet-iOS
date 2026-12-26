@@ -55,11 +55,10 @@ struct CareScreen: View {
         let care = services.care
         return HStack(spacing: 12) {
             if care.folders.count > 1 {
-                Menu {
-                    Picker("Folder", selection: Binding { care.folder } set: { id in Task { await care.choose(folder: id) } }) {
-                        Text("All My Folders").tag(String?.none)
-                        ForEach(care.folders, id: \.folderId) { Text($0.name).tag(Optional($0.folderId)) }
-                    }
+                ActionMenu {
+                    MenuChoices(
+                        title: "Folder", selection: Binding { care.folder } set: { id in Task { await care.choose(folder: id) } },
+                        options: [(nil, "All My Folders")] + care.folders.map { ($0.folderId, $0.name) })
                 } label: {
                     HStack(spacing: 6) {
                         Text(care.folders.first { $0.folderId == care.folder }?.name ?? "All My Folders").lineLimit(1)
@@ -67,7 +66,7 @@ struct CareScreen: View {
                     }
                     .role(.body, weight: .semibold).foregroundStyle(Palette.text).frame(minHeight: 44).contentShape(.rect)
                 }
-                .accessibilityLabel("Folder")
+                .buttonStyle(.plain).accessibilityLabel("Folder")
             }
             Spacer(minLength: 0)
             Button { Task { await care.scan() } } label: {
@@ -130,7 +129,7 @@ private struct CareGapBox: View {
                 if box.isGood { Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.green).accessibilityHidden(true) }
                 Text(box.title).role(.title).lineLimit(nil).fixedSize(horizontal: false, vertical: true).foregroundStyle(Palette.text).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
-                Menu {
+                ActionMenu {
                     Button("Replace Existing Files…", systemImage: "arrow.triangle.2.circlepath") {
                         replacement = ReplacementReview(
                             server: CareServer(services), folder: care.folder, onStarted: { care.began($0) }, onUnsure: { await care.askForRun() })
@@ -140,7 +139,7 @@ private struct CareGapBox: View {
                     Image(systemName: "ellipsis").font(.system(size: 17)).foregroundStyle(Palette.textSecondary).frame(width: 44, height: 44)
                         .contentShape(.rect)
                 }
-                .accessibilityLabel("More for covers and lyrics")
+                .buttonStyle(.plain).accessibilityLabel("More for covers and lyrics")
             }
             if care.gaps?.isNone != true, care.shownRun?.replacing != true {
                 choice("Album Covers", care.gaps?.covers, "album", Bindable(care).choosesCovers)

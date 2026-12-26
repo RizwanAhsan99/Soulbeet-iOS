@@ -71,10 +71,9 @@ struct HistoryList: View {
                     title: item.title, detail: [item.artist, item.album].filter { !$0.isEmpty }.joined(separator: " · "),
                     state: shareText(item, userID: userID), time: item.createdAt)
             } top: {
-                Picker("Direction", selection: direction) {
-                    ForEach(ShareDirection.allCases, id: \.self) { Text($0.title) }
-                }
-                .pickerStyle(.segmented)
+                SegmentedChoice(
+                    title: "Direction", selection: direction, options: ShareDirection.allCases.map { ($0, $0.title) }
+                )
                 .listRowSeparator(.hidden)
             } footer: {
                 if activity.hasMoreShares {

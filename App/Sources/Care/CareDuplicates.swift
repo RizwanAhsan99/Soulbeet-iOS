@@ -169,9 +169,9 @@ struct DeleteReview: View {
                         .buttonStyle(FilledButton()).disabled(review.isBusy).bottomBar()
                     }
                 }
-                .alert("Remove \(many(going.count, "Copy", "Copies"))?", isPresented: $isAsking) {
-                    Button("Remove", role: .destructive) { Task { await review.remove() } }
+                .question("Remove \(many(going.count, "Copy", "Copies"))?", isPresented: $isAsking) {
                     Button("Cancel", role: .cancel) {}
+                    Button("Remove", role: .destructive) { Task { await review.remove() } }
                 } message: {
                     Text("They are permanently deleted from your server. This can’t be undone.")
                 }

@@ -58,7 +58,7 @@ struct CannotOpenScreen: View {
                     .buttonStyle(.plain).foregroundStyle(Palette.red).frame(minHeight: 44)
             }
         }
-        .alert("Start Over?", isPresented: $isAskingToStartOver) {
+        .question("Start Over?", isPresented: $isAskingToStartOver) {
             Button("Cancel", role: .cancel) {}
             // If this fails, the page above says why.
             Button("Delete and Start Over", role: .destructive) { try? services.session.startOver() }

@@ -43,13 +43,13 @@ private struct PlaylistForms: ViewModifier {
                 case .bring: PlaylistImportScreen(opens: opens)
                 }
             }
-            .alert(
+            .question(
                 "Delete “\(playlists.doomed?.name ?? "")”?",
                 isPresented: Binding { isInFront && playlists.doomed != nil } set: { if !$0, isInFront { playlists.doomed = nil } },
                 presenting: playlists.doomed
             ) { playlist in
-                Button("Delete Playlist", role: .destructive) { services.delete(playlist) }
                 Button("Cancel", role: .cancel) {}
+                Button("Delete Playlist", role: .destructive) { services.delete(playlist) }
             } message: { _ in
                 Text("The songs stay in your library.")
             }
@@ -102,7 +102,7 @@ struct PlaylistDetails: View {
             }
             if playlist == nil {
                 Section {
-                    Toggle("Public Playlist", isOn: $isPublic).tint(Palette.greenSolid)
+                    Switch("Public Playlist", isOn: $isPublic).tint(Palette.greenSolid)
                 } footer: {
                     ListNote("Visible to other listeners on your music server.")
                 }

@@ -75,10 +75,7 @@ struct SpeakerRows: View {
     private func slider(_ volume: Double, _ speaker: CastSpeaker) -> some View {
         HStack(spacing: 12) {
             Image(systemName: "speaker.fill").frame(width: 44)
-            Slider(value: Binding { volume } set: { services.cast.setVolume($0) }, in: 0...1) {
-                Text("Volume of \(speaker.name)")
-            }
-            .tint(Palette.green)
+            LevelSlider(value: Binding { volume } set: { services.cast.setVolume($0) })
             Image(systemName: "speaker.wave.3.fill")
         }
         .font(.system(size: 14)).foregroundStyle(Palette.textSecondary)

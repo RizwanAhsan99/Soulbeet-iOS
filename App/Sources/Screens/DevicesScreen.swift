@@ -43,10 +43,11 @@ struct DevicesScreen: View {
             services.mover.closeQuestion()
             services.cast.finder.stop()
         }
-        .alert("Rename This iPhone", isPresented: $isRenaming) {
+        .question("Rename This iPhone", isPresented: $isRenaming) {
             TextField("Name", text: $newName)
-            Button("Save") { rename() }
+        } actions: {
             Button("Cancel", role: .cancel) {}
+            Button("Save") { rename() }
         } message: {
             Text("Your other devices show this name.")
         }
@@ -217,7 +218,7 @@ struct DevicesScreen: View {
     }
 
     private func menu(_ name: String, @ViewBuilder _ actions: () -> some View) -> some View {
-        Menu(content: actions) {
+        ActionMenu(entries: actions) {
             Image(systemName: "ellipsis").font(.system(size: 17)).foregroundStyle(Palette.textSecondary)
                 .frame(width: 52, height: 48).contentShape(.rect)
         }

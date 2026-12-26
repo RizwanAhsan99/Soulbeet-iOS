@@ -103,7 +103,7 @@ struct PlaylistsList: View {
             if isArranging {
                 Button("Done") { arrange(false) }
             } else {
-                Menu("More", systemImage: "ellipsis") {
+                ActionMenu("More", systemImage: "ellipsis") {
                     newButton
                     importButton
                     if canArrange { arrangeButton }
@@ -129,7 +129,7 @@ struct PlaylistsList: View {
                         detail: songCount(Int(playlist.songCount)), side: 52, isPinned: isPinned)
                 }
                 .swipeActions(edge: .leading) { pinButton(playlist.id, isPinned: isPinned).tint(Palette.surfaceHighest) }
-                .contextMenu {
+                .holdMenu {
                     if !isArranging {
                         pinButton(playlist.id, isPinned: isPinned)
                         if isPinned, canArrange { arrangeButton }
@@ -293,7 +293,7 @@ extension View {
     /// In the bar at the top.
     fileprivate func queueMenu(_ songs: [FfiTrack], name: String, sorted list: SortedList? = nil, of playlist: FfiPlaylist? = nil) -> some View {
         pageActions {
-            Menu("More", systemImage: "ellipsis") {
+            ActionMenu("More", systemImage: "ellipsis") {
                 if !songs.isEmpty {
                     QueueActions(songs: songs)
                     AddToPlaylistButton(songs: songs, name: name)
