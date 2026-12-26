@@ -88,6 +88,7 @@ final class DeviceService {
         player.observe { [weak self] in self?.received($0) }
         // Hearts and ratings of the song.
         follow({ [weak self] in self?.player.currentSong }) { [weak self] _ in self?.report() }
+        follow({ [weak self] in self?.player.hasEndless }) { [weak self] _ in self?.report() }
         follow({ connection.settings.isOfflineOnly }) { [weak self] _ in self?.update() }
         follow({ connection.isOnline }) { [weak self] isOnline in
             if isOnline, let self, reach != .connected { retry() }
@@ -301,8 +302,9 @@ final class DeviceService {
             if let row = connectRowToRemove(queue: entries.map(\.songID), index: index, songId: song) {
                 player.remove(entries[Int(row)].id)
             }
-        // iOS lets no app change the volume, and this app has no Endless.
-        case .setVolume, .setMute, .setEndless: break
+        case .setEndless(let on): player.setEndless(on)
+        // iOS lets no app change the volume.
+        case .setVolume, .setMute: break
         case .loadQueue, .transferPlayback, .enqueueNext, .enqueueLast, .replaceUpcoming: onMusic(command, sender)
         }
         // Whoever asked shows what they asked for until they hear what became of it.
@@ -324,6 +326,7 @@ final class DeviceService {
         playbackReport(
             queue: player.queue, songs: player.songs, position: player.exactPosition, duration: player.duration,
             isPlaying: player.isActive, volume: AVAudioSession.sharedInstance().outputVolume,
+            isEndless: player.hasEndless,
             play: reporter.counter.snapshot, receipt: nil, now: .now)
     }
 

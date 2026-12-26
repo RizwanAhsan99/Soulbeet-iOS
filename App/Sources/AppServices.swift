@@ -16,12 +16,20 @@ final class AppServices {
     let artwork: ArtworkStore
     let downloads: DownloadService
     let player: PlayerService
+    let endlessSettings: EndlessSettings
+    let endless: Endless
+    private var radio: Radio?
+    let moods: MoodStore
+    /// Whose details the page in front shows.
+    var openedSong: OpenedSong?
     private let soundDetails: SoundDetailsFinder
     let edits: EditService
+    let deleting: Deleting
     let playlists: PlaylistEditor
     let importer: PlaylistImporter
     let care: CareStore
     let discoveryPlays: DiscoveryPlays
+    let mixSettings: MixSettings
     let recorder: ListenRecorder
     let transfers: TransferStore
     let inbox: Inbox
@@ -71,6 +79,7 @@ final class AppServices {
         library = LibraryStore(choices: choices) { session.core }
         artwork = ArtworkStore { session.core }
         discoveryPlays = DiscoveryPlays { session.core }
+        mixSettings = MixSettings(connection: connection) { session.core }
         let transfers = TransferStore { session.core }
         self.transfers = transfers
         let inbox = Inbox(connection: connection) { session.core }
@@ -86,6 +95,11 @@ final class AppServices {
         let downloads = DownloadService(session: session, connection: connection, library: library)
         self.downloads = downloads
         player = PlayerService(session: session, sync: sync, library: library, connection: connection, engine: engine)
+        let endlessSettings = EndlessSettings { session.core }
+        self.endlessSettings = endlessSettings
+        endless = Endless(player: player, library: library, choices: { endlessSettings.now }) { session.core }
+        player.isEndlessOn = { endlessSettings.now.enabled }
+        player.switchEndless = { on in endlessSettings.change { $0.enabled = on } }
         let soundDetails = SoundDetailsFinder(configuration: network, file: { storage.fileURL(for: $0) })
         self.soundDetails = soundDetails
         // Only once it plays, so that the song never waits for this.
@@ -94,6 +108,9 @@ final class AppServices {
         }
         edits = EditService(library: library, tell: { [player] in player.tell($0) }) { session.core }
         let writer = ServerWriter(session: session, connection: connection)
+        deleting = Deleting(
+            server: DeleteServer(reader: reader, writer: writer), library: library, edits: edits, connection: connection,
+            tell: { [player] in player.tell($0) }, sync: { await sync.syncNow() })
         care = CareStore(server: CareServer(reader: reader, writer: writer))
         let playlistServer = PlaylistServer(writer: writer)
         importer = PlaylistImporter(
@@ -152,6 +169,9 @@ final class AppServices {
             choices: { arriving.turn + remote.starts }
         ) { session.core }
         self.requests = requests
+        moods = MoodStore(
+            server: MoodServer(reader: reader, writer: writer), library: library, connection: connection,
+            choices: { arriving.turn + remote.starts }, tell: { [player] in player.tell($0) })
         let picks = SourcePicks { session.core }
         self.picks = picks
         let direct = DirectSearch { session.core }
@@ -164,6 +184,11 @@ final class AppServices {
         sync.onAlbumNews = { requests.received($0) }
         requests.tell = { [player] in player.tell($0) }
         playlists.onDeleted = { [weak self] in self?.playlistDeleted($0) }
+        moods.onPlay = { [weak self] in self?.play($0) }
+        radio = Radio(
+            library: library, choices: { arriving.turn + remote.starts }, tell: { [player] in player.tell($0) },
+            play: { [weak self] in self?.play(radio: $1, from: $0) }
+        ) { session.core }
         requests.play = { [weak self] song in
             self?.library.changed()
             self?.play([song])
@@ -179,6 +204,7 @@ final class AppServices {
             await sync.syncNow()
             await catalog.refreshOwned()
         }
+        deleting.onDeleted = { [weak self] in self?.deleted($0, $1) }
         edits.onDropped = { [player] id in
             player.forget(id)
             remote.forget(id)
@@ -186,7 +212,7 @@ final class AppServices {
         }
         player.isDownloaded = { downloads.songIDs.contains($0) }
         follow({ connection.isOnline }) { isOnline in if isOnline { sync.syncSoon() } }
-        session.beforeClosing = { [keeper, edits, recorder, playlists, importer, care, library] in
+        session.beforeClosing = { [weak self, radio, keeper, edits, deleting, recorder, playlists, importer, care, library, endless, moods, mixSettings] in
             cast.close()
             remote.close()
             await devices.close()
@@ -205,11 +231,19 @@ final class AppServices {
             requests.close()
             picks.close()
             direct.close()
+            radio?.close()
+            moods.close()
+            mixSettings.close()
+            self?.openedSong = nil
             // The last changes can still go out, and the next account must be able to sign in.
             if connection.settings.isOfflineOnly { sync.setOfflineOnly(false) }
             await edits.close()
+            await deleting.close()
             downloads.stop()
             await keeper.close()
+            // Only now, so that the saved queue keeps its songs.
+            endless.close()
+            endlessSettings.close()
             // Closing stopped the music, which records and sends the last place.
             await recorder.finishWriting()
         }
@@ -256,6 +290,36 @@ final class AppServices {
         arriving.musicChosen()
         mover.forget()
         Task { await player.play(songs, at: index, shuffled: shuffled, source: source, from: seconds) }
+    }
+
+    /// The server only knows the files of its own library, and a new song is still outside of it.
+    func offersDetails(of song: FfiTrack) -> Bool { edits.pick(for: song) == nil && !remote.isUnknown(song.id) }
+    func offersDelete(of song: FfiTrack) -> Bool { deleting.isPossible && deleting.isOffered(for: song) && !remote.isUnknown(song.id) }
+    func openDetails(of song: FfiTrack) { openedSong = OpenedSong(id: song.id) }
+
+    private func deleted(_ target: Deleting.Target, _ songIDs: [String]) {
+        for id in songIDs {
+            player.forget(id)
+            remote.forget(id)
+        }
+        var pins = songIDs.map { FfiPinTarget.track(id: $0) }
+        if case .album(let album) = target, library.hiddenAlbums.contains(album.id) { pins.append(.album(id: album.id)) }
+        for pin in pins where downloads.collections[pin] != nil { removeDownload(pin) }
+    }
+
+    /// Without songs, there is nothing to choose from.
+    var offersMoods: Bool { hasSongs && moods.isOffered }
+
+    func startRadio(from song: FfiTrack) { radio?.start(from: .song(song)) }
+    func startRadio(from artist: FfiArtist) { radio?.start(from: .artist(artist.name)) }
+
+    private func play(radio songs: [FfiTrack], from seed: Radio.Seed) {
+        guard remote.device == nil, case .song(let song) = seed, player.currentSong?.id == song.id else { return play(songs) }
+        // The song goes on, and only what follows is new.
+        let following = songs.dropFirst().filter { !isOutOfReach($0) }
+        guard !following.isEmpty else { return player.tell("These songs are not on your iPhone.") }
+        player.replaceUpcoming(following)
+        player.resume()
     }
 
     func add(_ songs: [FfiTrack], asNext: Bool) {
@@ -368,6 +432,7 @@ final class AppServices {
         keeper.save()
         Task { await recorder.flush() }
         Task { await edits.sendDrop() }
+        Task { await deleting.send() }
     }
 
     /// Call when a library was opened.
@@ -387,5 +452,7 @@ final class AppServices {
         await catalog.refreshOwned()
         await player.libraryChanged()
         remote.libraryChanged()
+        // Another device may have changed it, and changes from here may still wait.
+        Task { await endlessSettings.load(replay: true) }
     }
 }

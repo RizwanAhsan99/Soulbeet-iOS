@@ -127,7 +127,7 @@ final class EditService {
     }
 
     /// Whether one star deletes a library song. Nil when nobody could tell in time.
-    private func oneStarRule() async -> Bool? {
+    func oneStarRule() async -> Bool? {
         guard let core = core() else { return nil }
         if let rule = core.oneStarDeletion() { return rule }
         await within(answerLimit) { _ = try await core.refreshOneStarDeletion() }
@@ -142,10 +142,17 @@ final class EditService {
         if outcome == .failed, hearts[song.id] == on { hearts[song.id] = nil }
     }
 
-    private func saveRating(_ song: FfiTrack, _ stars: Int) async {
+    @discardableResult private func saveRating(_ song: FfiTrack, _ stars: Int) async -> Outcome {
         ratings[song.id] = stars
         let outcome = await change(song) { .rate(songId: song.id, rating: UInt8(stars), discoveryTrackId: $0) }
         if outcome == .failed, ratings[song.id] == stars { ratings[song.id] = nil }
+        return outcome
+    }
+
+    /// Out of the listener's mixes, while the file stays for others. Whoever calls this has asked already.
+    func hide(_ song: FfiTrack) async {
+        if isHearted(song) { await saveHeart(song, false) }
+        if await saveRating(song, 1) == .saved { tell("“\(song.title)” is hidden from your mixes.") }
     }
 
     // MARK: Discovery songs

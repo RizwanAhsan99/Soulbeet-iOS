@@ -28,6 +28,8 @@ struct EngineSong: CustomStringConvertible, CustomReflectable {
     let song: FfiTrack
     /// In the queue.
     let place: Int
+    /// Up to 1, to balance loud songs.
+    var volume: Float = 1
 
     var description: String { "EngineSong(\(song.id))" }
     var customMirror: Mirror { Mirror(self, children: []) }
@@ -56,6 +58,8 @@ protocol AudioEngine: AnyObject {
     func pause()
     func seek(to seconds: Double)
     func stop()
+    /// Of a song that it holds.
+    func setVolume(_ volume: Float, of id: UUID)
 }
 
 @MainActor
@@ -63,6 +67,7 @@ final class QueueEngine: AudioEngine {
     private struct Song {
         let item: AVPlayerItem
         let id: UUID
+        var volume: Float
         var watch: NSKeyValueObservation?
     }
 
@@ -76,6 +81,13 @@ final class QueueEngine: AudioEngine {
     private var notifications: [any NSObjectProtocol] = []
     private let storage: DownloadStorage
     let ahead = 1
+    #if targetEnvironment(simulator)
+        private let loudest: Float = 0.1
+    #else
+        private let loudest: Float = 1
+    #endif
+    /// Of the song that plays, up to 1.
+    var volume: Float { player.volume / loudest }
 
     init(storage: DownloadStorage = CoreStore().storage) {
         self.storage = storage
@@ -94,34 +106,35 @@ final class QueueEngine: AudioEngine {
     }
 
     func load(_ song: EngineSong, at seconds: Double) throws {
-        load(try makeAsset(song.source, storage: storage), id: song.id, at: seconds)
+        load(try makeAsset(song.source, storage: storage), id: song.id, at: seconds, volume: song.volume)
     }
 
     func setUpcoming(_ songs: [EngineSong]) throws {
         guard let song = songs.first else { return setNext(nil, id: nil) }
         guard song.id != next?.id else { return }
         setNext(nil, id: nil)
-        setNext(try makeAsset(song.source, storage: storage), id: song.id)
+        setNext(try makeAsset(song.source, storage: storage), id: song.id, volume: song.volume)
     }
 
-    func load(_ asset: AVURLAsset, id: UUID, at seconds: Double) {
+    func load(_ asset: AVURLAsset, id: UUID, at seconds: Double, volume: Float = 1) {
         clear()
-        let song = song(asset, id)
+        let song = song(asset, id, volume)
         // Before the song is ready, iOS accepts a seek only without a completion handler.
         if seconds > 0 {
             song.item.seek(to: time(seconds), toleranceBefore: .zero, toleranceAfter: .zero, completionHandler: nil)
         }
         current = song
+        applyVolume()
         player.insert(song.item, after: nil)
     }
 
-    func setNext(_ asset: AVURLAsset?, id: UUID?) {
+    func setNext(_ asset: AVURLAsset?, id: UUID?, volume: Float = 1) {
         if let old = next {
             next = nil
             player.remove(old.item)
         }
         guard let asset, let id, let current else { return }
-        let song = song(asset, id)
+        let song = song(asset, id, volume)
         guard player.canInsert(song.item, after: current.item) else { return }
         next = song
         player.insert(song.item, after: current.item)
@@ -131,8 +144,17 @@ final class QueueEngine: AudioEngine {
         guard let new = next else { return }
         current = new
         next = nil
+        applyVolume()
         player.advanceToNextItem()
     }
+
+    func setVolume(_ volume: Float, of id: UUID) {
+        if current?.id == id { current?.volume = volume }
+        if next?.id == id { next?.volume = volume }
+        applyVolume()
+    }
+
+    private func applyVolume() { if let current { player.volume = current.volume * loudest } }
 
     func play() {
         let audio = AVAudioSession.sharedInstance()
@@ -178,9 +200,9 @@ final class QueueEngine: AudioEngine {
 
     private func time(_ seconds: Double) -> CMTime { CMTime(seconds: seconds, preferredTimescale: 600) }
 
-    private func song(_ asset: AVURLAsset, _ id: UUID) -> Song {
+    private func song(_ asset: AVURLAsset, _ id: UUID, _ volume: Float) -> Song {
         let item = AVPlayerItem(asset: asset)
-        var song = Song(item: item, id: id)
+        var song = Song(item: item, id: id, volume: volume)
         song.watch = item.observe(\.status) { [weak self] item, _ in
             guard item.status == .failed else { return }
             DispatchQueue.main.async { self?.failed(id) }
@@ -193,9 +215,7 @@ final class QueueEngine: AudioEngine {
     }
 
     private func watchPlayer() {
-        #if targetEnvironment(simulator)
-            player.volume = 0.1
-        #endif
+        player.volume = loudest
         watches = [
             player.observe(\.timeControlStatus) { [weak self] _, _ in
                 DispatchQueue.main.async { self?.statusChanged() }
@@ -225,6 +245,7 @@ final class QueueEngine: AudioEngine {
         if let new = next, player.currentItem === new.item {
             current = new
             next = nil
+            applyVolume()
             onEvent?(.started(new.id))
         }
         // From one song to the next, the player can keep its status and not report it again.

@@ -8,6 +8,18 @@ struct OpenedSong: Identifiable {
 extension View {
     /// Shows a song's details. After a change, Care and the library look again.
     func songDetails(_ song: Binding<OpenedSong?>) -> some View { modifier(SongDetailsSheet(song: song)) }
+
+    /// For the menus of songs. Only the page in front can show a sheet.
+    func songDetails(isInFront: Bool = true) -> some View { modifier(DetailsFromMenus(isInFront: isInFront)) }
+}
+
+private struct DetailsFromMenus: ViewModifier {
+    let isInFront: Bool
+    @Environment(AppServices.self) private var services
+
+    func body(content: Content) -> some View {
+        content.songDetails(Binding { isInFront ? services.openedSong : nil } set: { if isInFront { services.openedSong = $0 } })
+    }
 }
 
 private struct SongDetailsSheet: ViewModifier {
@@ -19,9 +31,9 @@ private struct SongDetailsSheet: ViewModifier {
             SongDetailsScreen(
                 details: SongDetails(songID: song.id, server: CareServer(services)) {
                     Task {
-                        async let scan: Void = services.care.scan()
                         async let sync: Void = services.sync.syncNow()
-                        _ = await (scan, sync)
+                        if services.care.hasLooked { await services.care.scan() }
+                        await sync
                     }
                 })
         }

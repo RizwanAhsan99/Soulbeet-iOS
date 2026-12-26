@@ -51,8 +51,12 @@ final class CareStore {
 
     // MARK: Looking
 
+    /// Whether the listener opened Care since the start.
+    @ObservationIgnored private(set) var hasLooked = false
+
     /// Three questions that do not wait for each other.
     func scan() async {
+        hasLooked = true
         turn += 1
         let turn = turn
         isScanning = true
@@ -199,6 +203,7 @@ final class CareStore {
         account += 1
         (audit, duplicates, lowQuality) = (.init(), .init(), .init())
         (isScanning, isStarting, isStopping) = (false, false, false)
+        hasLooked = false
         (folders, folder, run, refused, seen) = ([], nil, nil, nil, [])
         (choosesCovers, choosesLyrics) = (true, true)
     }

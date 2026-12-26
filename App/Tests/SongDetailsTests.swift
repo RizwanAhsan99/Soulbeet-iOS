@@ -183,4 +183,36 @@ struct SongDetailsTests {
         await details.load()
         #expect(details.song != nil && details.problem == nil)
     }
+
+    // MARK: From every song
+
+    @Test func detailsAreOfferedForLibrarySongs() async throws {
+        let stage = try await Stage()
+        await stage.services.edits.refresh()
+        let songs = stage.core.answers.songs
+        let new = try #require(songs.first { stage.services.edits.pick(for: $0) != nil })
+        let old = try #require(songs.first { !$0.isDiscovery })
+        #expect(stage.services.offersDetails(of: old) && !stage.services.offersDetails(of: new))
+        stage.services.openDetails(of: old)
+        #expect(stage.services.openedSong?.id == old.id)
+    }
+
+    @Test func aSavedChangeReachesThePlayer() async throws {
+        let stage = try await Stage()
+        await stage.services.player.play([stage.core.answers.songs[1]], at: 0, shuffled: false)
+        stage.core.answers.songs[1].title = "A New Title"
+        await stage.services.sync.syncNow()
+        await stage.services.libraryChanged()
+        #expect(stage.services.player.currentSong?.title == "A New Title")
+    }
+
+    /// Care looks through the whole library, which takes long.
+    @Test func onlyAnOpenedCareLooksAgain() async throws {
+        let stage = try await Stage()
+        #expect(!stage.services.care.hasLooked)
+        await stage.services.care.scan()
+        #expect(stage.services.care.hasLooked)
+        stage.services.care.close()
+        #expect(!stage.services.care.hasLooked)
+    }
 }

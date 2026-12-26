@@ -20,7 +20,12 @@ final class PlayerService {
         case queue
     }
 
-    private(set) var queue = PlayQueue()
+    private(set) var queue = PlayQueue() {
+        didSet {
+            // Undo would take back the newer change as well.
+            if beforeClearing != nil, queue.entries != oldValue.entries || queue.isShuffled != oldValue.isShuffled { beforeClearing = nil }
+        }
+    }
     private(set) var state = State.stopped {
         didSet {
             if sync.isPlaying != isActive { sync.isPlaying = isActive }
@@ -42,6 +47,12 @@ final class PlayerService {
     private var needsFiles: Bool { isOffline && !isElsewhere }
     /// The songs of the queue.
     private(set) var songs: [String: FfiTrack] = [:]
+    /// Counts the queues. Songs that were looked up for an older one do not belong in this one.
+    private(set) var generation = 0
+    /// Looks for more songs when nothing follows. Nil when nobody can, or true when the queue goes on.
+    @ObservationIgnored var askForMore: () -> Task<Bool, Never>? = { nil }
+    @ObservationIgnored var isEndlessOn: () -> Bool = { false }
+    @ObservationIgnored var switchEndless: (Bool) -> Void = { _ in }
     /// Nil for albums and other lists.
     private(set) var source: PlaylistSource?
 
@@ -63,6 +74,8 @@ final class PlayerService {
     private var wantsToPlay = false
     private var failuresInARow = 0
     private var hidingNotice: Task<Void, Never>?
+    private var beforeClearing: PlayQueue?
+    private var undoTimer: Task<Void, Never>?
     private var stall: Task<Void, Never>?
     /// Songs that ended while the app slept, right before the next one begins.
     @ObservationIgnored var onPassed: ([PassedSong], Double) -> Void = { _, _ in }
@@ -78,10 +91,11 @@ final class PlayerService {
     /// The music does not come out of this iPhone.
     private(set) var isElsewhere = false
     private let stallLimit: Duration
+    private let undoTime: Duration
 
     init(
         session: SessionService, sync: SyncService, library: LibraryStore, connection: Connection,
-        engine: any AudioEngine = QueueEngine(), stallLimit: Duration = .seconds(8)
+        engine: any AudioEngine = QueueEngine(), stallLimit: Duration = .seconds(8), undoTime: Duration = .seconds(5)
     ) {
         self.session = session
         self.sync = sync
@@ -90,8 +104,10 @@ final class PlayerService {
         self.engine = engine
         home = engine
         self.stallLimit = stallLimit
+        self.undoTime = undoTime
         engine.onEvent = { [weak self] in self?.received($0) }
         follow({ [weak self] in self?.isOffline }) { [weak self] _ in self?.prepareNext() }
+        follow({ connection.settings.balance }) { [weak self] _ in self?.balanceVolume() }
         follow({ connection.settings.isOfflineOnly }) { [weak self] isOn in if isOn { self?.leaveStream() } }
         follow({ [weak self] in self?.library.hidden }) { [weak self] _ in self?.passOverHidden() }
         follow({ [weak self] in self?.library.version }) { [weak self] _ in Task { await self?.refreshSongs() } }
@@ -122,7 +138,7 @@ final class PlayerService {
         return (heard.song, source)
     }
 
-    private func canPlay(_ id: String) -> Bool { !library.hidden.contains(id) && (!needsFiles || isDownloaded(id)) }
+    func canPlay(_ id: String) -> Bool { !library.hidden.contains(id) && (!needsFiles || isDownloaded(id)) }
     private func isHere(_ id: String) -> Bool { !library.hidden.contains(id) && isDownloaded(id) }
 
     func observe(_ action: @escaping (Change) -> Void) { observers.append(action) }
@@ -146,6 +162,7 @@ final class PlayerService {
         _ new: [FfiTrack], at index: Int, shuffled: Bool, source: PlaylistSource? = nil, from seconds: Double = 0
     ) async {
         guard !new.isEmpty else { return }
+        generation += 1
         songs = Dictionary(new.map { ($0.id, $0) }) { first, _ in first }
         let repeatMode = queue.repeatMode
         queue.start(new.map(\.id), at: index, shuffled: shuffled, where: canPlay)
@@ -160,6 +177,7 @@ final class PlayerService {
     /// Brings back a saved queue, unless something plays already.
     func restore(_ saved: PlayQueue, songs: [FfiTrack], position: Double, source: PlaylistSource? = nil) {
         guard queue.current == nil else { return }
+        generation += 1
         let repeatMode = queue.repeatMode
         queue = saved
         queue.repeatMode = repeatMode
@@ -173,6 +191,7 @@ final class PlayerService {
     /// Music from another device. It takes the place of whatever is in the queue.
     func load(_ new: PlayQueue, songs: [FfiTrack], position: Double, isPlaying: Bool) {
         guard new.current != nil else { return }
+        generation += 1
         stopPlaying()
         wasStoppedBySystem = false
         queue = new
@@ -218,14 +237,23 @@ final class PlayerService {
 
     func next() {
         guard queue.current != nil else { return }
-        guard let entry = queue.advance(isAutomatic: false, where: canPlay) else { return end(isAutomatic: false) }
-        moved(to: entry)
+        guard let entry = queue.advance(isAutomatic: false, where: canPlay) else { return runOut(isAutomatic: false) }
+        play(entry)
     }
 
     /// Restarts the song first, as most players do.
     func previous() {
         guard queue.current != nil else { return }
-        if position <= 3, let entry = queue.goBack(where: canPlay) { moved(to: entry) } else { seek(to: 0) }
+        if position <= 3, let entry = queue.goBack(where: canPlay) { return play(entry) }
+        seek(to: 0)
+        resume()
+    }
+
+    /// Whoever asks for another song wants to hear it, also after a pause.
+    private func play(_ entry: PlayQueue.Entry) {
+        wasStoppedBySystem = false
+        wantsToPlay = true
+        moved(to: entry)
     }
 
     func jump(to id: UUID) {
@@ -261,8 +289,63 @@ final class PlayerService {
         queueChanged()
     }
 
-    func move(fromOffsets source: IndexSet, toOffset target: Int) {
-        queue.move(fromOffsets: source, toOffset: target)
+    /// How many songs Undo brings back after `clearNext`.
+    var cleared: Int? { beforeClearing.map { $0.entries.count - queue.entries.count } }
+
+    /// Keeps the song that plays and the ones before it.
+    func clearNext() {
+        let before = queue
+        guard let index = before.currentIndex, index + 1 < before.entries.count else { return }
+        queue.replaceUpcoming([])
+        beforeClearing = before
+        queueChanged()
+        undoTimer?.cancel()
+        undoTimer = Task {
+            do { try await Task.sleep(for: undoTime) } catch { return }
+            beforeClearing = nil
+        }
+    }
+
+    /// The song that plays now goes on.
+    func undoClear() {
+        guard var before = beforeClearing, let playing = queue.current else { return }
+        undoTimer?.cancel()
+        before.jump(to: playing.id)
+        before.repeatMode = queue.repeatMode
+        beforeClearing = nil
+        queue = before
+        queueChanged()
+    }
+
+    /// In playing order.
+    var queuedSongs: [FfiTrack] { queue.entries.compactMap { songs[$0.songID] } }
+
+    /// Whether more songs follow by themselves than so many.
+    func hasMoreLeft(than most: Int) -> Bool {
+        guard let index = queue.currentIndex else { return false }
+        var count = 0
+        for entry in queue.entries[(index + 1)...] where canPlay(entry.songID) {
+            count += 1
+            if count > most { return true }
+        }
+        return false
+    }
+
+    func addEndless(_ new: [(song: FfiTrack, reason: String)]) {
+        guard !new.isEmpty, queue.current != nil else { return }
+        songs.merge(new.map { ($0.song.id, $0.song) }) { $1 }
+        queue.appendEndless(new.map { ($0.song.id, $0.reason) })
+        queueChanged()
+    }
+
+    func removeEndless() {
+        guard queue.endlessStart < queue.entries.count else { return }
+        queue.removeEndless()
+        queueChanged()
+    }
+
+    func move(fromOffsets source: IndexSet, toOffset target: Int, claims: Bool) {
+        queue.move(fromOffsets: source, toOffset: target, claims: claims)
         queueChanged()
     }
 
@@ -340,6 +423,7 @@ final class PlayerService {
 
     /// Stops and forgets everything.
     func close() {
+        generation += 1
         turn += 1
         upcomingTurn += 1
         current = nil
@@ -480,7 +564,27 @@ final class PlayerService {
     }
 
     private func engineSong(_ attempt: Attempt, _ source: FfiPlaybackSource, at place: Int?) -> EngineSong? {
-        songs[attempt.entry.songID].map { EngineSong(id: attempt.id, source: source, song: $0, place: place ?? 0) }
+        songs[attempt.entry.songID].map {
+            EngineSong(id: attempt.id, source: source, song: $0, place: place ?? 0, volume: volume(of: $0, attempt.entry))
+        }
+    }
+
+    private func volume(of song: FfiTrack, _ entry: PlayQueue.Entry) -> Float {
+        Soulbeet.volume(of: song, connection.settings.balance, isAlbum: queue.isAlbum(entry) { songs[$0]?.albumId })
+    }
+
+    /// The setting has changed.
+    private func balanceVolume() {
+        func balanced(_ attempt: Attempt) -> Attempt {
+            guard var song = attempt.song else { return attempt }
+            song.volume = volume(of: song.song, attempt.entry)
+            var new = attempt
+            new.song = song
+            return new
+        }
+        current = current.map(balanced)
+        upcoming = upcoming.map(balanced)
+        for song in ([current] + upcoming).compactMap({ $0?.song }) { engine.setVolume(song.volume, of: song.id) }
     }
 
     private func source(for entry: PlayQueue.Entry, isFallback: Bool) async throws -> FfiPlaybackSource {
@@ -584,7 +688,7 @@ final class PlayerService {
         case .finished(let id):
             // With a prepared song, `started` follows.
             guard id == current?.id, upcoming.isEmpty else { return }
-            guard queue.advance(isAutomatic: true, where: canPlay) != nil else { return end(isAutomatic: true) }
+            guard queue.advance(isAutomatic: true, where: canPlay) != nil else { return runOut(isAutomatic: true) }
             newPlay()
             state = .loading
             Task { await start() }
@@ -693,6 +797,27 @@ final class PlayerService {
         wantsToPlay = false
         engine.pause()
         state = .paused
+    }
+
+    /// Nothing follows, but more songs may be on their way.
+    private func runOut(isAutomatic: Bool) {
+        guard let more = askForMore() else { return end(isAutomatic: isAutomatic) }
+        turn += 1
+        upcomingTurn += 1
+        let turn = turn
+        current = nil
+        upcoming = []
+        engine.pause()
+        wasStoppedBySystem = false
+        wantsToPlay = true
+        state = .loading
+        Task {
+            let isMore = await more.value
+            guard turn == self.turn else { return }
+            guard isMore, queue.advance(isAutomatic: isAutomatic, where: canPlay) != nil else { return end(isAutomatic: isAutomatic) }
+            newPlay()
+            await start()
+        }
     }
 
     /// Back to the first song, paused. When only the connection is missing, it waits at the next one.

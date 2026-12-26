@@ -37,6 +37,7 @@ struct AlbumsList: View {
 
 struct ArtistRow: View {
     let artist: FfiArtist
+    @Environment(AppServices.self) private var services
 
     var body: some View {
         NavigationLink(value: Route.artist(id: artist.id)) {
@@ -45,6 +46,7 @@ struct ArtistRow: View {
                 Text(artist.name).role(.body).foregroundStyle(Palette.text)
             }
         }
+        .holdMenu { StartRadioButton { services.startRadio(from: artist) } }
     }
 }
 
@@ -291,7 +293,9 @@ private struct ListLength: View {
 
 extension View {
     /// In the bar at the top.
-    fileprivate func queueMenu(_ songs: [FfiTrack], name: String, sorted list: SortedList? = nil, of playlist: FfiPlaylist? = nil) -> some View {
+    fileprivate func queueMenu(
+        _ songs: [FfiTrack], name: String, sorted list: SortedList? = nil, of playlist: FfiPlaylist? = nil, delete: (() -> Void)? = nil
+    ) -> some View {
         pageActions {
             ActionMenu("More", systemImage: "ellipsis") {
                 if !songs.isEmpty {
@@ -300,6 +304,7 @@ extension View {
                     if let list { SortOptions(list: list) }
                 }
                 PlaylistActions(playlist: playlist)
+                if let delete { DeleteButton(ask: delete) }
             }
         }
     }
@@ -358,7 +363,9 @@ struct AlbumScreen: View {
                         }
                     }
                 }
-                .queueMenu(found.songs, name: found.album.name)
+                .queueMenu(
+                    found.songs, name: found.album.name,
+                    delete: services.deleting.isPossible ? { services.deleting.ask(found.album) } : nil)
             }
         }
         .pageTop("")
@@ -382,6 +389,11 @@ struct ArtistScreen: View {
         ) { found in
             if let found {
                 AlbumGrid(albums: found.albums).onAppear { name = found.artist.name }
+                    .pageActions {
+                        ActionMenu("More", systemImage: "ellipsis") {
+                            StartRadioButton { services.startRadio(from: found.artist) }
+                        }
+                    }
             }
         }
         .pageTop(name)

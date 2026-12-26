@@ -40,6 +40,9 @@ final class FakeCore: SessionCore {
         var saved: FfiPersistedPlaybackSession?
         var isDiscovery: Bool? = false
         var history: FfiDiscoveryHistory?
+        var mixSettings: FfiDiscoveryMixSettings?
+        var mixError: FfiError?
+        var sentMixes: [(expected: FfiDiscoveryMixSettings, updated: FfiDiscoveryMixSettings)] = []
         var historyError: FfiError?
         var waiting: [FfiOutboxRow] = []
         var tiles: [FfiResumeTile] = []
@@ -119,6 +122,25 @@ final class FakeCore: SessionCore {
         /// Used up one by one.
         var matchErrors: [FfiError] = []
         var holdsMatches = false
+
+        // Endless and radio
+        /// Used up one by one. After that, nothing is similar.
+        var similar: [Result<[String], FfiError>] = []
+        var holdsEndless = false
+        var endlessAsked: [FfiEndlessRequest] = []
+        var endlessOffline: [Bool] = []
+        var radio: Result<[String], FfiError> = .success([])
+        var holdsRadio = false
+        /// What the account says. A change is taken over.
+        var endlessState = FfiEndlessState(settings: EndlessSettings.unknown, sync: .current)
+        var endlessError: FfiError?
+        var endlessChanges: [EndlessChange] = []
+    }
+
+    struct EndlessChange: Equatable {
+        let edit: FfiEndlessSettings?
+        let replay: Bool
+        let useLocal: Bool?
     }
 
     let journal: Journal
@@ -261,6 +283,35 @@ final class FakeCore: SessionCore {
         if case .customTranscode(let format, let rate) = profile { "\(format)\(rate)" } else { "original" }
     }
 
+    // MARK: Endless
+
+    func startRadio(seedSongId: String?, seedArtist: String?, limit: UInt32) async throws -> [FfiEndlessTrack] {
+        journal.add("radio " + (seedSongId.map { "song \($0)" } ?? "artist \(seedArtist ?? "")") + " \(limit)")
+        while answers.holdsRadio { try? await Task.sleep(for: .milliseconds(5)) }
+        return try answers.radio.get().map { .fake($0) }
+    }
+
+    func syncEndlessSettings(
+        previous: FfiEndlessSettings, edit: FfiEndlessSettings?, replay: Bool, useLocal: Bool?
+    ) async throws -> FfiEndlessState {
+        try state.withLock {
+            $0.endlessChanges.append(EndlessChange(edit: edit, replay: replay, useLocal: useLocal))
+            if let error = $0.endlessError { throw error }
+            if let edit { $0.endlessState.settings = edit }
+            return $0.endlessState
+        }
+    }
+
+    func endlessNextWithOffline(req: FfiEndlessRequest, offlineOnly: Bool) async throws -> FfiEndlessResponse {
+        state.withLock {
+            $0.endlessAsked.append(req)
+            $0.endlessOffline.append(offlineOnly)
+        }
+        while answers.holdsEndless { try? await Task.sleep(for: .milliseconds(5)) }
+        let found = state.withLock { $0.similar.isEmpty ? .success([]) : $0.similar.removeFirst() }
+        return FfiEndlessResponse(tracks: try found.get().map { .fake($0) }, feel: req.feel ?? .balanced, usedSonic: false)
+    }
+
     // MARK: Notifications
 
     func listNotifications(limit: UInt32?, offset: UInt32?, unreadOnly: Bool?) async throws -> FfiNotificationListPage {
@@ -334,7 +385,12 @@ final class FakeCore: SessionCore {
     }
 
     func libraryInsights() async throws -> FfiLibraryInsights { answers.insights }
-    func libraryStats() async throws -> FfiLibraryStats { throw FfiError.Internal(detail: "not used in tests") }
+    func libraryStats() async throws -> FfiLibraryStats {
+        let answers = answers
+        return FfiLibraryStats(
+            artistCount: UInt64(answers.artists.count), albumCount: UInt64(answers.albums.count), trackCount: UInt64(answers.songs.count),
+            playlistCount: UInt64(answers.playlists.count), starredTrackCount: 0, pendingDiscoveryCount: 0, readWhole: true, navidrome: nil)
+    }
 
     func syncNow(forceFull: Bool) async throws -> FfiSyncReport {
         journal.add("sync")
@@ -358,6 +414,15 @@ final class FakeCore: SessionCore {
     func retryDeadLetters() async throws -> UInt64 {
         journal.add("retry")
         return 0
+    }
+
+    func discoveryMixSettings() async throws -> FfiDiscoveryMixSettings? { answers.mixSettings }
+
+    func setDiscoveryMixSettings(expected: FfiDiscoveryMixSettings, updated: FfiDiscoveryMixSettings) async throws -> FfiDiscoveryMixSettings {
+        state.withLock { $0.sentMixes.append((expected, updated)) }
+        if let error = answers.mixError { throw error }
+        state.withLock { $0.mixSettings = updated }
+        return updated
     }
 
     func refreshDiscoveryHistory() async throws -> FfiDiscoveryHistory? {
@@ -960,6 +1025,18 @@ extension FfiTransferSnapshot {
     }
 }
 
+extension FfiDiscoveryMixSettings {
+    static func fake(isOn: Bool = true) -> FfiDiscoveryMixSettings {
+        FfiDiscoveryMixSettings(
+            enabled: isOn, skipLive: true, seasonal: true,
+            mixes: [
+                FfiDiscoveryMix(profile: "conservative", enabled: true, name: "Comfort Zone", trackCount: 10, days: 21),
+                FfiDiscoveryMix(profile: "balanced", enabled: true, name: "Fresh Mix", trackCount: 10, days: 14),
+                FfiDiscoveryMix(profile: "adventurous", enabled: false, name: "Far Out", trackCount: 5, days: 7),
+            ], userId: "u1", sessionId: "x", playlistRepairNeeded: false)
+    }
+}
+
 extension FfiUserNotification {
     static func share(
         _ id: String, from sender: String = "bob", isAlbum: Bool = false, songs: UInt32 = 1, isRead: Bool = false,
@@ -1015,4 +1092,13 @@ extension FfiMatchCandidate {
 func eventually(_ line: SourceLocation = #_sourceLocation, _ condition: () -> Bool) async throws {
     for _ in 0..<400 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
     #expect(condition(), sourceLocation: line)
+}
+
+extension FfiEndlessTrack {
+    static func fake(_ id: String) -> FfiEndlessTrack {
+        FfiEndlessTrack(
+            songId: id, title: "Song \(id)", artist: "Artist", album: nil, albumId: nil, coverArtId: nil, duration: 200, rating: 0,
+            starred: false, isDiscovery: false, reasonLabel: "Similar to \(id)", rgTrackGain: nil, rgAlbumGain: nil,
+            rgTrackPeak: nil, rgAlbumPeak: nil, score: 1)
+    }
 }

@@ -26,6 +26,7 @@ struct SettingsScreen: View {
                 }
                 downloads
                 playback
+                EndlessSection()
                 appearance
                 discovery
                 if !changes.isEmpty {
@@ -90,15 +91,17 @@ struct SettingsScreen: View {
         Section {
             qualityPicker("Wi-Fi Quality", \.wifiQuality)
             qualityPicker("Mobile Data Quality", \.mobileQuality)
+            ChoiceRow(
+                title: "Balance Volume",
+                selection: Binding { services.connection.settings.balance } set: { services.connection.settings.balance = $0 },
+                options: Balance.allCases.map { ($0, $0.name) })
             Switch(
                 "Offline Only",
                 isOn: Binding { services.connection.settings.isOfflineOnly } set: { services.sync.setOfflineOnly($0) })
         } header: {
             ListHeading("Playback")
         } footer: {
-            ListNote(
-                "Personal hotspots and Low Data Mode count as mobile data. Offline Only plays only what is on your iPhone. Changes wait until you turn this off."
-            )
+            ListNote("Balance Volume makes loud songs quieter. Offline Only plays downloaded music.")
         }
     }
 
@@ -129,6 +132,7 @@ struct SettingsScreen: View {
     private var discovery: some View {
         let plays = services.discoveryPlays
         return Section {
+            MixSettingsRows()
             Switch("Count Plays", isOn: Binding { plays.isOn ?? false } set: { countPlays($0) })
                 .disabled(plays.isOn == nil || plays.isSaving || !services.connection.isOnline)
             if let playsError { Text(playsError).role(.small).foregroundStyle(Palette.gold) }
@@ -137,7 +141,11 @@ struct SettingsScreen: View {
         } footer: {
             ListNote("For your whole account, on every device.")
         }
-        .task(id: services.connection.isOnline) { await plays.load() }
+        .task(id: services.connection.isOnline) {
+            async let mixes: Void = services.mixSettings.load()
+            await plays.load()
+            await mixes
+        }
     }
 
     private var version: String {

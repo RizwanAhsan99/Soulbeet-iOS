@@ -47,6 +47,8 @@ struct SongRow: View {
     /// Nil: whether this song plays now.
     var isCurrent: Bool?
     var hasMenu = true
+    /// Below the artist, for example why Endless added the song.
+    var note: String?
     /// Takes the song out of the playlist on the screen.
     var remove: (() -> Void)?
     let play: () -> Void
@@ -105,6 +107,7 @@ struct SongRow: View {
                     }
                     Text(song.artistName).role(.small).foregroundStyle(Palette.textSecondary).lineLimit(isLarge ? 2 : 1)
                 }
+                if let note { Text(note).role(.small).foregroundStyle(Palette.textMuted).lineLimit(isLarge ? 2 : 1) }
                 if song.isDiscovery { DiscoveryLabel(song: song) }
                 if isLarge { length }
             }
@@ -128,11 +131,16 @@ struct SongMenu: View {
 
     var body: some View {
         QueueActions(songs: [song])
+        // A new song may be gone tomorrow, and the library knows nothing similar yet.
+        if services.edits.pick(for: song) == nil { StartRadioButton { services.startRadio(from: song) } }
         AddToPlaylistButton(songs: [song], name: song.title)
         EditActions(song: song)
         if let id = song.albumId { Button("Go to Album", systemImage: "square.stack") { open(.album(id: id)) } }
         if let id = song.artistId {
             Button("Go to Artist", systemImage: "music.mic") { open(.artist(id: id, albumID: song.albumId)) }
+        }
+        if services.offersDetails(of: song) {
+            Button("Song Details", systemImage: "info.circle") { services.openDetails(of: song) }
         }
         // Nothing for a song that is here because of its album or playlist.
         let target = FfiPinTarget.track(id: song.id)
@@ -141,6 +149,7 @@ struct SongMenu: View {
         } else if !services.downloads.songIDs.contains(song.id) {
             Button("Download", systemImage: "arrow.down.circle") { services.download(target) }
         }
+        if services.offersDelete(of: song) { DeleteButton { services.deleting.ask(song) } }
     }
 }
 
@@ -157,6 +166,19 @@ struct DiscoveryLabel: View {
             }
         }
     }
+}
+
+/// Only looks at first, and asks before anything is deleted.
+struct DeleteButton: View {
+    let ask: () -> Void
+
+    var body: some View { Button("Delete from Library", systemImage: "trash", role: .destructive, action: ask) }
+}
+
+struct StartRadioButton: View {
+    let start: () -> Void
+
+    var body: some View { Button("Start Radio", systemImage: "dot.radiowaves.left.and.right", action: start) }
 }
 
 struct QueueActions: View {

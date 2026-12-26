@@ -67,6 +67,26 @@ struct RemotePlayerTests {
         #expect(remote.queue.entries.prefix(3).map(\.id) == Array(rows.dropFirst()))
     }
 
+    @Test func showsWhatEndlessAddedThere() async throws {
+        var music = FfiPlaybackSnapshot.fake(ids, isPlaying: true)
+        music.queueEndless = [false, false, true, true]
+        music.endless = true
+        try await control(music)
+        #expect(remote.hasEndless && remote.queue.entries.map { remote.queue.isEndless($0.id) } == music.queueEndless)
+    }
+
+    @Test func theSwitchReachesTheControlledDevice() async throws {
+        var music = FfiPlaybackSnapshot.fake(ids, isPlaying: true)
+        music.queueEndless = [false, false, true, true]
+        music.endless = true
+        try await control(music)
+        remote.setEndless(false)
+        #expect(!remote.hasEndless && remote.queue.entries.map(\.songID) == ["a", "b"])
+        try await sent("setEndless(enabled: false)")
+        remote.stopControlling()
+        #expect(!remote.hasEndless)
+    }
+
     @Test func aSongTheLibraryLacksShowsWhatWasSent() async throws {
         var music = FfiPlaybackSnapshot.fake(["ghost", "a"], isPlaying: true)
         music.queueTracks[0].title = "Far Away"
@@ -76,7 +96,7 @@ struct RemotePlayerTests {
         remote.control("kitchen")
         try await all.eventually { remote.isInLibrary("a") }
         #expect(remote.currentSong?.title == "Far Away" && remote.currentSong?.artistName == "Somebody")
-        #expect(!remote.isInLibrary("ghost"))
+        #expect(!remote.isInLibrary("ghost") && remote.isUnknown("ghost") && !remote.isUnknown("a") && !remote.isUnknown("never seen"))
     }
 
     // MARK: Buttons
@@ -109,6 +129,22 @@ struct RemotePlayerTests {
             "removeFromQueue(index: 900, songId: Optional(\"a\"))", "setShuffle(enabled: true)", "setRepeat(mode: \(String(reflecting: FfiConnectRepeatMode.all)))",
             "enqueueNext(songIds: [\"e\"], takenOut: nil)", "enqueueLast(songIds: [\"a\"])")
         #expect(player.queue.current == nil && all.engine.loaded.isEmpty)
+    }
+
+    /// Soulbeet's players start another song by themselves, but not one that only begins again.
+    @Test func anotherSongPlaysAfterAPause() async throws {
+        try await control()
+        remote.togglePlay()
+        remote.next()
+        #expect(remote.currentSong?.id == "c" && remote.state == .playing)
+        remote.togglePlay()
+        remote.previous()
+        #expect(remote.currentSong?.id == "b" && remote.state == .playing)
+        remote.seek(to: 42)
+        remote.togglePlay()
+        remote.previous()
+        #expect(remote.currentSong?.id == "b" && remote.exactPosition == 0 && remote.state == .playing)
+        try await sent("pause", "next", "pause", "previous", "seek(positionMs: 42000)", "pause", "previous", "play")
     }
 
     /// A report that was on its way during the press is older than the press.

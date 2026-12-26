@@ -22,6 +22,7 @@ enum StreamQuality: String, CaseIterable {
 final class AppSettings {
     var wifiQuality: StreamQuality { didSet { defaults?.set(wifiQuality.rawValue, forKey: "wifiQuality") } }
     var mobileQuality: StreamQuality { didSet { defaults?.set(mobileQuality.rawValue, forKey: "mobileQuality") } }
+    var balance: Balance { didSet { defaults?.set(balance.rawValue, forKey: "balance") } }
     /// Nothing leaves the phone. For checks, the launch argument "-offlineOnly YES" does the same until the next start.
     var isOfflineOnly: Bool { didSet { defaults?.set(isOfflineOnly, forKey: "offlineOnly") } }
     var lookChoice: Look { didSet { defaults?.set(lookChoice.rawValue, forKey: "look") } }
@@ -39,6 +40,7 @@ final class AppSettings {
         self.defaults = defaults
         wifiQuality = defaults?.string(forKey: "wifiQuality").flatMap(StreamQuality.init) ?? .original
         mobileQuality = defaults?.string(forKey: "mobileQuality").flatMap(StreamQuality.init) ?? .high
+        balance = defaults?.string(forKey: "balance").flatMap(Balance.init) ?? .automatic
         isOfflineOnly = defaults.map(Self.isOfflineOnly) ?? false
         lookChoice = defaults?.string(forKey: "look").flatMap(Look.init) ?? .glass
         deviceName = defaults.map(Self.deviceName) ?? "iPhone"

@@ -5,6 +5,7 @@ import SwiftUI
 enum Route: Hashable {
     case section(LibrarySection)
     case moments
+    case moods
     case album(id: String)
     /// From a song, with its album: not every artist of a song has a page.
     case artist(id: String, albumID: String? = nil)
@@ -117,8 +118,14 @@ struct MainScreen: View {
                 AccessibilityNotification.Announcement(droppedText(song) + " Undo is possible for 5 seconds.").post()
             }
         }
+        .onChange(of: services.deleting.leaving) {
+            if let leaving = services.deleting.leaving {
+                AccessibilityNotification.Announcement(leavingText(leaving) + " Undo is possible for 5 seconds.").post()
+            }
+        }
         .editQuestions(isInFront: !isShowingPlayer)
         .playlistForms(isInFront: !isShowingPlayer) { navigator.open($0) }
+        .songDetails(isInFront: !isShowingPlayer)
         .environment(navigator)
         .onAppear {
             services.requests.openTransfers = { [weak navigator] in navigator?.showTransfers() }
@@ -203,6 +210,7 @@ extension View {
             switch route {
             case .section(let section): SectionList(section: section).pageTop(section.title)
             case .moments: MomentsScreen()
+            case .moods: MoodScreen()
             case .album(let id): AlbumScreen(id: id)
             case .artist(let id, let albumID): ArtistScreen(id: id, albumID: albumID)
             case .playlist(let id, let name): PlaylistScreen(id: id, name: name)

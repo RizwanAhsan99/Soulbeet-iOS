@@ -27,9 +27,13 @@ protocol ShownPlayer: AnyObject {
     func remove(_ id: UUID)
     func playNext(_ songs: [FfiTrack])
     func addToQueue(_ songs: [FfiTrack])
-    func move(fromOffsets source: IndexSet, toOffset target: Int)
+    /// With `claims`, songs of Endless go among the listener's own.
+    func move(fromOffsets source: IndexSet, toOffset target: Int, claims: Bool)
     func setShuffled(_ on: Bool)
     func setRepeatMode(_ mode: PlayQueue.RepeatMode)
+    /// Whether similar songs follow when the queue ends.
+    var hasEndless: Bool { get }
+    func setEndless(_ on: Bool)
 }
 
 extension ShownPlayer {
@@ -40,6 +44,7 @@ extension ShownPlayer {
         guard isOrderKnown else { return queue.entries.filter { $0.id != queue.current?.id } }
         return Array(queue.entries.dropFirst((queue.currentIndex ?? -1) + 1))
     }
+    var earlier: [PlayQueue.Entry] { isOrderKnown ? queue.earlier : [] }
 }
 
 extension PlayerService: ShownPlayer {
@@ -47,6 +52,8 @@ extension PlayerService: ShownPlayer {
     var isOrderKnown: Bool { true }
     func isInLibrary(_ songID: String) -> Bool { true }
     func setPlaying(_ on: Bool) { if on { resume() } else { pause() } }
+    var hasEndless: Bool { isEndlessOn() }
+    func setEndless(_ on: Bool) { switchEndless(on) }
 }
 
 func notReachedText(_ name: String) -> String { "Couldn’t reach \(name). Nothing was changed." }

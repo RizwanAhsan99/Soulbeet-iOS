@@ -66,7 +66,18 @@ protocol SessionCore: AnyObject, Sendable {
     func refreshDiscoveryHistory() async throws -> FfiDiscoveryHistory?
     /// For the whole account, on every device.
     func setDiscoveryHistory(expected: FfiDiscoveryHistory, enabled: Bool) async throws -> FfiDiscoveryHistory
+    /// Nil when the server cannot change them safely.
+    func discoveryMixSettings() async throws -> FfiDiscoveryMixSettings?
+    func setDiscoveryMixSettings(expected: FfiDiscoveryMixSettings, updated: FfiDiscoveryMixSettings) async throws -> FfiDiscoveryMixSettings
     func enqueueMutation(mutation: FfiOutboxMutation) async throws -> Int64
+    /// Similar songs. From the library on this phone when the server does not answer in time.
+    func endlessNextWithOffline(req: FfiEndlessRequest, offlineOnly: Bool) async throws -> FfiEndlessResponse
+    /// Similar songs for a song or an artist. A song comes first itself.
+    func startRadio(seedSongId: String?, seedArtist: String?, limit: UInt32) async throws -> [FfiEndlessTrack]
+    /// For the whole account. `previous` is what the listener saw before the edit.
+    func syncEndlessSettings(
+        previous: FfiEndlessSettings, edit: FfiEndlessSettings?, replay: Bool, useLocal: Bool?
+    ) async throws -> FfiEndlessState
     func enqueueDiscoveryPlay(play: FfiDiscoveryPlay) async throws -> Bool
     func drainDiscoveryPlays() async throws -> Int64?
     func getOrFetchCoverArt(coverArtId: String, size: UInt32?) async throws -> String

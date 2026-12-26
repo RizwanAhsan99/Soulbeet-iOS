@@ -154,6 +154,14 @@ final class Stage {
         }
     }
 
+    /// Text of controls that iOS draws, in a font that is not the app's.
+    func otherFonts() throws -> [String] {
+        func labels(in view: UIView) -> [UILabel] { (view as? UILabel).map { [$0] } ?? view.subviews.flatMap(labels) }
+        return try labels(in: #require(window)).filter { label in
+            label.text?.isEmpty == false && !["Space Grotesk", "Commit Mono", "CommitMono"].contains { label.font.familyName.hasPrefix($0) }
+        }.map { "\($0.text ?? ""): \($0.font.familyName)" }
+    }
+
     /// The controls of iOS on the page, which are glass since version 26.
     func drawnByIOS() throws -> [String] {
         func all(_ view: UIView) -> [UIView] { [view] + view.subviews.flatMap(all) }
@@ -269,6 +277,8 @@ struct ScreenPictures {
     @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
     func discover(look: Look, size: DynamicTypeSize) async throws {
         let stage = try await Stage(look: look)
+        await stage.services.libraryChanged()
+        #expect(stage.services.offersMoods)
         let navigator = Navigator()
         navigator.select(.discover)
         try await stage.show(MainScreen(account: stage.account, navigator: navigator), size: size)
@@ -776,6 +786,76 @@ struct SheetPictures {
         try await page("none", NavigationStack { PlaylistsList().pageTop("Playlists") })
     }
 
+    /// The questions before a file is deleted, and Undo after it.
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func deleting(look: Look, size: DynamicTypeSize) async throws {
+        let stage = try await Stage(
+            look: look,
+            pages: [
+                "/api/curation/album-guard-preview/album0": DeletingTests.album(free: 8, shared: 2),
+                "/api/curation/guard-preview/s1": DeletingTests.shared,
+            ])
+        let song = try #require(stage.core.answers.songs.first { $0.id == "s1" })
+        let album = try #require(stage.core.answers.albums.first)
+        let deleting = stage.services.deleting
+        func question() async throws {
+            for _ in 0..<100 where deleting.question == nil { try await Task.sleep(for: .milliseconds(20)) }
+            #expect(deleting.question != nil)
+        }
+        func page(_ name: String) async throws {
+            let page = NavigationStack { AlbumScreen(id: album.id) }.overlay(alignment: .bottom) { NoticeView() }.editQuestions()
+            try await stage.show(page, size: size, most: 8)
+            #expect(try stage.overflow().width <= 0.5, "\(name)")
+            try stage.save("deleting-\(name)-\(look)-\(size)")
+        }
+        deleting.ask(album)
+        try await question()
+        try await page("album")
+        deleting.answer(true)
+        try await page("undo")
+        #expect(deleting.leaving != nil)
+        deleting.undo()
+        deleting.ask(song)
+        try await question()
+        try await page("hide")
+        deleting.answer(false)
+    }
+
+    /// Without sound analysis, with all of it, and when nothing matches.
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func moods(look: Look, size: DynamicTypeSize) async throws {
+        for (name, tier, count) in [("simple", "library_only", 120), ("full", "full_audio", 0)] {
+            let stage = try await Stage(
+                look: look, pages: ["/api/vibe/capabilities": MoodTests.lists(tier), "/api/vibe/preview": MoodTests.preview(count)])
+            let moods = stage.services.moods
+            await moods.load()
+            moods.filter.toggle(style: "Rock")
+            if tier == "full_audio" {
+                moods.filter.toggle(feel: "chill")
+                moods.filter.setEnergy(max: 45)
+            }
+            try await stage.show(NavigationStack { MoodScreen() }, size: size, most: 20)
+            #expect(try stage.overflow().width <= 0.5, "\(name)")
+            #expect(moods.count == count)
+            try stage.save("moods-\(name)-\(look)-\(size)")
+        }
+    }
+
+    /// One mix of new songs, and the rows in Settings.
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func mixSettings(look: Look, size: DynamicTypeSize) async throws {
+        let stage = try await Stage(look: look) { $0.mixSettings = .fake() }
+        await stage.services.mixSettings.load()
+        let mix = try #require(stage.services.mixSettings.known?.mixes.first)
+        func page(_ name: String, _ view: some View) async throws {
+            try await stage.show(NavigationStack { view }, size: size, most: 8)
+            #expect(try stage.overflow().width <= 0.5, "\(name)")
+            try stage.save("mixes-\(name)-\(look)-\(size)")
+        }
+        try await page("rows", CardList { Section { MixSettingsRows() } })
+        try await page("one", MixPage(mix: mix))
+    }
+
     /// Choosing a playlist for songs, and one with songs that can be taken out.
     @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
     func playlistSongs(look: Look, size: DynamicTypeSize) async throws {
@@ -997,7 +1077,11 @@ struct SheetPictures {
 
     @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
     func settings(look: Look, size: DynamicTypeSize) async throws {
-        let stage = try await Stage(look: look)
+        let stage = try await Stage(look: look) {
+            $0.endlessState = FfiEndlessState(
+                settings: FfiEndlessSettings(
+                    enabled: true, feel: .balanced, batchSize: 5, triggerRemaining: 2, includeDiscovery: false), sync: .conflict)
+        }
         try await stage.show(SettingsScreen(account: stage.account), size: size)
         #expect(try stage.overflow().width <= 0.5)
         try stage.save("settings-\(look)-\(size)")
@@ -1136,6 +1220,7 @@ struct SheetPictures {
         #expect(try stage.overflow().width <= 0.5)
         try stage.save("controls-\(look)-\(size)")
         #expect(try stage.drawnByIOS() == (look == .glass ? ["UISegmentedControl", "UISlider", "UISwitch"] : []))
+        #expect(try stage.otherFonts() == [])
     }
 
     /// iOS makes a black check mark of its own button, on a circle that Classic does not have.
@@ -1146,6 +1231,36 @@ struct SheetPictures {
         try await stage.show(QueueScreen(editMode: mode))
         try stage.save("queue-\(mode == .active ? "editing" : "still")-\(look)")
         #expect(try stage.brightPointsBesideTheTitle() > 20)
+    }
+
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func queueWithEndless(look: Look, size: DynamicTypeSize) async throws {
+        let stage = try await Stage(look: look) {
+            $0.endlessState.settings = FfiEndlessSettings(
+                enabled: true, feel: .balanced, batchSize: 5, triggerRemaining: 2, includeDiscovery: false)
+        }
+        await stage.services.endlessSettings.load()
+        let songs = stage.core.answers.songs
+        var queue = PlayQueue()
+        queue.start(songs[0..<3].map(\.id), at: 1, shuffled: false)
+        queue.appendEndless(songs[4..<6].map { ($0.id, "Similar to \(songs[0].title)") })
+        stage.services.player.restore(queue, songs: songs, position: 60)
+        try await stage.show(QueueScreen(), size: size)
+        #expect(try stage.overflow().width <= 0.5)
+        try stage.save("queue-endless-\(look)-\(size)")
+    }
+
+    @Test(arguments: Look.allCases)
+    func queueCanBeCleared(look: Look) async throws {
+        let stage = try await Stage(look: look)
+        stage.load(song: 3)
+        stage.services.player.clearNext()
+        try await stage.show(QueueScreen())
+        try stage.save("queue-cleared-\(look)")
+        #expect(stage.services.player.cleared != nil)
+        let songs = SongsToAdd(songs: stage.services.player.queuedSongs, name: "Queue, 26 December")
+        try await stage.show(PlaylistDetails(playlist: nil, adding: songs, name: songs.name) { _ in })
+        try stage.save("queue-save-\(look)")
     }
 
     /// With everything that a menu can hold.
