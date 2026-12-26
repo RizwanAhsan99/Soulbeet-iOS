@@ -799,6 +799,72 @@ struct SheetPictures {
         try await picture("done")
     }
 
+    /// Care with something of everything, its pages, and a library without faults.
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func care(look: Look, size: DynamicTypeSize) async throws {
+        func open(run: String) async throws -> Stage {
+            let stage = try await Stage(
+                look: look,
+                pages: [
+                    "/api/library-care/audit": CareServerTests.audit, "/api/library-care/duplicates": CareServerTests.duplicates,
+                    "/api/library-care/low-bitrate": CareServerTests.low, "/api/library-care/backfill/status": run,
+                ])
+            await stage.services.care.scan()
+            #expect(stage.services.care.audit.known != nil && stage.services.care.duplicates.known != nil)
+            return stage
+        }
+        func page(_ name: String, _ view: some View, on stage: Stage) async throws {
+            try await stage.show(NavigationStack { view }, size: size, most: 8)
+            #expect(try stage.overflow().width <= 0.5, "\(name)")
+            try stage.save("care-\(name)-\(look)-\(size)")
+        }
+        let stage = try await open(run: "null")
+        try await page("found", CareScreen().pageTop("Care"), on: stage)
+        for (name, part) in [("duplicates", CarePart.duplicates), ("quality", .quality), ("files", .files), ("unmatched", .unmatched)] {
+            try await page(name, CarePage(part: part), on: stage)
+        }
+        try await page("running", CareScreen().pageTop("Care"), on: try await open(run: CareServerTests.run))
+    }
+
+    /// The pages that change something: the review of copies, the files to replace, and a song's details.
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func careChanges(look: Look, size: DynamicTypeSize) async throws {
+        let care = "/api/library-care"
+        let stage = try await Stage(
+            look: look,
+            pages: [
+                "\(care)/duplicates/preview-delete": DuplicateReviewTests.reviewed, "\(care)/replace/review": ReplacementReviewTests.files,
+                "\(care)/inspect/s1": SongDetailsTests.song, "\(care)/retag": SongDetailsTests.found,
+            ])
+        func page(_ name: String, _ view: some View) async throws {
+            try await stage.show(view, size: size, most: 8)
+            #expect(try stage.overflow().width <= 0.5, "\(name)")
+            try stage.save("care-\(name)-\(look)-\(size)")
+        }
+        let server = CareServer(stage.services)
+        let copies = DuplicateReview(
+            groups: [DuplicateReviewTests.group([DuplicateReviewTests.copy("a", "flac"), DuplicateReviewTests.copy("s2")])], server: server) {}
+        copies.toggle("s2")
+        await copies.check()
+        try #require(copies.preview != nil)
+        try await page("review", DeleteReview(review: copies))
+
+        let files = ReplacementReview(server: server, folder: nil, onStarted: { _ in }, onUnsure: {})
+        try await page("replace", ReplacementScreen(review: files))
+        await files.check()
+        files.ticked = ["1"]
+        try await page("replace-files", ReplacementScreen(review: files))
+
+        let details = SongDetails(songID: "s1", server: server) {}
+        await details.load()
+        details.fields[.year] = "1997"
+        try await page("details", SongDetailsScreen(details: details))
+        details.tab = .match
+        await details.findMatches()
+        details.picked = details.matches?.first
+        try await page("match", SongDetailsScreen(details: details))
+    }
+
     /// With figures, before anything was played, and with a tap on a song.
     @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
     func stats(look: Look, size: DynamicTypeSize) async throws {

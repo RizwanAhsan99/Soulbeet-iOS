@@ -20,6 +20,7 @@ final class AppServices {
     let edits: EditService
     let playlists: PlaylistEditor
     let importer: PlaylistImporter
+    let care: CareStore
     let discoveryPlays: DiscoveryPlays
     let recorder: ListenRecorder
     let transfers: TransferStore
@@ -92,7 +93,9 @@ final class AppServices {
             Task { if let heard = await player.heardSource() { await soundDetails.find(heard.song, heard.source) } }
         }
         edits = EditService(library: library, tell: { [player] in player.tell($0) }) { session.core }
-        let playlistServer = PlaylistServer(writer: ServerWriter(session: session, connection: connection))
+        let writer = ServerWriter(session: session, connection: connection)
+        care = CareStore(server: CareServer(reader: reader, writer: writer))
+        let playlistServer = PlaylistServer(writer: writer)
         importer = PlaylistImporter(
             server: playlistServer, userID: { if case .signedIn(let account) = session.state { account.userID } else { nil } },
             sync: { await sync.syncNow() })
@@ -183,7 +186,7 @@ final class AppServices {
         }
         player.isDownloaded = { downloads.songIDs.contains($0) }
         follow({ connection.isOnline }) { isOnline in if isOnline { sync.syncSoon() } }
-        session.beforeClosing = { [keeper, edits, recorder, playlists, importer, library] in
+        session.beforeClosing = { [keeper, edits, recorder, playlists, importer, care, library] in
             cast.close()
             remote.close()
             await devices.close()
@@ -195,6 +198,7 @@ final class AppServices {
             lyrics.close()
             playlists.close()
             importer.close()
+            care.close()
             library.deletedPlaylists = []
             soundDetails.close()
             catalog.close()

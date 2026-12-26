@@ -14,6 +14,8 @@ enum Route: Hashable {
     case onlineAlbum(FfiOnlineAlbumMatch)
     /// In the download services.
     case directSearch
+    /// A part of Care with a page of its own.
+    case care(CarePart)
 }
 
 @MainActor
@@ -207,6 +209,7 @@ extension View {
             case .onlineArtist(let id, let name): OnlineArtistScreen(id: id, name: name)
             case .onlineAlbum(let album): OnlineAlbumScreen(album: album)
             case .directSearch: DirectSearchScreen()
+            case .care(let part): CarePage(part: part)
             }
         }
     }

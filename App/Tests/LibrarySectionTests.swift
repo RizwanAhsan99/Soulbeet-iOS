@@ -6,7 +6,7 @@ import Testing
 @MainActor
 struct LibrarySectionTests {
     @Test func sectionsStandInOrder() {
-        #expect(LibrarySection.allCases.map(\.title) == ["Playlists", "Songs", "Albums", "Artists", "Favorites", "Downloaded", "Stats"])
+        #expect(LibrarySection.allCases.map(\.title) == ["Playlists", "Songs", "Albums", "Artists", "Favorites", "Downloaded", "Care", "Stats"])
     }
 
     @Test func opensTheLastSection() throws {

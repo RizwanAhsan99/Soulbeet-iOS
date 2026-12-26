@@ -84,7 +84,7 @@ final class PlaylistImporter {
                 self.isUnsure = false
             } catch {
                 guard isStill() else { return }
-                switch Self.fate(of: error) {
+                switch fate(of: error) {
                 case .refused: self.isUnsure = false
                 // An earlier try may still have started it.
                 case .notSent: break
@@ -95,20 +95,6 @@ final class PlaylistImporter {
                 throw error
             }
             await self.sync()
-        }
-    }
-
-    private enum Fate { case refused, notSent, unknown }
-
-    /// What became of an import that ended with an error. In doubt, it may have started.
-    private static func fate(of error: any Error) -> Fate {
-        switch error {
-        case let refusal as ServerRefusal: refusal.code != nil || refusal.status < 500 ? .refused : .unknown
-        case FfiError.Offline, SignInError.sessionEnded: .notSent
-        case let error as URLError:
-            [.notConnectedToInternet, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed, .dataNotAllowed].contains(error.code)
-                ? .notSent : .unknown
-        default: .unknown
         }
     }
 

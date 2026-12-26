@@ -48,6 +48,20 @@ extension ServerRefusal {
     }
 }
 
+enum Fate { case refused, notSent, unknown }
+
+/// What became of a change that ended with an error. In doubt, the server may have made it.
+func fate(of error: any Error) -> Fate {
+    switch error {
+    case let refusal as ServerRefusal: refusal.code != nil || refusal.status < 500 ? .refused : .unknown
+    case FfiError.Offline, SignInError.sessionEnded: .notSent
+    case let error as URLError:
+        [.notConnectedToInternet, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed, .dataNotAllowed].contains(error.code)
+            ? .notSent : .unknown
+    default: .unknown
+    }
+}
+
 func plainText(_ refusal: ServerRefusal) -> String {
     switch refusal.code {
     case "playlist_name_taken": "You already have a playlist with this name."

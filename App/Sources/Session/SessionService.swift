@@ -111,8 +111,8 @@ final class SessionService {
     }
 
     /// Reads from the server what the core does not offer.
-    func get(_ path: String, query: [URLQueryItem]) async throws -> Data {
-        try await ask { try await $0.get(path, query: query, token: $1) }
+    func get(_ path: String, query: [URLQueryItem], patience: TimeInterval = 30) async throws -> Data {
+        try await ask { try await $0.get(path, query: query, token: $1, patience: patience) }
     }
 
     /// Asks the server to do what the core does not offer.

@@ -85,8 +85,8 @@ struct SignInClient {
     }
 
     /// The answer of an address that only reads.
-    func get(_ path: String, query: [URLQueryItem], token: String) async throws -> Data {
-        let answer = try await send("GET", path, query: query, token: token)
+    func get(_ path: String, query: [URLQueryItem], token: String, patience: TimeInterval = 30) async throws -> Data {
+        let answer = try await send("GET", path, query: query, token: token, patience: patience)
         if answer.status == 401 { throw SignInError.sessionEnded }
         try answer.expectSuccess()
         return answer.body
