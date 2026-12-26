@@ -3,6 +3,7 @@ import SwiftUI
 struct QueueScreen: View {
     @Environment(AppServices.self) private var services
     @Environment(\.dismiss) private var dismiss
+    @State var editMode = EditMode.inactive
 
     var body: some View {
         let player = services.shown
@@ -36,9 +37,10 @@ struct QueueScreen: View {
                 }
             }
             .pageTop("Queue", .sheet) {
-                EditButton()
+                EditSwitch(mode: $editMode)
                 Button("Close", systemImage: "xmark") { dismiss() }
             }
+            .environment(\.editMode, $editMode)
         }
     }
 

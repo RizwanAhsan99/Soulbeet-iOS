@@ -8,7 +8,7 @@ import Testing
 struct ClassicControlsTests {
     /// What iOS draws, and the files that may use it, because they have a Classic version beside it.
     private static let systemControls =
-        /\bMenu *[({]|\.contextMenu\b|\balert\(|\bconfirmationDialog\(|\bToggle\(|\bPicker\(|\bSlider\(|\bStepper\(|\bDatePicker\(|\.popover\(|\bUIMenu\(|\bShareLink\(|\.searchable\(|\.buttonStyle\(\.(glass|bordered)/
+        /\bEditButton\(|\bMenu *[({]|\.contextMenu\b|\balert\(|\bconfirmationDialog\(|\bToggle\(|\bPicker\(|\bSlider\(|\bStepper\(|\bDatePicker\(|\.popover\(|\bUIMenu\(|\bShareLink\(|\.searchable\(|\.buttonStyle\(\.(glass|bordered)/
     private static let wrappers = ["ActionMenu.swift", "Question.swift", "Controls.swift", "SectionMenu.swift"]
 
     @Test func pagesUseNoSystemControlDirectly() throws {

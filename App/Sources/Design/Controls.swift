@@ -160,3 +160,20 @@ struct LevelSlider: View {
         }
     }
 }
+
+/// Starts and ends changing a list, in the bar at the top. The list needs the same mode in its environment.
+struct EditSwitch: View {
+    @Binding var mode: EditMode
+    @Environment(AppServices.self) private var services
+
+    var body: some View {
+        if services.connection.settings.look != .classic {
+            EditButton()
+        } else if mode.isEditing {
+            // The check mark of iOS is black, for a filled circle.
+            Button("Done", systemImage: "checkmark") { withAnimation { mode = .inactive } }
+        } else {
+            Button("Edit") { withAnimation { mode = .active } }
+        }
+    }
+}

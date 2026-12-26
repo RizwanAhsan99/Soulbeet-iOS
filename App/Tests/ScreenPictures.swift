@@ -146,6 +146,14 @@ final class Stage {
         return (edge, (columns.last ?? 0) - (columns.first ?? 0))
     }
 
+    /// How many points in the bar at the top of a sheet, between the title and the last button, are bright.
+    func brightPointsBesideTheTitle() throws -> Int {
+        let (bytes, width, _) = try pixels()
+        return (50..<120).reduce(0) { sum, y in
+            sum + (width * 65 / 100..<width * 83 / 100).count { x in bytes[(y * width + x) * 4..<(y * width + x) * 4 + 3].allSatisfy { $0 > 180 } }
+        }
+    }
+
     /// The controls of iOS on the page, which are glass since version 26.
     func drawnByIOS() throws -> [String] {
         func all(_ view: UIView) -> [UIView] { [view] + view.subviews.flatMap(all) }
@@ -1128,6 +1136,16 @@ struct SheetPictures {
         #expect(try stage.overflow().width <= 0.5)
         try stage.save("controls-\(look)-\(size)")
         #expect(try stage.drawnByIOS() == (look == .glass ? ["UISegmentedControl", "UISlider", "UISwitch"] : []))
+    }
+
+    /// iOS makes a black check mark of its own button, on a circle that Classic does not have.
+    @Test(arguments: Look.allCases, [EditMode.inactive, .active])
+    func queueCanBeEdited(look: Look, mode: EditMode) async throws {
+        let stage = try await Stage(look: look)
+        stage.load(song: 1)
+        try await stage.show(QueueScreen(editMode: mode))
+        try stage.save("queue-\(mode == .active ? "editing" : "still")-\(look)")
+        #expect(try stage.brightPointsBesideTheTitle() > 20)
     }
 
     /// With everything that a menu can hold.
