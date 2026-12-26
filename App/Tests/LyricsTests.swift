@@ -37,6 +37,14 @@ struct LyricsTests {
         #expect(lyrics.lines == [.init(start: 10.5, text: "Hello"), .init(start: 20.25, text: "World"), .init(start: 60, text: "Hello")])
     }
 
+    @Test func readsTheTextOfAFile() throws {
+        let timed = try #require(Lyrics(text: "[ti:Tide]\r\n[00:01.50] low water\r\n[00:04.00] slow light\r\n"))
+        #expect(timed.lines == [.init(start: 1.5, text: "low water"), .init(start: 4, text: "slow light")])
+        let plain = try #require(Lyrics(text: "low water\n\nslow light\n"))
+        #expect(!plain.isTimed && plain.lines.map(\.text) == ["low water", "slow light"])
+        #expect(Lyrics(text: " \n") == nil && Lyrics(text: "[00:01.50]") == nil)
+    }
+
     @Test func prefersTimedLyrics() throws {
         let answers = """
             [{"synced":true,"lines":[]},{"synced":false,"lines":[{"text":"Plain"}]},

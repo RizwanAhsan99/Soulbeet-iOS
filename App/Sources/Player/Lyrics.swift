@@ -40,6 +40,12 @@ struct Lyrics: Equatable, Sendable {
         self.lines = hasTimes ? read.sorted { $0.start ?? 0 < $1.start ?? 0 } : read
     }
 
+    /// The text of a file with lyrics, with or without times inside.
+    init?(text: String) {
+        let lines = text.split(whereSeparator: \.isNewline)
+        self.init([LyricsAnswer(synced: false, offsetMs: nil, lines: lines.map { .init(startMs: nil, text: String($0)) })])
+    }
+
     private static var time: Regex<(Substring, Substring, Substring, Substring?)> { /\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/ }
     private static var note: Regex<Substring> { /\[[a-zA-Z]{2,6}:.*\]/ }
 
