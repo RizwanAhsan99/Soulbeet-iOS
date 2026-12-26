@@ -39,11 +39,9 @@ struct SongDetailsScreen: View {
             CardList {
                 if let song = details.song {
                     Section {
-                        Picker("What to do", selection: $details.tab) {
-                            Text("Edit Details").tag(SongDetails.Tab.edit)
-                            Text("Find Better Match").tag(SongDetails.Tab.match)
-                        }
-                        .pickerStyle(.segmented).labelsHidden()
+                        SegmentedChoice(
+                            title: "What to do", selection: $details.tab,
+                            options: [(.edit, "Edit Details"), (.match, "Find Better Match")])
                         .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
                     } footer: {
                         ListNote(details.whyReadOnly ?? "\(song.title) · \(song.artist)")
@@ -51,7 +49,7 @@ struct SongDetailsScreen: View {
                     if details.tab == .edit { fields } else { matches(song) }
                     if song.canRelocate, details.canEdit {
                         Section {
-                            Toggle("Organize Files", isOn: $details.organizesFiles).tint(Palette.greenSolid)
+                            Switch("Organize Files", isOn: $details.organizesFiles).tint(Palette.greenSolid)
                         } footer: {
                             ListNote("Moves the file to the folder that fits its new details.")
                         }
@@ -67,9 +65,9 @@ struct SongDetailsScreen: View {
             .disabled(details.isSaving)
             .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge: .bottom, spacing: 0) { if details.canEdit { bar } }
-            .alert(question, isPresented: $isAsking) {
-                Button("Save") { Task { if details.tab == .edit { await details.save() } else { await details.apply() } } }
+            .question(question, isPresented: $isAsking) {
                 Button("Cancel", role: .cancel) {}
+                Button("Save") { Task { if details.tab == .edit { await details.save() } else { await details.apply() } } }
             } message: {
                 Text(warning)
             }
@@ -107,7 +105,7 @@ struct SongDetailsScreen: View {
     @ViewBuilder private func matches(_ song: InspectedSong) -> some View {
         if details.canEdit {
             if song.albumId != nil {
-                Section { Toggle("Match the Whole Album", isOn: $details.isWholeAlbum).tint(Palette.greenSolid).disabled(details.isFinding) }
+                Section { Switch("Match the Whole Album", isOn: $details.isWholeAlbum).tint(Palette.greenSolid).disabled(details.isFinding) }
             }
             if details.isFinding {
                 HStack(spacing: 8) {

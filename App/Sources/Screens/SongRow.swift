@@ -66,7 +66,7 @@ struct SongRow: View {
                 .accessibilityHint(isDimmed ? "Not on your iPhone" : "")
                 .accessibilityAddTraits(isCurrent ? .isSelected : [])
             if hasMenu {
-                Menu {
+                ActionMenu {
                     SongMenu(song: song) { navigator.open($0) }
                     if let remove { removeButton(remove) }
                 } label: {

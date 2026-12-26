@@ -146,6 +146,24 @@ final class Stage {
         return (edge, (columns.last ?? 0) - (columns.first ?? 0))
     }
 
+    /// How many points in the bar at the top of a sheet, between the title and the last button, are bright.
+    func brightPointsBesideTheTitle() throws -> Int {
+        let (bytes, width, _) = try pixels()
+        return (50..<120).reduce(0) { sum, y in
+            sum + (width * 65 / 100..<width * 83 / 100).count { x in bytes[(y * width + x) * 4..<(y * width + x) * 4 + 3].allSatisfy { $0 > 180 } }
+        }
+    }
+
+    /// The controls of iOS on the page, which are glass since version 26.
+    func drawnByIOS() throws -> [String] {
+        func all(_ view: UIView) -> [UIView] { [view] + view.subviews.flatMap(all) }
+        let views = all(try #require(window))
+        let kinds: [(String, UIView.Type)] = [
+            ("UISegmentedControl", UISegmentedControl.self), ("UISlider", UISlider.self), ("UISwitch", UISwitch.self),
+        ]
+        return kinds.filter { kind in views.contains { $0.isKind(of: kind.1) } }.map(\.0)
+    }
+
     /// Into the folder named by PICTURES_DIR, for looking at it.
     func save(_ name: String) throws {
         let data = try #require(picture()?.pngData())
@@ -1097,6 +1115,88 @@ struct SheetPictures {
             try await stage.show(page, size: size)
             #expect(try stage.overflow().width <= 0.5, "\(name)")
             try stage.save("\(name)-\(look)-\(size)")
+        }
+    }
+
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func controls(look: Look, size: DynamicTypeSize) async throws {
+        let stage = try await Stage(look: look)
+        let page = NavigationStack {
+            CardList {
+                Switch("On", isOn: .constant(true))
+                Switch("Off, with a Longer Name", isOn: .constant(false))
+                Switch("Not Possible Now", isOn: .constant(true)).disabled(true)
+                ChoiceRow(title: "Mobile Data Quality", selection: .constant(1), options: [(1, "MP3, 320 kbps"), (2, "Original")])
+                SegmentedChoice(title: "Direction", selection: .constant(1), options: [(1, "All"), (2, "Received"), (3, "Sent")])
+                LevelSlider(value: .constant(0.4))
+            }
+            .pageTop("Controls")
+        }
+        try await stage.show(page, size: size)
+        #expect(try stage.overflow().width <= 0.5)
+        try stage.save("controls-\(look)-\(size)")
+        #expect(try stage.drawnByIOS() == (look == .glass ? ["UISegmentedControl", "UISlider", "UISwitch"] : []))
+    }
+
+    /// iOS makes a black check mark of its own button, on a circle that Classic does not have.
+    @Test(arguments: Look.allCases, [EditMode.inactive, .active])
+    func queueCanBeEdited(look: Look, mode: EditMode) async throws {
+        let stage = try await Stage(look: look)
+        stage.load(song: 1)
+        try await stage.show(QueueScreen(editMode: mode))
+        try stage.save("queue-\(mode == .active ? "editing" : "still")-\(look)")
+        #expect(try stage.brightPointsBesideTheTitle() > 20)
+    }
+
+    /// With everything that a menu can hold.
+    @Test(arguments: [DynamicTypeSize.large, .accessibility5])
+    func classicMenu(size: DynamicTypeSize) async throws {
+        let stage = try await Stage(look: .classic)
+        let song = stage.core.answers.songs[7]
+        for (name, button) in [("top", CGRect(x: 340, y: 70, width: 44, height: 44)), ("bottom", CGRect(x: 340, y: 700, width: 44, height: 44))] {
+            let menu = FloatingMenu(button: button) {
+                if name == "top" {
+                    Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") {}
+                    Button("Not Possible Now", systemImage: "globe") {}.disabled(true)
+                    SortOptions(list: .songs)
+                    Section { Button("Delete Playlist", systemImage: "trash", role: .destructive) {} }
+                } else {
+                    SongMenu(song: song) { _ in }
+                }
+            }
+            try await stage.show(menu, size: size)
+            try stage.save("menu-\(name)-\(size)")
+        }
+    }
+
+    /// One that iOS draws would be an alert.
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func questions(look: Look, size: DynamicTypeSize) async throws {
+        let stage = try await Stage(look: look)
+        let shown = Binding.constant(true)
+        let long = "This deletes the library, downloads and unsent changes on this iPhone. Your music on the server stays."
+        let pages: [(String, AnyView)] = [
+            ("delete", AnyView(Color.clear.question("Delete “A Playlist with a Rather Long Name”?", isPresented: shown) {
+                Button("Cancel", role: .cancel) {}
+                Button("Delete Playlist", role: .destructive) {}
+            } message: { Text(long) })),
+            ("rename", AnyView(Color.clear.question("Rename This iPhone", isPresented: shown) {
+                TextField("Name", text: .constant("iPhone"))
+            } actions: {
+                Button("Cancel", role: .cancel) {}
+                Button("Save") {}
+            } message: { Text("Your other devices show this name.") })),
+            ("options", AnyView(Color.clear.options("An Album", isPresented: shown) {
+                Button("Try Again") {}
+                Button("Stop and Remove Download", role: .destructive) {}
+            } message: { Text("2 songs could not be downloaded") })),
+            ("told", AnyView(Color.clear.question("Could Not Sign Out", isPresented: shown) {} message: { Text("There is no connection.") })),
+        ]
+        for (name, page) in pages {
+            try await stage.show(page, size: size, most: 12)
+            let front = try #require(stage.window?.rootViewController?.presentedViewController, "\(name)")
+            #expect((front is UIAlertController) == (look == .glass), "\(name)")
+            try stage.save("question-\(name)-\(look)-\(size)")
         }
     }
 }

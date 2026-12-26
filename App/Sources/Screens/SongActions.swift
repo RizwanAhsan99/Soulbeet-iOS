@@ -12,13 +12,9 @@ struct EditActions: View {
         Button(isHearted ? "Remove from Favorites" : "Favorite", systemImage: isHearted ? "heart.slash" : "heart") {
             Task { await edits.setHeart(song, !isHearted) }
         }
-        Picker(selection: Binding { edits.rating(of: song) } set: { stars in Task { await edits.rate(song, stars) } }) {
-            ForEach((1...5).reversed(), id: \.self) { Text(starCount($0)).tag($0) }
-            Text("None").tag(0)
-        } label: {
-            Label("Rate", systemImage: "star")
-        }
-        .pickerStyle(.menu)
+        MenuChoices(
+            title: "Rate", selection: Binding { edits.rating(of: song) } set: { stars in Task { await edits.rate(song, stars) } },
+            options: (1...5).reversed().map { ($0, starCount($0)) } + [(0, "None")], icon: "star")
         DecisionButtons(song: song)
     }
 }
@@ -119,15 +115,15 @@ private struct EditQuestions: ViewModifier {
 
     func body(content: Content) -> some View {
         let edits = services.edits
-        content.alert(
+        content.question(
             title, isPresented: Binding { isInFront && edits.question != nil } set: { _ in }, presenting: edits.question
         ) { question in
             // Every way out is one of these buttons.
+            Button("Cancel", role: .cancel) { Task { await edits.answer(false) } }
             switch question {
             case .oneStar: Button("Rate One Star", role: .destructive) { Task { await edits.answer(true) } }
             case .keepsSong: Button("Favorite and Keep") { Task { await edits.answer(true) } }
             }
-            Button("Cancel", role: .cancel) { Task { await edits.answer(false) } }
         } message: { question in
             switch question {
             case .oneStar(_, isCertain: true):

@@ -189,7 +189,7 @@ private struct ResumeTile: View {
         .opacity(isDimmed ? 0.4 : 1)
         .accessibilityElement(children: .combine)
         .accessibilityHint(isDimmed ? "Not on your iPhone" : "Continues where you stopped")
-        .contextMenu {
+        .holdMenu {
             if tile.playlist {
                 Button("Go to Playlist", systemImage: "music.note.list") {
                     navigator.open(.playlist(id: tile.collectionId, name: tile.title))

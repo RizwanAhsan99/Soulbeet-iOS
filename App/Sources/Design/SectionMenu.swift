@@ -10,8 +10,26 @@ struct SectionMenu<Section: MenuSection>: View {
     @Binding var section: Section
     /// What is going on in a part, in a few words.
     var note: (Section) -> String? = { _ in nil }
+    @Environment(AppServices.self) private var services
 
     var body: some View {
+        if services.connection.settings.look == .classic {
+            ActionMenu {
+                ForEach(Array(Section.allCases), id: \.self) { item in
+                    MenuChoice(title: item.title, detail: note(item), icon: item.icon, isChosen: item == section) { section = item }
+                }
+            } label: {
+                card.contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement()
+            .accessibilityLabel("Section").accessibilityValue(section.title).accessibilityAddTraits(.isButton)
+        } else {
+            card.accessibilityHidden(true).overlay { SectionButton(section: $section, note: note) }
+        }
+    }
+
+    private var card: some View {
         HStack(spacing: 12) {
             Image(systemName: section.icon).font(.system(size: 18)).foregroundStyle(Palette.green).frame(width: 22)
             Text(section.title).role(.title).foregroundStyle(Palette.text)
@@ -21,8 +39,6 @@ struct SectionMenu<Section: MenuSection>: View {
         .padding(.horizontal, 16).padding(.vertical, 8)
         .frame(minHeight: 56)
         .card()
-        .accessibilityHidden(true)
-        .overlay { SectionButton(section: $section, note: note) }
     }
 }
 

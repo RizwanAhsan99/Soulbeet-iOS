@@ -46,11 +46,11 @@ struct PlaylistPicker: View {
             .pageTop("Add to Playlist", .sheet) { Button("Close", systemImage: "xmark") { dismiss() } }
         }
         .onAppear { playlists.failure = nil }
-        .alert(
+        .question(
             "Already in This Playlist", isPresented: Binding { doubtful != nil } set: { if !$0 { doubtful = nil } }, presenting: doubtful
         ) { found in
-            Button("Add Anyway") { add(to: found.playlist) }
             Button("Cancel", role: .cancel) {}
+            Button("Add Anyway") { add(to: found.playlist) }
         } message: { found in
             Text(
                 adding.songs.count == 1

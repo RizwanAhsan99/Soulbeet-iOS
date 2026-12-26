@@ -53,13 +53,13 @@ struct SettingsScreen: View {
             await loadChanges()
             favorites = (try? await services.library.favorites().count) ?? 0
         }
-        .alert("Sign Out?", isPresented: $isAskingToLeave) {
+        .question("Sign Out?", isPresented: $isAskingToLeave) {
             Button("Cancel", role: .cancel) {}
             Button("Sign Out", role: .destructive) { Task { await leave() } }
         } message: {
             Text(lossText(loss))
         }
-        .alert("Could Not Sign Out", isPresented: Binding { error != nil } set: { if !$0 { error = nil } }) {
+        .question("Could Not Sign Out", isPresented: Binding { error != nil } set: { if !$0 { error = nil } }) {
         } message: {
             Text(error ?? "")
         }
@@ -68,15 +68,12 @@ struct SettingsScreen: View {
     private var downloads: some View {
         Section {
             StorageRow()
-            Picker(
-                "Concurrent Downloads",
+            ChoiceRow(
+                title: "Concurrent Downloads",
                 selection: Binding { services.connection.settings.concurrentDownloads } set: {
                     services.connection.settings.concurrentDownloads = $0
-                }
-            ) {
-                ForEach(AppSettings.downloadChoices, id: \.self) { Text("\($0)").tag($0) }
-            }
-            Toggle(
+                }, options: AppSettings.downloadChoices.map { ($0, "\($0)") })
+            Switch(
                 "Download Favorites",
                 isOn: Binding { services.downloads.keepsFavorites } set: { services.setKeepsFavorites($0) })
         } header: {
@@ -93,7 +90,7 @@ struct SettingsScreen: View {
         Section {
             qualityPicker("Wi-Fi Quality", \.wifiQuality)
             qualityPicker("Mobile Data Quality", \.mobileQuality)
-            Toggle(
+            Switch(
                 "Offline Only",
                 isOn: Binding { services.connection.settings.isOfflineOnly } set: { services.sync.setOfflineOnly($0) })
         } header: {
@@ -107,23 +104,20 @@ struct SettingsScreen: View {
 
     private func qualityPicker(_ title: String, _ setting: ReferenceWritableKeyPath<AppSettings, StreamQuality>) -> some View {
         let settings = services.connection.settings
-        return Picker(title, selection: Binding { settings[keyPath: setting] } set: { settings[keyPath: setting] = $0 }) {
-            ForEach(StreamQuality.allCases, id: \.self) { Text($0.name).tag($0) }
-        }
+        return ChoiceRow(
+            title: title, selection: Binding { settings[keyPath: setting] } set: { settings[keyPath: setting] = $0 },
+            options: StreamQuality.allCases.map { ($0, $0.name) })
     }
 
     /// Older phones have only one look.
     @ViewBuilder private var appearance: some View {
         if Look.supportsGlass {
             Section {
-                Picker(
-                    "Look",
+                ChoiceRow(
+                    title: "Look",
                     selection: Binding { services.connection.settings.lookChoice } set: {
                         services.connection.settings.lookChoice = $0
-                    }
-                ) {
-                    ForEach(Look.allCases, id: \.self) { Text($0.name).tag($0) }
-                }
+                    }, options: Look.allCases.map { ($0, $0.name) })
             } header: {
                 ListHeading("Appearance")
             } footer: {
@@ -135,7 +129,7 @@ struct SettingsScreen: View {
     private var discovery: some View {
         let plays = services.discoveryPlays
         return Section {
-            Toggle("Count Plays", isOn: Binding { plays.isOn ?? false } set: { countPlays($0) })
+            Switch("Count Plays", isOn: Binding { plays.isOn ?? false } set: { countPlays($0) })
                 .disabled(plays.isOn == nil || plays.isSaving || !services.connection.isOnline)
             if let playsError { Text(playsError).role(.small).foregroundStyle(Palette.gold) }
         } header: {

@@ -140,15 +140,14 @@ struct DownloadOptions<Head: View>: View {
     }
 
     private func filters(_ view: FfiPickView) -> some View {
-        Menu {
-            Picker("Sort", selection: Binding { view.sort } set: { picks.handle?.setSort(sort: $0) }) {
-                ForEach([FfiPickSort.bestMatch, .fastest, .mostTracks, .freeSlot, .lossless], id: \.self) { Text(sortName($0)).tag($0) }
-            }
+        ActionMenu {
+            MenuChoices(
+                title: "Sort", selection: Binding { view.sort } set: { picks.handle?.setSort(sort: $0) },
+                options: [FfiPickSort.bestMatch, .fastest, .mostTracks, .freeSlot, .lossless].map { ($0, sortName($0)) })
             if view.services.count > 1 {
-                Picker("Service", selection: Binding { view.service } set: { picks.handle?.setService(service: $0) }) {
-                    Text("All Services").tag(String?.none)
-                    ForEach(view.services, id: \.id) { Text("\($0.name) (\($0.sources))").tag(String?.some($0.id)) }
-                }
+                MenuChoices(
+                    title: "Service", selection: Binding { view.service } set: { picks.handle?.setService(service: $0) },
+                    options: [(nil, "All Services")] + view.services.map { ($0.id, "\($0.name) (\($0.sources))") })
             }
         } label: {
             HStack(spacing: 6) {

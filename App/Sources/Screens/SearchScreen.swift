@@ -43,7 +43,7 @@ struct SearchScreen: View {
             }
         }
         .pageTop("Search", .first) {
-            Menu("More", systemImage: "ellipsis") {
+            ActionMenu("More", systemImage: "ellipsis") {
                 Button("Search MusicBrainz", systemImage: "globe") { catalog.searchMusicBrainz() }
                     .disabled(isOfflineOnly || catalog.words.unlessBlank == nil)
                 Button("Direct Search", systemImage: "folder.badge.gearshape", action: searchDirectly).disabled(isOfflineOnly)

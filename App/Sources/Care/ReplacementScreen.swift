@@ -18,16 +18,16 @@ struct ReplacementScreen: View {
                     } else {
                         Text("Soulbeet looks for new covers and lyrics and puts them in place of the ones you have. First, choose the files.")
                             .role(.small).foregroundStyle(Palette.textSecondary)
-                        Toggle("Album Covers", isOn: $review.covers).tint(Palette.greenSolid).disabled(review.isBusy)
-                        Toggle("Lyrics", isOn: $review.lyrics).tint(Palette.greenSolid).disabled(review.isBusy)
+                        Switch("Album Covers", isOn: $review.covers).tint(Palette.greenSolid).disabled(review.isBusy)
+                        Switch("Lyrics", isOn: $review.lyrics).tint(Palette.greenSolid).disabled(review.isBusy)
                     }
                 }
                 .role(.body).foregroundStyle(Palette.text).listRowSeparator(.hidden)
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { bar }
-            .alert("Replace \(review.count)?", isPresented: $isAsking) {
-                Button("Replace", role: .destructive) { Task { await review.replace() } }
+            .question("Replace \(review.count)?", isPresented: $isAsking) {
                 Button("Cancel", role: .cancel) {}
+                Button("Replace", role: .destructive) { Task { await review.replace() } }
             } message: {
                 Text("Your current copies are overwritten where something new is found. This can’t be undone.")
             }

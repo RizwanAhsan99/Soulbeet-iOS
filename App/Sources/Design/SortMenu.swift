@@ -10,11 +10,11 @@ struct SortOptions: View {
         Section("Sort by") {
             ForEach(list.options, id: \.self) { key in
                 let isChosen = key == order.key
-                // A toggle, because it has the check mark. Choosing the same one again turns the order around.
-                Toggle(isOn: Binding(get: { isChosen }, set: { _ in services.choices.choose(key, for: list) })) {
-                    Text(key.title)
-                    if isChosen { Text(order.isReversed ? "Reversed" : "Choose again to reverse") }
-                }
+                // Choosing the same one again turns the order around.
+                MenuChoice(
+                    title: key.title, detail: isChosen ? order.isReversed ? "Reversed" : "Choose again to reverse" : nil,
+                    isChosen: isChosen
+                ) { services.choices.choose(key, for: list) }
             }
         }
     }
@@ -25,6 +25,6 @@ struct SortMenu: View {
     let list: SortedList
 
     var body: some View {
-        Menu("More", systemImage: "ellipsis") { SortOptions(list: list) }
+        ActionMenu("More", systemImage: "ellipsis") { SortOptions(list: list) }
     }
 }

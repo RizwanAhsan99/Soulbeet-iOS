@@ -57,14 +57,15 @@ struct TransferList: View {
         .refreshable { await transfers.refresh() }
         .task { await transfers.refresh() }
         .sheet(item: $matching) { MatchScreen(title: $0.title, picker: $0.picker) }
-        .confirmationDialog(
+        .options(
             "Stop \(asksAbout.map { stoppable($0).count } ?? 0) downloads?",
-            isPresented: Binding { asksAbout != nil } set: { if !$0 { asksAbout = nil } },
-            titleVisibility: .visible, presenting: asksAbout
-        ) { group in
-            Button("Stop Downloads", role: .destructive) { Task { await transfers.stop(group) } }
+            isPresented: Binding { asksAbout != nil } set: { if !$0 { asksAbout = nil } }
+        ) {
+            if let group = asksAbout {
+                Button("Stop Downloads", role: .destructive) { Task { await transfers.stop(group) } }
+            }
         } message: {
-            Text("Songs of “\($0.title)” that are finished stay.")
+            if let group = asksAbout { Text("Songs of “\(group.title)” that are finished stay.") }
         }
     }
 
@@ -100,7 +101,7 @@ struct TransferList: View {
         let open = first.flatMap { step in [.pickSource, .chooseMatch, .editTags].contains(step) ? { start(step, group) } : nil }
         return TransferRow(group: group, isBusy: services.transfers.isBusy(group), open: open) {
             if !steps.isEmpty {
-                Menu {
+                ActionMenu {
                     ForEach(steps, id: \.self) { step in
                         Button(name(of: step), systemImage: icon(of: step)) { start(step, group) }
                             .disabled(!isCurrent || isHeld(step, in: group))
