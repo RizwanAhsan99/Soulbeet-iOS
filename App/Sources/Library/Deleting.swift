@@ -31,8 +31,10 @@ final class Deleting {
         let kind: Kind
         /// Of the listener, by name.
         var playlists: [String] = []
-        /// Whether every song that stays is there for someone else.
-        var isForOthers = true
+        /// How many songs of the album others use. They stay, but the server hides them from the listener's mixes.
+        var shared = 0
+        /// A star can delete a song when the server has that rule.
+        var warnsOfStars = false
         fileprivate var songIDs: [String] = []
     }
 
@@ -98,10 +100,12 @@ final class Deleting {
             let check = try await server.check(album: album.id)
             let songs = check.deletable
             if !songs.isEmpty {
+                let shared = check.tracks.count(where: \.protectedByOtherListener)
+                let warns = shared > 0 ? await edits.oneStarRule() != false : false
                 return Question(
                     target: .album(album), kind: .deleteAlbum(count: songs.count, of: check.tracks.count, bytes: check.deletableBytes),
                     playlists: check.ownPlaylists,
-                    isForOthers: check.tracks.allSatisfy { $0.canDelete || $0.protectedByOtherListener }, songIDs: songs)
+                    shared: shared, warnsOfStars: warns, songIDs: songs)
             }
             guard check.isShared else { return nil }
             return Question(target: .album(album), kind: .hide(warns: await edits.oneStarRule() != false))
@@ -262,6 +266,8 @@ func leavingText(_ leaving: Deleting.Leaving) -> String {
     return isPart ? "Deleted \(songCount(leaving.songIDs.count)) of “\(leaving.target.name)”." : "Deleted “\(leaving.target.name)”."
 }
 
+private let oneStarRisk = " Your server may delete songs you rate one star."
+
 func deleteTexts(_ question: Deleting.Question) -> (title: String, message: String, button: String) {
     let name = "“\(question.target.name)”"
     let playlists = question.playlists.isEmpty ? "" : " Also in: \(question.playlists.joined(separator: ", "))."
@@ -274,14 +280,17 @@ func deleteTexts(_ question: Deleting.Question) -> (title: String, message: Stri
         guard stay > 0 else {
             return ("Delete \(name) for Good?", "Deletes \(songCount(count))\(size) from your server.\(playlists)", "Delete Album")
         }
-        let why = question.isForOthers ? "others use" : "your server protects"
-        let rest = stay == 1 ? "1 stays, because \(why) it." : "\(stay) stay, because \(why) them."
-        return (
-            "Delete Songs of \(name) for Good?", "Deletes \(count) of \(all) songs\(size) from your server. \(rest)\(playlists)",
-            "Delete Files"
-        )
+        var text = "Deletes \(count) of \(all) songs\(size) from your server."
+        if question.shared == 1 {
+            text += " Others use 1 song, so it stays, but hidden from your mixes: no heart, and one star."
+        } else if question.shared > 1 {
+            text += " Others use \(question.shared) songs, so they stay, but hidden from your mixes: no hearts, and one star."
+        }
+        if question.warnsOfStars { text += oneStarRisk }
+        if stay > question.shared { text += " Your server protects \(songCount(stay - question.shared))." }
+        return ("Delete Songs of \(name) for Good?", text + playlists, "Delete Files")
     case .hide(let warns):
-        let risk = warns ? " Your server may delete songs you rate one star." : ""
+        let risk = warns ? oneStarRisk : ""
         if case .album = question.target {
             return (
                 "Hide \(name)?",

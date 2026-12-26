@@ -169,16 +169,37 @@ final class DeletingTests {
     @Test func aPartlySharedAlbumSaysHowMany() async throws {
         bench.replies["/api/curation/album-guard-preview/al1"] = Self.album(free: 8, shared: 2)
         bench.replies["/api/curation/drop-album"] = #"{"deleted_song_ids":["s0","s1","s2","s3","s4","s5","s6"]}"#
+        bench.core.answers.oneStarOnServer = false
         deleting.ask(album)
         try await eventually { self.deleting.question != nil }
         #expect(deleting.question?.kind == .deleteAlbum(count: 8, of: 10, bytes: 5_000_000))
-        #expect(deleteTexts(try #require(deleting.question)).message == "Deletes 8 of 10 songs (5 MB) from your server. 2 stay, because others use them. Also in: Late Drive.")
+        #expect(deleteTexts(try #require(deleting.question)).message == "Deletes 8 of 10 songs (5 MB) from your server. Others use 2 songs, so they stay, but hidden from your mixes: no hearts, and one star. Also in: Late Drive.")
         deleting.answer(true)
         #expect(library.hidden.count == 8 && library.hiddenAlbums.isEmpty)
         #expect(leavingText(try #require(deleting.leaving)) == "Deleted 8 songs of “\(album.name)”.")
         try await eventually { self.syncs == 1 }
         #expect(posts == [["album_id": "al1", "confirm_delete": true, "protect_only": false]] && gone.count == 7)
         #expect(library.hidden.count == 7 && told.last == "1 song was not deleted.")
+    }
+
+    /// The server gives one star to the songs that others use.
+    @Test func aPartlySharedAlbumWarnsWhenOneStarDeletes() async throws {
+        bench.replies["/api/curation/album-guard-preview/al1"] = Self.album(free: 1, shared: 1)
+        bench.core.answers.oneStarOnServer = true
+        deleting.ask(album)
+        try await eventually { self.deleting.question != nil }
+        let text = deleteTexts(try #require(deleting.question)).message
+        #expect(text.contains("Others use 1 song, so it stays, but hidden from your mixes: no heart, and one star. Your server may delete songs you rate one star."))
+    }
+
+    @Test func aPartlyProtectedAlbumSaysSo() async throws {
+        bench.replies["/api/curation/album-guard-preview/al1"] = Self.album(free: 2, shared: 1)
+            .replacing(#""protected_by_other_listener":true"#, with: #""protected_by_other_listener":false"#)
+        bench.core.answers.oneStarOnServer = true
+        deleting.ask(album)
+        try await eventually { self.deleting.question != nil }
+        let text = deleteTexts(try #require(deleting.question)).message
+        #expect(text == "Deletes 2 of 3 songs (5 MB) from your server. Your server protects 1 song. Also in: Late Drive.")
     }
 
     @Test func aWholeAlbumLeavesTheList() async throws {
