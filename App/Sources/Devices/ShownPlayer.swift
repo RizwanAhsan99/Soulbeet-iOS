@@ -27,7 +27,8 @@ protocol ShownPlayer: AnyObject {
     func remove(_ id: UUID)
     func playNext(_ songs: [FfiTrack])
     func addToQueue(_ songs: [FfiTrack])
-    func move(fromOffsets source: IndexSet, toOffset target: Int)
+    /// With `claims`, songs of Endless go among the listener's own.
+    func move(fromOffsets source: IndexSet, toOffset target: Int, claims: Bool)
     func setShuffled(_ on: Bool)
     func setRepeatMode(_ mode: PlayQueue.RepeatMode)
 }
@@ -40,6 +41,7 @@ extension ShownPlayer {
         guard isOrderKnown else { return queue.entries.filter { $0.id != queue.current?.id } }
         return Array(queue.entries.dropFirst((queue.currentIndex ?? -1) + 1))
     }
+    var earlier: [PlayQueue.Entry] { isOrderKnown ? queue.earlier : [] }
 }
 
 extension PlayerService: ShownPlayer {

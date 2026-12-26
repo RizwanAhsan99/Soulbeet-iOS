@@ -1148,6 +1148,19 @@ struct SheetPictures {
         #expect(try stage.brightPointsBesideTheTitle() > 20)
     }
 
+    @Test(arguments: Look.allCases)
+    func queueCanBeCleared(look: Look) async throws {
+        let stage = try await Stage(look: look)
+        stage.load(song: 3)
+        stage.services.player.clearNext()
+        try await stage.show(QueueScreen())
+        try stage.save("queue-cleared-\(look)")
+        #expect(stage.services.player.cleared != nil)
+        let songs = SongsToAdd(songs: stage.services.player.queuedSongs, name: "Queue, 26 December")
+        try await stage.show(PlaylistDetails(playlist: nil, adding: songs, name: songs.name) { _ in })
+        try stage.save("queue-save-\(look)")
+    }
+
     /// With everything that a menu can hold.
     @Test(arguments: [DynamicTypeSize.large, .accessibility5])
     func classicMenu(size: DynamicTypeSize) async throws {

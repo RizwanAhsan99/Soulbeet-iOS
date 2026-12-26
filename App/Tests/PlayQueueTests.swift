@@ -51,6 +51,11 @@ struct PlayQueueTests {
         #expect(ids(queue) == ["a", "x", "y", "b", "c"])
     }
 
+    @Test func earlierIsTheLatestFirst() {
+        #expect(queue(["a", "b", "c", "d"], at: 2).earlier.map(\.songID) == ["b", "a"])
+        #expect(queue(["a", "b"]).earlier.isEmpty && PlayQueue().earlier.isEmpty)
+    }
+
     // MARK: Songs that cannot play
 
     private let onlyAAndD = { (id: String) in ["a", "d"].contains(id) }
@@ -218,5 +223,99 @@ struct PlayQueueTests {
         #expect(following(.one) == [1, 1, 1, 1, 1])
         #expect(following(.off, hidden: ["c"]) == [3] && following(.all, hidden: ["c", "a"]) == [3, 1, 3, 1, 3])
         #expect(following(.all, hidden: ["a", "b", "c", "d"]).isEmpty && PlayQueue().following(3).isEmpty)
+    }
+
+    // MARK: Endless
+
+    /// a, b and c, and x and y from Endless.
+    private func endless(at index: Int = 0, shuffled: Bool = false) -> PlayQueue {
+        var queue = queue(["a", "b", "c"], at: index)
+        queue.setShuffled(shuffled)
+        queue.appendEndless([("x", "Same genre"), ("y", "Same artist")])
+        return queue
+    }
+
+    private func marked(_ queue: PlayQueue) -> [String] { queue.entries.filter { queue.isEndless($0.id) }.map(\.songID) }
+
+    @Test func ownSongsStandBeforeEndless() {
+        var queue = endless()
+        #expect(ids(queue) == ["a", "b", "c", "x", "y"] && marked(queue) == ["x", "y"])
+        #expect(queue.reasons[queue.entries[3].id] == "Same genre")
+        queue.append(["d"])
+        queue.playNext(["n"])
+        #expect(ids(queue) == ["a", "n", "b", "c", "d", "x", "y"] && marked(queue) == ["x", "y"])
+        // Songs that played already stay where they are.
+        queue.jump(to: queue.entries[5].id)
+        queue.append(["e"])
+        #expect(ids(queue) == ["a", "n", "b", "c", "d", "x", "e", "y"])
+    }
+
+    @Test func addingWhileShuffledKeepsEndlessLastInBothOrders() {
+        var queue = endless(shuffled: true)
+        queue.append(["d"])
+        #expect(ids(queue).suffix(3) == ["d", "x", "y"])
+        queue.setShuffled(false)
+        #expect(ids(queue) == ["a", "b", "c", "d", "x", "y"])
+    }
+
+    @Test func shuffleLeavesEndlessBehind() {
+        for _ in 0..<20 {
+            var queue = endless(at: 1)
+            queue.setShuffled(true)
+            #expect(ids(queue)[0] == "b" && Set(ids(queue)[1...2]) == ["a", "c"] && ids(queue).suffix(2) == ["x", "y"])
+        }
+        // What Endless played already is not mixed in again.
+        var queue = endless()
+        queue.jump(to: queue.entries[4].id)
+        queue.setShuffled(true)
+        #expect(ids(queue)[0] == "x" && queue.current?.songID == "y" && queue.earlier.map(\.songID) == ["x"])
+        #expect(Set(ids(queue).suffix(3)) == ["a", "b", "c"])
+    }
+
+    @Test func aSongMovedAmongOwnOnesIsMine() {
+        var queue = endless()
+        queue.move(fromOffsets: [4], toOffset: 2, claims: true)
+        #expect(ids(queue) == ["a", "b", "y", "c", "x"] && marked(queue) == ["x"])
+        // To the very end of the own songs.
+        queue.move(fromOffsets: [4], toOffset: 4, claims: true)
+        #expect(marked(queue).isEmpty)
+    }
+
+    @Test func aClaimedSongStaysMineAfterShuffling() {
+        var queue = endless(shuffled: true)
+        queue.move(fromOffsets: [4], toOffset: 1, claims: true)
+        queue.setShuffled(false)
+        #expect(ids(queue) == ["a", "b", "c", "y", "x"] && marked(queue) == ["x"])
+    }
+
+    @Test func ownSongsDoNotGetBehindEndless() {
+        var queue = endless()
+        queue.move(fromOffsets: [1], toOffset: 5)
+        #expect(ids(queue) == ["a", "c", "b", "x", "y"] && marked(queue) == ["x", "y"])
+        queue.move(fromOffsets: [3], toOffset: 5)
+        #expect(ids(queue) == ["a", "c", "b", "y", "x"])
+    }
+
+    @Test func removingEndlessKeepsWhatPlayed() {
+        var queue = endless()
+        queue.jump(to: queue.entries[3].id)
+        queue.removeEndless()
+        #expect(ids(queue) == ["a", "b", "c", "x"] && queue.current?.songID == "x" && marked(queue) == ["x"])
+        queue.setShuffled(true)
+        #expect(ids(queue).count == 4)
+        queue.start(["a"], at: 0, shuffled: false)
+        #expect(queue.reasons.isEmpty)
+    }
+
+    @Test(arguments: [false, true])
+    func endlessSurvivesARestart(shuffled: Bool) throws {
+        let queue = endless(at: 1, shuffled: shuffled)
+        let saved = queue.saved
+        #expect(saved.songIDs == ["a", "b", "c", "x", "y"] && saved.endless == [3, 4])
+        let back = try #require(
+            PlayQueue.restored(
+                songIDs: saved.songIDs, currentIndex: saved.currentIndex, shuffleOrder: saved.shuffleOrder, endless: saved.endless,
+                keeping: ["a", "b", "c", "y"]))
+        #expect(marked(back.queue) == ["y"] && ids(back.queue).last == "y" && back.queue.current?.songID == "b")
     }
 }

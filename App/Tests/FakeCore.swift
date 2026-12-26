@@ -119,6 +119,13 @@ final class FakeCore: SessionCore {
         /// Used up one by one.
         var matchErrors: [FfiError] = []
         var holdsMatches = false
+
+        // Endless and radio
+        /// Used up one by one. After that, nothing is similar.
+        var similar: [Result<[String], FfiError>] = []
+        var holdsEndless = false
+        var endlessAsked: [FfiEndlessRequest] = []
+        var endlessOffline: [Bool] = []
     }
 
     let journal: Journal
@@ -259,6 +266,18 @@ final class FakeCore: SessionCore {
 
     private static func name(_ profile: FfiAudioQualityProfile) -> String {
         if case .customTranscode(let format, let rate) = profile { "\(format)\(rate)" } else { "original" }
+    }
+
+    // MARK: Endless
+
+    func endlessNextWithOffline(req: FfiEndlessRequest, offlineOnly: Bool) async throws -> FfiEndlessResponse {
+        state.withLock {
+            $0.endlessAsked.append(req)
+            $0.endlessOffline.append(offlineOnly)
+        }
+        while answers.holdsEndless { try? await Task.sleep(for: .milliseconds(5)) }
+        let found = state.withLock { $0.similar.isEmpty ? .success([]) : $0.similar.removeFirst() }
+        return FfiEndlessResponse(tracks: try found.get().map { .fake($0) }, feel: req.feel ?? .balanced, usedSonic: false)
     }
 
     // MARK: Notifications
@@ -1015,4 +1034,13 @@ extension FfiMatchCandidate {
 func eventually(_ line: SourceLocation = #_sourceLocation, _ condition: () -> Bool) async throws {
     for _ in 0..<400 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
     #expect(condition(), sourceLocation: line)
+}
+
+extension FfiEndlessTrack {
+    static func fake(_ id: String) -> FfiEndlessTrack {
+        FfiEndlessTrack(
+            songId: id, title: "Song \(id)", artist: "Artist", album: nil, albumId: nil, coverArtId: nil, duration: 200, rating: 0,
+            starred: false, isDiscovery: false, reasonLabel: "Similar to \(id)", rgTrackGain: nil, rgAlbumGain: nil,
+            rgTrackPeak: nil, rgAlbumPeak: nil, score: 1)
+    }
 }

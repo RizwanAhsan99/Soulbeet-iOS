@@ -67,6 +67,8 @@ protocol SessionCore: AnyObject, Sendable {
     /// For the whole account, on every device.
     func setDiscoveryHistory(expected: FfiDiscoveryHistory, enabled: Bool) async throws -> FfiDiscoveryHistory
     func enqueueMutation(mutation: FfiOutboxMutation) async throws -> Int64
+    /// Similar songs. From the library on this phone when the server does not answer in time.
+    func endlessNextWithOffline(req: FfiEndlessRequest, offlineOnly: Bool) async throws -> FfiEndlessResponse
     func enqueueDiscoveryPlay(play: FfiDiscoveryPlay) async throws -> Bool
     func drainDiscoveryPlays() async throws -> Int64?
     func getOrFetchCoverArt(coverArtId: String, size: UInt32?) async throws -> String

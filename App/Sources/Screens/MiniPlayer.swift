@@ -123,21 +123,29 @@ struct NoticeView: View {
         ZStack {
             // Undo is there for a short time only, so it comes first.
             if let song = services.edits.dropped {
-                HStack(spacing: 16) {
-                    Text(droppedText(song))
-                    Button("Undo") { services.edits.undoDrop() }.role(.body, weight: .bold)
-                }
-                .noticeStyle()
+                undoable(droppedText(song)) { services.edits.undoDrop() }
+            } else if let count = services.player.cleared {
+                undoable(clearedText(count)) { services.player.undoClear() }
             } else if let notice = services.player.notice {
                 Text(notice).noticeStyle()
             }
         }
         .animation(.default, value: services.player.notice)
         .animation(.default, value: services.edits.dropped?.id)
+        .animation(.default, value: services.player.cleared)
+    }
+
+    private func undoable(_ text: String, undo: @escaping () -> Void) -> some View {
+        HStack(spacing: 16) {
+            Text(text)
+            Button("Undo", action: undo).role(.body, weight: .bold)
+        }
+        .noticeStyle()
     }
 }
 
 func droppedText(_ song: FfiTrack) -> String { "Dropped “\(song.title)”." }
+func clearedText(_ count: Int) -> String { "\(count == 1 ? "1 song" : "\(count) songs") cleared." }
 
 extension View {
     fileprivate func noticeStyle() -> some View {

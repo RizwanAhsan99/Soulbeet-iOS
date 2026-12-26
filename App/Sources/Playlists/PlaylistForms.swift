@@ -7,6 +7,8 @@ enum PlaylistForm: Identifiable {
     case edit(FfiPlaylist)
     /// Songs look for a playlist.
     case choose(SongsToAdd)
+    /// They become a playlist with their name, unless the user changes it.
+    case save(SongsToAdd)
     /// From another service.
     case bring
 
@@ -15,6 +17,7 @@ enum PlaylistForm: Identifiable {
         case .new: "new"
         case .edit(let playlist): "edit \(playlist.id)"
         case .choose: "choose"
+        case .save: "save"
         case .bring: "bring"
         }
     }
@@ -40,6 +43,7 @@ private struct PlaylistForms: ViewModifier {
                 case .new: PlaylistDetails(playlist: nil, opens: opens)
                 case .edit(let playlist): PlaylistDetails(playlist: playlist, opens: opens)
                 case .choose(let songs): PlaylistPicker(adding: songs)
+                case .save(let songs): PlaylistDetails(playlist: nil, adding: songs, name: songs.name, opens: opens)
                 case .bring: PlaylistImportScreen(opens: opens)
                 }
             }
@@ -59,8 +63,10 @@ private struct PlaylistForms: ViewModifier {
 /// Makes a playlist, or changes the name and the description of one.
 struct PlaylistDetails: View {
     let playlist: FfiPlaylist?
-    /// They go into the new playlist. Then this is a page of the picker.
+    /// They go into the new playlist.
     let adding: SongsToAdd?
+    /// A page of the picker, not a sheet of its own.
+    private let isPage: Bool
     let done: () -> Void
     let opens: (Route) -> Void
     @Environment(AppServices.self) private var services
@@ -70,17 +76,21 @@ struct PlaylistDetails: View {
     @State private var isPublic = false
     @FocusState private var isNaming: Bool
 
-    init(playlist: FfiPlaylist?, adding: SongsToAdd? = nil, done: @escaping () -> Void = {}, opens: @escaping (Route) -> Void) {
+    init(
+        playlist: FfiPlaylist?, adding: SongsToAdd? = nil, name: String? = nil, done: @escaping () -> Void = {},
+        opens: @escaping (Route) -> Void
+    ) {
         self.playlist = playlist
         self.adding = adding
+        isPage = adding != nil && name == nil
         self.done = done
         self.opens = opens
-        _name = State(initialValue: playlist?.name ?? "")
+        _name = State(initialValue: playlist?.name ?? name ?? "")
         _comment = State(initialValue: playlist?.comment ?? "")
     }
 
     var body: some View {
-        if adding != nil {
+        if isPage {
             form.pageTop("New Playlist")
         } else {
             NavigationStack {
@@ -144,11 +154,8 @@ struct PlaylistDetails: View {
             } else if let made = await services.playlists.create(
                 name: name, comment: comment, isPublic: isPublic, songIDs: adding?.ids ?? [])
             {
-                if adding != nil {
-                    done()
-                    return services.player.tell("Added to \(made.name).")
-                }
-                dismiss()
+                if isPage { done() } else { dismiss() }
+                guard adding == nil else { return services.player.tell(isPage ? "Added to \(made.name)." : "Saved as \(made.name).") }
                 opens(.playlist(id: made.id, name: made.name))
             }
         }

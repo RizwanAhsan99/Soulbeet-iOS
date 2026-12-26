@@ -46,7 +46,8 @@ final class QueueKeeper {
         guard let saved, player.queue.current == nil,
             let (queue, isSameSong) = PlayQueue.restored(
                 songIDs: saved.queueTrackIds, currentIndex: Int(saved.currentIndex),
-                shuffleOrder: saved.shuffleOrder.map(Int.init), keeping: Set(songs.map(\.id)))
+                shuffleOrder: saved.shuffleOrder.map(Int.init), endless: saved.endlessIndices.map(Int.init),
+                keeping: Set(songs.map(\.id)))
         else { return }
         reporter.resuming = isSameSong ? saved.activePlay : nil
         player.restore(queue, songs: songs, position: isSameSong ? Double(saved.positionMs) / 1000 : 0, source: source)
@@ -61,7 +62,7 @@ final class QueueKeeper {
             positionMs: UInt64(max(0, player.position) * 1000), isPlaying: player.state == .playing,
             sourceLabel: player.source?.id,
             updatedAt: Int64(Date.now.timeIntervalSince1970), shuffleOrder: queue.shuffleOrder.map(UInt32.init),
-            endlessIndices: [], pickIndices: [], activePlay: reporter.counter.snapshot)
+            endlessIndices: queue.endless.map(UInt32.init), pickIndices: [], activePlay: reporter.counter.snapshot)
         // One after the other, so that the newest is the last.
         let previous = writing
         writing = Task {

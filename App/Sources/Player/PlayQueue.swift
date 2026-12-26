@@ -18,24 +18,29 @@ struct PlayQueue: Equatable {
     var repeatMode = RepeatMode.off
     /// The order to return to, only while shuffled.
     private var original: [UUID]?
+    /// Why Endless added a song. Those that did not play yet stand behind all others.
+    private(set) var reasons: [UUID: String] = [:]
 
     var isShuffled: Bool { original != nil }
     var current: Entry? { currentIndex.map { entries[$0] } }
+    /// What stands before the current song, the latest first.
+    var earlier: [Entry] { entries.prefix(currentIndex ?? 0).reversed() }
 
     // MARK: Saving
 
     /// As the core keeps it: the original order, and the playing order as places in it.
-    var saved: (songIDs: [String], currentIndex: Int, shuffleOrder: [Int]) {
-        guard let original else { return (entries.map(\.songID), currentIndex ?? 0, []) }
+    var saved: (songIDs: [String], currentIndex: Int, shuffleOrder: [Int], endless: [Int]) {
+        let marked = { [reasons] (ids: [UUID]) in ids.indices.filter { reasons[ids[$0]] != nil } }
+        guard let original else { return (entries.map(\.songID), currentIndex ?? 0, [], marked(entries.map(\.id))) }
         let songs = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0.songID) })
         let places = Dictionary(uniqueKeysWithValues: original.enumerated().map { ($1, $0) })
         let order = entries.map { places[$0.id] ?? 0 }
-        return (original.compactMap { songs[$0] }, currentIndex.map { order[$0] } ?? 0, order)
+        return (original.compactMap { songs[$0] }, currentIndex.map { order[$0] } ?? 0, order, marked(original))
     }
 
     /// Nil without any song that is left. When the current song is gone, the next one takes its place.
     static func restored(
-        songIDs: [String], currentIndex: Int, shuffleOrder: [Int], keeping: Set<String>
+        songIDs: [String], currentIndex: Int, shuffleOrder: [Int], endless: [Int] = [], keeping: Set<String>
     ) -> (queue: PlayQueue, isSameSong: Bool)? {
         guard !songIDs.isEmpty else { return nil }
         let isOrder = shuffleOrder.count == songIDs.count && Set(shuffleOrder) == Set(songIDs.indices)
@@ -49,6 +54,7 @@ struct PlayQueue: Equatable {
         var queue = PlayQueue()
         queue.entries = order.filter(isLeft).map { all[$0] }
         if isOrder { queue.original = songIDs.indices.filter(isLeft).map { all[$0].id } }
+        for place in endless where all.indices.contains(place) && isLeft(place) { queue.reasons[all[place].id] = "" }
         queue.currentIndex = queue.entries.firstIndex { $0.id == all[playing].id }
         return (queue, playing == current)
     }
@@ -76,8 +82,7 @@ struct PlayQueue: Equatable {
     mutating func replaceUpcoming(_ songIDs: [String]) {
         guard let currentIndex else { return append(songIDs) }
         entries.removeSubrange((currentIndex + 1)...)
-        let left = Set(entries.map(\.id))
-        original?.removeAll { !left.contains($0) }
+        forgetGone()
         append(songIDs)
     }
 
@@ -89,6 +94,7 @@ struct PlayQueue: Equatable {
     ) {
         entries = songIDs.map(Entry.init)
         original = nil
+        reasons = [:]
         currentIndex = entries.isEmpty ? nil : min(max(index, 0), entries.count - 1)
         guard shuffled, !entries.isEmpty else { return }
         currentIndex = entries.indices.filter { canPlay(entries[$0].songID) }.randomElement() ?? 0
@@ -100,8 +106,9 @@ struct PlayQueue: Equatable {
         let playing = current
         if on {
             original = entries.map(\.id)
-            let rest = entries.filter { $0.id != playing?.id }.shuffled()
-            entries = (playing.map { [$0] } ?? []) + rest
+            let rest = entries.filter { $0.id != playing?.id && !isEndless($0.id) }.shuffled()
+            entries = earlier.reversed().filter { isEndless($0.id) } + (playing.map { [$0] } ?? []) + rest
+                + entries.dropFirst((currentIndex ?? -1) + 1).filter { isEndless($0.id) }
         } else {
             let places = Dictionary(uniqueKeysWithValues: (original ?? []).enumerated().map { ($1, $0) })
             entries.sort { places[$0.id, default: .max] < places[$1.id, default: .max] }
@@ -119,20 +126,69 @@ struct PlayQueue: Equatable {
         }
     }
 
+    /// In front of what Endless added.
     mutating func append(_ songIDs: [String]) {
         let new = songIDs.map(Entry.init)
-        entries += new
-        original?.append(contentsOf: new.map(\.id))
+        let place = endlessStart
+        if let first = original?.firstIndex(where: { id in entries[place...].contains { $0.id == id } }) {
+            original?.insert(contentsOf: new.map(\.id), at: first)
+        } else {
+            original?.append(contentsOf: new.map(\.id))
+        }
+        entries.insert(contentsOf: new, at: place)
         if currentIndex == nil, !entries.isEmpty { currentIndex = 0 }
     }
 
-    mutating func move(fromOffsets source: IndexSet, toOffset target: Int) {
+    // MARK: Endless
+
+    func isEndless(_ id: UUID) -> Bool { reasons[id] != nil }
+
+    /// Where the songs of Endless that did not play yet begin.
+    var endlessStart: Int { entries.indices.dropFirst((currentIndex ?? -1) + 1).first { isEndless(entries[$0].id) } ?? entries.count }
+
+    mutating func appendEndless(_ songs: [(id: String, reason: String)]) {
+        let new = songs.map { Entry(songID: $0.id) }
+        entries += new
+        original?.append(contentsOf: new.map(\.id))
+        for (entry, song) in zip(new, songs) { reasons[entry.id] = song.reason }
+        if currentIndex == nil, !entries.isEmpty { currentIndex = 0 }
+    }
+
+    /// What played already stays.
+    mutating func removeEndless() {
+        entries.removeSubrange(endlessStart...)
+        forgetGone()
+    }
+
+    /// Makes songs of Endless the listener's own.
+    private mutating func claim(_ ids: [UUID]) {
+        for id in ids where isEndless(id) {
+            reasons[id] = nil
+            guard let old = original?.firstIndex(of: id) else { continue }
+            original?.remove(at: old)
+            let place = original?.firstIndex { isEndless($0) } ?? original?.count ?? 0
+            original?.insert(id, at: place)
+        }
+    }
+
+    private mutating func forgetGone() {
+        let left = Set(entries.map(\.id))
+        original?.removeAll { !left.contains($0) }
+        reasons = reasons.filter { left.contains($0.key) }
+    }
+
+    /// With `claims`, songs of Endless go among the listener's own.
+    mutating func move(fromOffsets source: IndexSet, toOffset target: Int, claims: Bool = false) {
         let playing = current
         let moved = source.map { entries[$0] }
         let before = source.count { $0 < target }
         entries = entries.enumerated().filter { !source.contains($0.offset) }.map(\.element)
         entries.insert(contentsOf: moved, at: target - before)
         currentIndex = entries.firstIndex { $0.id == playing?.id }
+        if claims { claim(moved.map(\.id)) }
+        let first = (currentIndex ?? -1) + 1
+        let following = entries[first...]
+        entries.replaceSubrange(first..., with: following.filter { !isEndless($0.id) } + following.filter { isEndless($0.id) })
     }
 
     /// Without the current song, the next one takes its place.
@@ -140,6 +196,7 @@ struct PlayQueue: Equatable {
         guard let index = entries.firstIndex(where: { $0.id == id }), let currentIndex else { return }
         entries.remove(at: index)
         original?.removeAll { $0 == id }
+        reasons[id] = nil
         let new = index < currentIndex ? currentIndex - 1 : min(currentIndex, entries.count - 1)
         self.currentIndex = new >= 0 ? new : nil
     }
@@ -148,8 +205,7 @@ struct PlayQueue: Equatable {
     mutating func keepOnly(_ songIDs: Set<String>) {
         let playing = current
         entries.removeAll { !songIDs.contains($0.songID) && $0.id != playing?.id }
-        let left = Set(entries.map(\.id))
-        original?.removeAll { !left.contains($0) }
+        forgetGone()
         currentIndex = entries.firstIndex { $0.id == playing?.id }
     }
 

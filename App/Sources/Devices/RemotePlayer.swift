@@ -415,7 +415,7 @@ final class RemotePlayer: ShownPlayer {
     }
 
     /// Only the iPhone's own queue can be put in order.
-    func move(fromOffsets source: IndexSet, toOffset target: Int) {}
+    func move(fromOffsets source: IndexSet, toOffset target: Int, claims: Bool) {}
 
     /// The new order comes with the next report.
     func setShuffled(_ on: Bool) {
