@@ -41,7 +41,8 @@ final class AppServices {
     init(
         session: SessionService = SessionService(), settings: AppSettings = AppSettings(defaults: .standard),
         choices defaults: UserDefaults? = .standard, engine: any AudioEngine = QueueEngine(),
-        finder: CastFinder = CastFinder(), speaker: @escaping (CastSpeaker) -> any CastChannel = { $0.open() }
+        finder: CastFinder = CastFinder(), speaker: @escaping (CastSpeaker) -> any CastChannel = { $0.open() },
+        picked: PickedLyrics = PickedLyrics(file: CoreStore().lyrics)
     ) {
         self.session = session
         let connection = Connection(settings: settings)
@@ -68,7 +69,7 @@ final class AppServices {
         let reader = ServerReader(session: session, connection: connection)
         let activity = ServerActivity(reader: reader)
         self.activity = activity
-        let lyrics = LyricsStore(reader: reader)
+        let lyrics = LyricsStore(reader: reader, picked: picked)
         self.lyrics = lyrics
         sync.onInboxChanged = { Task { await inbox.refresh() } }
         let downloads = DownloadService(session: session, connection: connection, library: library)
