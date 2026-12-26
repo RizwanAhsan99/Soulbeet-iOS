@@ -5,8 +5,8 @@ import Testing
 
 @MainActor
 struct LibrarySectionTests {
-    @Test func sectionsStandInAndroidsOrder() {
-        #expect(LibrarySection.allCases.map(\.title) == ["Playlists", "Songs", "Albums", "Artists", "Favorites", "Downloaded"])
+    @Test func sectionsStandInOrder() {
+        #expect(LibrarySection.allCases.map(\.title) == ["Playlists", "Songs", "Albums", "Artists", "Favorites", "Downloaded", "Stats"])
     }
 
     @Test func opensTheLastSection() throws {
@@ -18,7 +18,7 @@ struct LibrarySectionTests {
         defaults.set("albums", forKey: LibrarySection.key)
         #expect(section.wrappedValue == .albums)
         // From another version.
-        defaults.set("stats", forKey: LibrarySection.key)
+        defaults.set("genres", forKey: LibrarySection.key)
         #expect(section.wrappedValue == .playlists)
     }
 

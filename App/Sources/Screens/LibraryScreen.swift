@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The parts of the library, in the order of Soulbeet's Android app.
+/// The parts of the library, in the order of Soulbeet's website.
 enum LibrarySection: String, MenuSection {
-    case playlists, songs, albums, artists, favorites, downloaded
+    case playlists, songs, albums, artists, favorites, downloaded, stats
 
     /// Where the phone remembers the one that was open.
     static let key = "librarySection"
@@ -17,6 +17,7 @@ enum LibrarySection: String, MenuSection {
         case .artists: "music.mic"
         case .favorites: "heart.fill"
         case .downloaded: "arrow.down.circle"
+        case .stats: "chart.bar"
         }
     }
 }
@@ -33,6 +34,7 @@ struct SectionList: View {
         case .artists: ArtistsList()
         case .favorites: FavoritesList()
         case .downloaded: DownloadedList()
+        case .stats: StatsPage()
         }
     }
 }

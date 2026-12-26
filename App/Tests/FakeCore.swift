@@ -50,6 +50,7 @@ final class FakeCore: SessionCore {
         var files: Set<String> = []
         /// The music server knows the listener only by a cookie.
         var hasNoKey = false
+        var insights = FfiLibraryInsights.empty
         /// Where songs come from, as a music server names it.
         var streams: URL?
         /// Used up one by one.
@@ -332,6 +333,7 @@ final class FakeCore: SessionCore {
         return UInt32(items.count)
     }
 
+    func libraryInsights() async throws -> FfiLibraryInsights { answers.insights }
     func libraryStats() async throws -> FfiLibraryStats { throw FfiError.Internal(detail: "not used in tests") }
 
     func syncNow(forceFull: Bool) async throws -> FfiSyncReport {

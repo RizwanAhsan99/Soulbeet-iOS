@@ -737,6 +737,29 @@ struct SheetPictures {
         try stage.save("player-\(song)-\(size)-playing")
     }
 
+    /// With figures, before anything was played, and with a tap on a song.
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func stats(look: Look, size: DynamicTypeSize) async throws {
+        let stage = try await Stage(look: look) {
+            $0.insights = .fake(tracks: 12_345, rated: 6789, plays: 98_765)
+            $0.insights.genres.append(FfiCounted(name: "A Very Long Genre That Does Not Fit Beside Its Number", count: 3))
+        }
+        func page(_ name: String) async throws {
+            try await stage.show(NavigationStack { StatsPage().pageTop("Stats") }, size: size, most: 8)
+            #expect(try stage.overflow().width <= 0.5, "\(name)")
+            try stage.save("stats-\(name)-\(look)-\(size)")
+        }
+        try await page("top")
+        _ = try stage.coveredAtTheEnd()
+        try await stage.settle(most: 6)
+        try stage.save("stats-end-\(look)-\(size)")
+        stage.core.answers.insights = .fake(rated: 0, average: 0, ratings: [0, 0, 0, 0, 0], plays: 0)
+        stage.core.answers.insights.topArtists = []
+        stage.core.answers.insights.topSongs = []
+        stage.core.answers.insights.genres = []
+        try await page("new")
+    }
+
     @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
     func serverLists(look: Look, size: DynamicTypeSize) async throws {
         let stage = try await Stage(

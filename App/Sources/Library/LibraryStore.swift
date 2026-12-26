@@ -25,6 +25,7 @@ final class LibraryStore {
     func albums() async throws -> [FfiAlbum] { try await core()?.listAlbums(artistId: nil) ?? [] }
     func artists() async throws -> [FfiArtist] { try await core()?.listArtists() ?? [] }
     /// Those without a cover, such as mixes, get the one of their first song.
+    func stats() async throws -> FfiLibraryInsights { try await core()?.libraryInsights() ?? .empty }
     func playlists() async throws -> [FfiPlaylist] {
         guard let core = core() else { return [] }
         var playlists = try await core.listPlaylists()
