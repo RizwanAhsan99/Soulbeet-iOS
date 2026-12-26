@@ -269,6 +269,8 @@ struct ScreenPictures {
     @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
     func discover(look: Look, size: DynamicTypeSize) async throws {
         let stage = try await Stage(look: look)
+        await stage.services.libraryChanged()
+        #expect(stage.services.offersMoods)
         let navigator = Navigator()
         navigator.select(.discover)
         try await stage.show(MainScreen(account: stage.account, navigator: navigator), size: size)
@@ -809,6 +811,26 @@ struct SheetPictures {
         try await question()
         try await page("hide")
         deleting.answer(false)
+    }
+
+    /// Without sound analysis, with all of it, and when nothing matches.
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func moods(look: Look, size: DynamicTypeSize) async throws {
+        for (name, tier, count) in [("simple", "library_only", 120), ("full", "full_audio", 0)] {
+            let stage = try await Stage(
+                look: look, pages: ["/api/vibe/capabilities": MoodTests.lists(tier), "/api/vibe/preview": MoodTests.preview(count)])
+            let moods = stage.services.moods
+            await moods.load()
+            moods.filter.toggle(style: "Rock")
+            if tier == "full_audio" {
+                moods.filter.toggle(feel: "chill")
+                moods.filter.setEnergy(max: 45)
+            }
+            try await stage.show(NavigationStack { MoodScreen() }, size: size, most: 20)
+            #expect(try stage.overflow().width <= 0.5, "\(name)")
+            #expect(moods.count == count)
+            try stage.save("moods-\(name)-\(look)-\(size)")
+        }
     }
 
     /// Choosing a playlist for songs, and one with songs that can be taken out.

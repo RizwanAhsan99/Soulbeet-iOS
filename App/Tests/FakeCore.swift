@@ -382,7 +382,12 @@ final class FakeCore: SessionCore {
     }
 
     func libraryInsights() async throws -> FfiLibraryInsights { answers.insights }
-    func libraryStats() async throws -> FfiLibraryStats { throw FfiError.Internal(detail: "not used in tests") }
+    func libraryStats() async throws -> FfiLibraryStats {
+        let answers = answers
+        return FfiLibraryStats(
+            artistCount: UInt64(answers.artists.count), albumCount: UInt64(answers.albums.count), trackCount: UInt64(answers.songs.count),
+            playlistCount: UInt64(answers.playlists.count), starredTrackCount: 0, pendingDiscoveryCount: 0, readWhole: true, navidrome: nil)
+    }
 
     func syncNow(forceFull: Bool) async throws -> FfiSyncReport {
         journal.add("sync")

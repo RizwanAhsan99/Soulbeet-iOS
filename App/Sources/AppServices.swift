@@ -19,6 +19,7 @@ final class AppServices {
     let endlessSettings: EndlessSettings
     let endless: Endless
     private var radio: Radio?
+    let moods: MoodStore
     /// Whose details the page in front shows.
     var openedSong: OpenedSong?
     private let soundDetails: SoundDetailsFinder
@@ -166,6 +167,9 @@ final class AppServices {
             choices: { arriving.turn + remote.starts }
         ) { session.core }
         self.requests = requests
+        moods = MoodStore(
+            server: MoodServer(reader: reader, writer: writer), library: library, connection: connection,
+            choices: { arriving.turn + remote.starts }, tell: { [player] in player.tell($0) })
         let picks = SourcePicks { session.core }
         self.picks = picks
         let direct = DirectSearch { session.core }
@@ -178,6 +182,7 @@ final class AppServices {
         sync.onAlbumNews = { requests.received($0) }
         requests.tell = { [player] in player.tell($0) }
         playlists.onDeleted = { [weak self] in self?.playlistDeleted($0) }
+        moods.onPlay = { [weak self] in self?.play($0) }
         radio = Radio(
             library: library, choices: { arriving.turn + remote.starts }, tell: { [player] in player.tell($0) },
             play: { [weak self] in self?.play(radio: $1, from: $0) }
@@ -205,7 +210,7 @@ final class AppServices {
         }
         player.isDownloaded = { downloads.songIDs.contains($0) }
         follow({ connection.isOnline }) { isOnline in if isOnline { sync.syncSoon() } }
-        session.beforeClosing = { [weak self, radio, keeper, edits, deleting, recorder, playlists, importer, care, library, endless] in
+        session.beforeClosing = { [weak self, radio, keeper, edits, deleting, recorder, playlists, importer, care, library, endless, moods] in
             cast.close()
             remote.close()
             await devices.close()
@@ -225,6 +230,7 @@ final class AppServices {
             picks.close()
             direct.close()
             radio?.close()
+            moods.close()
             self?.openedSong = nil
             // The last changes can still go out, and the next account must be able to sign in.
             if connection.settings.isOfflineOnly { sync.setOfflineOnly(false) }
@@ -297,6 +303,9 @@ final class AppServices {
         if case .album(let album) = target, library.hiddenAlbums.contains(album.id) { pins.append(.album(id: album.id)) }
         for pin in pins where downloads.collections[pin] != nil { removeDownload(pin) }
     }
+
+    /// Without songs, there is nothing to choose from.
+    var offersMoods: Bool { hasSongs && moods.isOffered }
 
     func startRadio(from song: FfiTrack) { radio?.start(from: .song(song)) }
     func startRadio(from artist: FfiArtist) { radio?.start(from: .artist(artist.name)) }

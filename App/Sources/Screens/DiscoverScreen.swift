@@ -14,6 +14,7 @@ struct DiscoverScreen: View {
             VStack(alignment: .leading, spacing: 28) {
                 if StatusNotes.isNeeded(services) { StatusCard(isSigningIn: $isSigningIn).padding(.horizontal, 16) }
                 NewPicks()
+                if services.offersMoods { MoodCard() }
                 rightNow
                 yourSound
                 vault

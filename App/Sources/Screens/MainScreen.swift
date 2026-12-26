@@ -5,6 +5,7 @@ import SwiftUI
 enum Route: Hashable {
     case section(LibrarySection)
     case moments
+    case moods
     case album(id: String)
     /// From a song, with its album: not every artist of a song has a page.
     case artist(id: String, albumID: String? = nil)
@@ -209,6 +210,7 @@ extension View {
             switch route {
             case .section(let section): SectionList(section: section).pageTop(section.title)
             case .moments: MomentsScreen()
+            case .moods: MoodScreen()
             case .album(let id): AlbumScreen(id: id)
             case .artist(let id, let albumID): ArtistScreen(id: id, albumID: albumID)
             case .playlist(let id, let name): PlaylistScreen(id: id, name: name)
