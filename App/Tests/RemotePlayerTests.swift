@@ -96,7 +96,7 @@ struct RemotePlayerTests {
         remote.control("kitchen")
         try await all.eventually { remote.isInLibrary("a") }
         #expect(remote.currentSong?.title == "Far Away" && remote.currentSong?.artistName == "Somebody")
-        #expect(!remote.isInLibrary("ghost"))
+        #expect(!remote.isInLibrary("ghost") && remote.isUnknown("ghost") && !remote.isUnknown("a") && !remote.isUnknown("never seen"))
     }
 
     // MARK: Buttons

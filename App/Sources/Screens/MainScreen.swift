@@ -119,6 +119,7 @@ struct MainScreen: View {
         }
         .editQuestions(isInFront: !isShowingPlayer)
         .playlistForms(isInFront: !isShowingPlayer) { navigator.open($0) }
+        .songDetails(isInFront: !isShowingPlayer)
         .environment(navigator)
         .onAppear {
             services.requests.openTransfers = { [weak navigator] in navigator?.showTransfers() }

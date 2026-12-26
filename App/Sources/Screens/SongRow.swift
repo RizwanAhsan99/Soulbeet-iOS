@@ -139,6 +139,9 @@ struct SongMenu: View {
         if let id = song.artistId {
             Button("Go to Artist", systemImage: "music.mic") { open(.artist(id: id, albumID: song.albumId)) }
         }
+        if services.offersDetails(of: song) {
+            Button("Song Details", systemImage: "info.circle") { services.openDetails(of: song) }
+        }
         // Nothing for a song that is here because of its album or playlist.
         let target = FfiPinTarget.track(id: song.id)
         if services.downloads.collections[target] != nil {

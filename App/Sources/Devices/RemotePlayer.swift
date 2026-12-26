@@ -222,6 +222,11 @@ final class RemotePlayer: ShownPlayer {
         }
     }
 
+    /// Whether only the other device knows this song.
+    func isUnknown(_ songID: String) -> Bool {
+        device != nil && !isInLibrary(songID) && queue.entries.contains { $0.songID == songID }
+    }
+
     /// Call after every sync. Hearts and ratings can be new.
     func libraryChanged() { lookUp(queue.entries.map(\.songID)) }
 
