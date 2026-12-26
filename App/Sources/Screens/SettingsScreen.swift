@@ -101,9 +101,7 @@ struct SettingsScreen: View {
         } header: {
             ListHeading("Playback")
         } footer: {
-            ListNote(
-                "Personal hotspots and Low Data Mode count as mobile data. Balance Volume makes loud songs quieter, if their files say how loud they are. Not on Google Cast speakers. Offline Only plays only what is on your iPhone. Changes wait until you turn this off."
-            )
+            ListNote("Balance Volume makes loud songs quieter. Offline Only plays downloaded music.")
         }
     }
 
