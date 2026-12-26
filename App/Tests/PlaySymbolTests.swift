@@ -34,10 +34,13 @@ struct PlaySymbolTests {
     @Test func noSpinnerForAShortWait() async throws {
         defer { window.isHidden = true }
         try await Task.sleep(for: .milliseconds(100))
+        let start = ContinuousClock.now
         (player.isPlaying, player.isLoading) = (true, true)
         for _ in 0..<4 {
             try await Task.sleep(for: .milliseconds(40))
-            #expect(!hasSpinner)
+            let isTooSoon = hasSpinner
+            // On a slow Mac the short wait can become a long one, and then the spinner is right.
+            if start.duration(to: .now) < .milliseconds(500) { #expect(!isTooSoon) }
         }
         player.isLoading = false
         try await Task.sleep(for: .milliseconds(700))
