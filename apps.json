@@ -17,9 +17,19 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "0.6.9",
+          "buildVersion": "17",
+          "date": "2026-12-26T06:42:04Z",
+          "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.9/soulbeet-v0.6.9.ipa",
+          "size": 13497821,
+          "sha256": "c7fe518ee51eca6d691b7e1a0ee0b233e01812e10b8a6845befbb2ef9f75d37c",
+          "minOSVersion": "18.0",
+          "localizedDescription": "• feat(player): show media controls while music plays elsewhere\n• docs: mention media controls for speakers and devices\n• feat(player): show the audio quality of the playing song\n• feat(library): add stats\n• feat(playlists): create, edit and import playlists\n• feat(care): find and fix library issues\n• fix(care): page long file lists and report songs that failed\n• docs: describe playlists, care, stats and audio quality\n• ci: give the checks shorter names"
+        },
+        {
           "version": "0.6.8",
           "buildVersion": "16",
-          "date": "2026-12-26T03:55:21Z",
+          "date": "2026-12-26T03:55:25Z",
           "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.8/soulbeet-v0.6.8.ipa",
           "size": 12585969,
           "sha256": "f9262072e57f7252bb0a1e4fdee47b148e8d454bb46e952f75bc1a6816bbcf79",
@@ -73,11 +83,11 @@
           "NSLocalNetworkUsageDescription": "Soulbeet connects to your music server at home and finds speakers on your Wi-Fi."
         }
       },
-      "version": "0.6.8",
-      "versionDate": "2026-12-26T03:55:21Z",
-      "versionDescription": "• docs: add a README with screenshots in both looks\n• fix(activity): show the tab's count in green in Liquid Glass\n• feat(playback): choose the quality on Wi-Fi and start mobile data at 320 kbps\n• feat(lyrics): search LRCLIB for the lyrics of a song\n• feat(lyrics): keep picked lyrics on the iPhone\n• feat(lyrics): pick lyrics from LRCLIB for songs without any\n• docs: name SideStore and show the green count in the pictures\n• feat(cast): control the speaker with the iPhone's volume buttons",
-      "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.8/soulbeet-v0.6.8.ipa",
-      "size": 12585969
+      "version": "0.6.9",
+      "versionDate": "2026-12-26T06:42:04Z",
+      "versionDescription": "• feat(player): show media controls while music plays elsewhere\n• docs: mention media controls for speakers and devices\n• feat(player): show the audio quality of the playing song\n• feat(library): add stats\n• feat(playlists): create, edit and import playlists\n• feat(care): find and fix library issues\n• fix(care): page long file lists and report songs that failed\n• docs: describe playlists, care, stats and audio quality\n• ci: give the checks shorter names",
+      "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.9/soulbeet-v0.6.9.ipa",
+      "size": 13497821
     }
   ],
   "news": []
