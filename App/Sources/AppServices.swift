@@ -18,6 +18,7 @@ final class AppServices {
     let player: PlayerService
     let endlessSettings: EndlessSettings
     let endless: Endless
+    private var radio: Radio?
     private let soundDetails: SoundDetailsFinder
     let edits: EditService
     let playlists: PlaylistEditor
@@ -171,6 +172,10 @@ final class AppServices {
         sync.onAlbumNews = { requests.received($0) }
         requests.tell = { [player] in player.tell($0) }
         playlists.onDeleted = { [weak self] in self?.playlistDeleted($0) }
+        radio = Radio(
+            library: library, choices: { arriving.turn + remote.starts }, tell: { [player] in player.tell($0) },
+            play: { [weak self] in self?.play(radio: $1, from: $0) }
+        ) { session.core }
         requests.play = { [weak self] song in
             self?.library.changed()
             self?.play([song])
@@ -193,7 +198,7 @@ final class AppServices {
         }
         player.isDownloaded = { downloads.songIDs.contains($0) }
         follow({ connection.isOnline }) { isOnline in if isOnline { sync.syncSoon() } }
-        session.beforeClosing = { [keeper, edits, recorder, playlists, importer, care, library, endless] in
+        session.beforeClosing = { [radio, keeper, edits, recorder, playlists, importer, care, library, endless] in
             cast.close()
             remote.close()
             await devices.close()
@@ -212,6 +217,7 @@ final class AppServices {
             requests.close()
             picks.close()
             direct.close()
+            radio?.close()
             // The last changes can still go out, and the next account must be able to sign in.
             if connection.settings.isOfflineOnly { sync.setOfflineOnly(false) }
             await edits.close()
@@ -266,6 +272,18 @@ final class AppServices {
         arriving.musicChosen()
         mover.forget()
         Task { await player.play(songs, at: index, shuffled: shuffled, source: source, from: seconds) }
+    }
+
+    func startRadio(from song: FfiTrack) { radio?.start(from: .song(song)) }
+    func startRadio(from artist: FfiArtist) { radio?.start(from: .artist(artist.name)) }
+
+    private func play(radio songs: [FfiTrack], from seed: Radio.Seed) {
+        guard remote.device == nil, case .song(let song) = seed, player.currentSong?.id == song.id else { return play(songs) }
+        // The song goes on, and only what follows is new.
+        let following = songs.dropFirst().filter { !isOutOfReach($0) }
+        guard !following.isEmpty else { return player.tell("These songs are not on your iPhone.") }
+        player.replaceUpcoming(following)
+        player.resume()
     }
 
     func add(_ songs: [FfiTrack], asNext: Bool) {

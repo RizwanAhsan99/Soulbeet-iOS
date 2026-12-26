@@ -69,6 +69,8 @@ protocol SessionCore: AnyObject, Sendable {
     func enqueueMutation(mutation: FfiOutboxMutation) async throws -> Int64
     /// Similar songs. From the library on this phone when the server does not answer in time.
     func endlessNextWithOffline(req: FfiEndlessRequest, offlineOnly: Bool) async throws -> FfiEndlessResponse
+    /// Similar songs for a song or an artist. A song comes first itself.
+    func startRadio(seedSongId: String?, seedArtist: String?, limit: UInt32) async throws -> [FfiEndlessTrack]
     /// For the whole account. `previous` is what the listener saw before the edit.
     func syncEndlessSettings(
         previous: FfiEndlessSettings, edit: FfiEndlessSettings?, replay: Bool, useLocal: Bool?

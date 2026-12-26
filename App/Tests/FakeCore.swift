@@ -126,6 +126,8 @@ final class FakeCore: SessionCore {
         var holdsEndless = false
         var endlessAsked: [FfiEndlessRequest] = []
         var endlessOffline: [Bool] = []
+        var radio: Result<[String], FfiError> = .success([])
+        var holdsRadio = false
         /// What the account says. A change is taken over.
         var endlessState = FfiEndlessState(settings: EndlessSettings.unknown, sync: .current)
         var endlessError: FfiError?
@@ -279,6 +281,12 @@ final class FakeCore: SessionCore {
     }
 
     // MARK: Endless
+
+    func startRadio(seedSongId: String?, seedArtist: String?, limit: UInt32) async throws -> [FfiEndlessTrack] {
+        journal.add("radio " + (seedSongId.map { "song \($0)" } ?? "artist \(seedArtist ?? "")") + " \(limit)")
+        while answers.holdsRadio { try? await Task.sleep(for: .milliseconds(5)) }
+        return try answers.radio.get().map { .fake($0) }
+    }
 
     func syncEndlessSettings(
         previous: FfiEndlessSettings, edit: FfiEndlessSettings?, replay: Bool, useLocal: Bool?

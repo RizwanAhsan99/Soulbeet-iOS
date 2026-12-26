@@ -37,6 +37,7 @@ struct AlbumsList: View {
 
 struct ArtistRow: View {
     let artist: FfiArtist
+    @Environment(AppServices.self) private var services
 
     var body: some View {
         NavigationLink(value: Route.artist(id: artist.id)) {
@@ -45,6 +46,7 @@ struct ArtistRow: View {
                 Text(artist.name).role(.body).foregroundStyle(Palette.text)
             }
         }
+        .holdMenu { StartRadioButton { services.startRadio(from: artist) } }
     }
 }
 
@@ -382,6 +384,11 @@ struct ArtistScreen: View {
         ) { found in
             if let found {
                 AlbumGrid(albums: found.albums).onAppear { name = found.artist.name }
+                    .pageActions {
+                        ActionMenu("More", systemImage: "ellipsis") {
+                            StartRadioButton { services.startRadio(from: found.artist) }
+                        }
+                    }
             }
         }
         .pageTop(name)

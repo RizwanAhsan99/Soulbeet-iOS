@@ -131,6 +131,8 @@ struct SongMenu: View {
 
     var body: some View {
         QueueActions(songs: [song])
+        // A new song may be gone tomorrow, and the library knows nothing similar yet.
+        if services.edits.pick(for: song) == nil { StartRadioButton { services.startRadio(from: song) } }
         AddToPlaylistButton(songs: [song], name: song.title)
         EditActions(song: song)
         if let id = song.albumId { Button("Go to Album", systemImage: "square.stack") { open(.album(id: id)) } }
@@ -160,6 +162,12 @@ struct DiscoveryLabel: View {
             }
         }
     }
+}
+
+struct StartRadioButton: View {
+    let start: () -> Void
+
+    var body: some View { Button("Start Radio", systemImage: "dot.radiowaves.left.and.right", action: start) }
 }
 
 struct QueueActions: View {
