@@ -81,6 +81,7 @@ struct MainScreen: View {
     init(account: Account, navigator: Navigator = Navigator()) {
         self.account = account
         _navigator = State(initialValue: navigator)
+        UITabBar.colorCounts()
     }
 
     var body: some View {
@@ -142,6 +143,21 @@ struct MainScreen: View {
         case .library: LibraryScreen(account: account)
         case .activity: ActivityScreen()
         }
+    }
+}
+
+extension UITabBar {
+    /// The number on a tab is red otherwise. SwiftUI has no color for it, and `badgeColor` of the items does nothing here.
+    fileprivate static func colorCounts() {
+        let bar = UITabBarAppearance()
+        for layout in [bar.stackedLayoutAppearance, bar.inlineLayoutAppearance, bar.compactInlineLayoutAppearance] {
+            for state in [layout.normal, layout.selected, layout.focused] {
+                state.badgeBackgroundColor = UIColor(Palette.greenSolid)
+                state.badgeTextAttributes = [.foregroundColor: UIColor(Palette.greenInk)]
+            }
+        }
+        appearance().standardAppearance = bar
+        appearance().scrollEdgeAppearance = bar
     }
 }
 
