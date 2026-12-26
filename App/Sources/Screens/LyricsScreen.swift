@@ -5,6 +5,7 @@ import SwiftUI
 struct LyricsScreen: View {
     @Environment(AppServices.self) private var services
     @Environment(\.dismiss) private var dismiss
+    @State private var search: LyricsSearch?
 
     private struct Request: Equatable {
         let songID: String?
@@ -21,7 +22,16 @@ struct LyricsScreen: View {
                     // Another song starts at its first line.
                     if lyrics.isTimed { TimedLyrics(lyrics: lyrics).id(song?.id) } else { PlainLyrics(lyrics: lyrics).id(song?.id) }
                 case .missing:
-                    Message(title: "No Lyrics Found", icon: "quote.bubble", text: "No lyrics are available for this song yet.")
+                    Message(title: "No Lyrics Found", icon: "quote.bubble", text: "Your server found none that match this song.") {
+                        VStack(spacing: 8) {
+                            Button("Search LRCLIB", action: openSearch).buttonStyle(FilledButton())
+                            Button { Task { await services.lyrics.retry() } } label: {
+                                Text("Try Again").role(.body, weight: .semibold).foregroundStyle(Palette.green)
+                                    .padding(.horizontal, 20).frame(minHeight: 44).contentShape(.rect)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
                 case .failed(let text):
                     Message(title: "Could Not Load Lyrics", icon: "exclamationmark.triangle", text: text) {
                         Button("Try Again") { Task { await services.lyrics.retry() } }.buttonStyle(FilledButton())
@@ -29,10 +39,26 @@ struct LyricsScreen: View {
                 }
             }
             .pinnedAtTop { if let song { header(song) } }
-            .pageTop("Lyrics", .sheet) { Button("Close", systemImage: "xmark") { dismiss() } }
+            .pageTop("Lyrics", .sheet) {
+                if services.lyrics.isPicked {
+                    Menu("Lyrics Options", systemImage: "ellipsis") {
+                        Button("Choose Other Lyrics", systemImage: "magnifyingglass", action: openSearch)
+                        Button("Remove Lyrics", systemImage: "trash", role: .destructive) {
+                            Task { await services.lyrics.removePicked() }
+                        }
+                    }
+                }
+                Button("Close", systemImage: "xmark") { dismiss() }
+            }
         }
         .task(id: Request(songID: song?.id, isOnline: services.connection.isOnline)) { await services.lyrics.show(song) }
         .onChange(of: song == nil) { if song == nil { dismiss() } }
+        .sheet(item: $search) { LyricsSearchScreen(search: $0) }
+    }
+
+    private func openSearch() {
+        guard let song = services.shown.currentSong else { return }
+        search = LyricsSearch(song: song, server: Lrclib(), connection: services.connection)
     }
 
     private func header(_ song: FfiTrack) -> some View {
@@ -49,7 +75,7 @@ struct LyricsScreen: View {
     }
 }
 
-private struct PlainLyrics: View {
+struct PlainLyrics: View {
     let lyrics: Lyrics
 
     var body: some View {

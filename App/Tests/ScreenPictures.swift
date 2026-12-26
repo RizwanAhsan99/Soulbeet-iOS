@@ -849,6 +849,41 @@ struct SheetPictures {
             try await stage.show(LyricsScreen(), size: size)
             #expect(try stage.overflow().width <= 0.5, "\(name)")
             try stage.save("lyrics-\(name)-\(look)-\(size)")
+            guard name == "none" else { continue }
+            try stage.services.lyrics.use(words.joined(separator: "\n"), for: stage.core.answers.songs[0])
+            try await stage.settle()
+            #expect(stage.services.lyrics.isPicked)
+            try stage.save("lyrics-picked-\(look)-\(size)")
+        }
+    }
+
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func lyricsSearch(look: Look, size: DynamicTypeSize) async throws {
+        func entry(_ id: Int, _ title: String, _ album: String, _ seconds: Int, _ text: String) -> String {
+            #"{"id":\#(id),"trackName":"\#(title)","artistName":"Static Harbor","albumName":"\#(album)","duration":\#(seconds),"plainLyrics":"\#(text)"}"#
+        }
+        let found = [
+            entry(1, "Morning Tide", "Glass Atlas", 151, "[00:01.00] low water"),
+            entry(2, "Morning Tide", "A Very Long Album Name That Does Not Fit on One Line at All", 158, "low water\\n\\nslow light"),
+            entry(3, "Morning Tide (Live at the Old Harbor With Everybody Singing)", "Night Owls", 3725, "[00:02.00] low water"),
+        ]
+        let answers: [(String, StubServer.Reply)] = [
+            ("found", .init(body: "[\(found.joined(separator: ","))]")), ("nothing", .init(body: "[]")), ("failed", .init(status: 500)),
+        ]
+        let stage = try await Stage(look: look)
+        let song = stage.core.answers.songs[0]
+        for (name, answer) in answers {
+            let search = LyricsSearch(
+                song: song, server: Lrclib(server: StubServer(answer).url, configuration: StubServer.configuration),
+                connection: stage.services.connection)
+            await search.search()
+            try await stage.show(LyricsSearchScreen(search: search), size: size)
+            #expect(try stage.overflow().width <= 0.5, "\(name)")
+            try stage.save("lyrics-search-\(name)-\(look)-\(size)")
+            guard case .found(let list) = search.state else { continue }
+            try await stage.show(NavigationStack { LyricsPreview(found: list[1], song: song) {} }, size: size)
+            #expect(try stage.overflow().width <= 0.5)
+            try stage.save("lyrics-search-preview-\(look)-\(size)")
         }
     }
 

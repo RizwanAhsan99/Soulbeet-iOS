@@ -5,7 +5,7 @@ import SoulbeetCore
 /// One search for the lyrics of a song. It belongs to that song, also when another one plays meanwhile.
 @MainActor
 @Observable
-final class LyricsSearch {
+final class LyricsSearch: Identifiable {
     enum State: Equatable {
         case idle, searching, nothing
         case found([FoundLyrics])
