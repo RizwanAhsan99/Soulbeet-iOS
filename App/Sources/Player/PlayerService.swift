@@ -219,13 +219,22 @@ final class PlayerService {
     func next() {
         guard queue.current != nil else { return }
         guard let entry = queue.advance(isAutomatic: false, where: canPlay) else { return end(isAutomatic: false) }
-        moved(to: entry)
+        play(entry)
     }
 
     /// Restarts the song first, as most players do.
     func previous() {
         guard queue.current != nil else { return }
-        if position <= 3, let entry = queue.goBack(where: canPlay) { moved(to: entry) } else { seek(to: 0) }
+        if position <= 3, let entry = queue.goBack(where: canPlay) { return play(entry) }
+        seek(to: 0)
+        resume()
+    }
+
+    /// Whoever asks for another song wants to hear it, also after a pause.
+    private func play(_ entry: PlayQueue.Entry) {
+        wasStoppedBySystem = false
+        wantsToPlay = true
+        moved(to: entry)
     }
 
     func jump(to id: UUID) {

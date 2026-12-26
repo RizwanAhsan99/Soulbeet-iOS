@@ -111,6 +111,22 @@ struct RemotePlayerTests {
         #expect(player.queue.current == nil && all.engine.loaded.isEmpty)
     }
 
+    /// Soulbeet's players start another song by themselves, but not one that only begins again.
+    @Test func anotherSongPlaysAfterAPause() async throws {
+        try await control()
+        remote.togglePlay()
+        remote.next()
+        #expect(remote.currentSong?.id == "c" && remote.state == .playing)
+        remote.togglePlay()
+        remote.previous()
+        #expect(remote.currentSong?.id == "b" && remote.state == .playing)
+        remote.seek(to: 42)
+        remote.togglePlay()
+        remote.previous()
+        #expect(remote.currentSong?.id == "b" && remote.exactPosition == 0 && remote.state == .playing)
+        try await sent("pause", "next", "pause", "previous", "seek(positionMs: 42000)", "pause", "previous", "play")
+    }
+
     /// A report that was on its way during the press is older than the press.
     @Test func aPressDoesNotFlickerButTheReportHasTheLastWord() async throws {
         try await control()

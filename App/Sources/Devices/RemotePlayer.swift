@@ -347,15 +347,19 @@ final class RemotePlayer: ShownPlayer {
         guard queue.current != nil else { return }
         mover.forget()
         guard isOrderKnown else { return press([.next], holdFor: 0) {} }
-        press([.next]) { if queue.advance(isAutomatic: false) != nil { songChanged() } }
+        press([.next]) { if queue.advance(isAutomatic: false) != nil { startAnother() } }
     }
 
     func previous() {
         guard queue.current != nil else { return }
         mover.forget()
         guard isOrderKnown || exactPosition > 3 else { return press([.previous], holdFor: 0) {} }
-        press([.previous]) {
-            if exactPosition <= 3, queue.goBack() != nil { songChanged() } else { anchor = (0, clock()) }
+        // Another song plays by itself there. One that only begins again stays paused.
+        let restarts = exactPosition > 3 || queue.currentIndex == 0 && queue.repeatMode == .off
+        press(restarts && !isActive ? [.previous, .play] : [.previous]) {
+            if !restarts, queue.goBack() != nil { return startAnother() }
+            anchor = (0, clock())
+            state = .playing
         }
     }
 
@@ -364,8 +368,7 @@ final class RemotePlayer: ShownPlayer {
         mover.forget()
         press([.jumpToQueueIndex(index: UInt32(windowStart + index))]) {
             queue.jump(to: id)
-            state = .playing
-            songChanged()
+            startAnother()
         }
     }
 
@@ -463,6 +466,11 @@ final class RemotePlayer: ShownPlayer {
     private func learn(_ new: [FfiTrack]) {
         songs.merge(new.map { ($0.id, $0) }) { $1 }
         inLibrary.formUnion(new.map(\.id))
+    }
+
+    private func startAnother() {
+        state = .playing
+        songChanged()
     }
 
     private func songChanged() {

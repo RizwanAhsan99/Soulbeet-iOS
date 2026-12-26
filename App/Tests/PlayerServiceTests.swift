@@ -460,6 +460,37 @@ final class PlayerServiceTests {
         try await eventually { engine.loaded.last == "a/original" }
     }
 
+    /// Whoever asks for another song wants to hear it.
+    @Test func anotherSongPlaysAfterAPause() async throws {
+        await player.play(songs, at: 1, shuffled: false)
+        try await eventually { engine.next?.name == "c/original" }
+        player.pause()
+        player.next()
+        #expect(player.currentSong?.id == "c" && player.state == .playing && engine.isPlaying)
+        try await eventually { engine.next?.name == "d/original" }
+        engine.onEvent?(.paused)
+        #expect(player.wasStoppedBySystem)
+        player.previous()
+        try await eventually { engine.loaded.last == "b/original" && player.state == .playing && engine.isPlaying }
+        #expect(!player.wasStoppedBySystem)
+    }
+
+    @Test func previousPlaysARestartedSongAfterAPause() async throws {
+        await player.play(songs, at: 1, shuffled: false)
+        engine.move(to: 40)
+        player.pause()
+        player.previous()
+        #expect(player.currentSong?.id == "b" && engine.seeks == [0] && player.state == .playing && engine.isPlaying)
+    }
+
+    @Test func aSongHiddenWhilePausedDoesNotStartTheNext() async throws {
+        await player.play(songs, at: 0, shuffled: false)
+        player.pause()
+        library.hidden = ["a"]
+        try await eventually { player.currentSong?.id == "b" && engine.loaded.last == "b/original" }
+        #expect(player.state == .paused && !engine.isPlaying)
+    }
+
     @Test func nextUsesThePreparedSong() async throws {
         await player.play(songs, at: 0, shuffled: false)
         try await eventually { engine.next != nil }
