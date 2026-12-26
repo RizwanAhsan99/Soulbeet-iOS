@@ -8,16 +8,10 @@ struct PlayPauseButton: View {
     var body: some View {
         let player = services.shown
         Button { player.togglePlay() } label: {
-            ZStack {
-                switch player.state {
-                case .loading: ProgressView()
-                case .playing: Image(systemName: "pause.fill")
-                case .paused, .stopped: Image(systemName: "play.fill")
-                }
-            }
-            .font(.system(size: size))
-            .frame(width: max(44, size * 1.8), height: max(44, size * 1.8))
-            .contentShape(.rect)
+            PlaySymbol(isPlaying: player.isActive, isLoading: player.state == .loading)
+                .font(.system(size: size))
+                .frame(width: max(44, size * 1.8), height: max(44, size * 1.8))
+                .contentShape(.rect)
         }
         .accessibilityLabel(player.isActive ? "Pause" : "Play")
         .accessibilityValue(player.state == .loading ? "Loading" : "")
