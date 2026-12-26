@@ -120,6 +120,18 @@ final class MixSettings {
     }
 }
 
+extension FfiDiscoveryMix {
+    /// What the server has now, with what the listener changed here on top.
+    func joining(_ now: Self, since old: Self) -> Self {
+        var both = now
+        if enabled != old.enabled { both.enabled = enabled }
+        if name != old.name { both.name = name }
+        if trackCount != old.trackCount { both.trackCount = trackCount }
+        if days != old.days { both.days = days }
+        return both
+    }
+}
+
 func mixText(_ mix: FfiDiscoveryMix) -> String {
     guard mix.enabled else { return "Off" }
     return "\(mix.trackCount == 1 ? "1 song" : "\(mix.trackCount) songs") · \(mix.days == 1 ? "1 day" : "\(mix.days) days")"

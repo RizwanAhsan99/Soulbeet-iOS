@@ -86,6 +86,7 @@ struct MixPage: View {
             }
         }
         .pageTop(saved?.name ?? mix.name)
+        .onChange(of: saved) { old, now in if let old, let now { mix = mix.joining(now, since: old) } }
         .question("Save Changes?", isPresented: $isAsking) {
             Button("Cancel", role: .cancel) {}
             Button("Save", role: .destructive) { save() }

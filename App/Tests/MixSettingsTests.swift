@@ -89,6 +89,17 @@ struct MixSettingsTests {
         #expect(try mix("balanced").days == 30 && core.answers.sentMixes.count == 1 && !mixes.isSaving)
     }
 
+    /// The page then shows both changes, so saving again puts nothing back.
+    @Test func aChangeElsewhereJoinsTheOneOnThePage() throws {
+        let old = try mix()
+        var (mine, theirs) = (old, old)
+        (mine.trackCount, mine.name) = (25, "Easy Finds")
+        (theirs.days, theirs.name) = (30, "Theirs")
+        let both = mine.joining(theirs, since: old)
+        #expect(both.trackCount == 25 && both.name == "Easy Finds" && both.days == 30 && both.enabled == old.enabled)
+        #expect(old.joining(theirs, since: old) == theirs)
+    }
+
     @Test func aPlaylistThatNeedsRepairIsSaid() async throws {
         core.answers.mixSettings?.playlistRepairNeeded = true
         await mixes.load()
