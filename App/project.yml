@@ -9,8 +9,8 @@ configFiles:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: 0.6.8
-    CURRENT_PROJECT_VERSION: 16 # Raise it with every build for the phone.
+    MARKETING_VERSION: 0.6.9
+    CURRENT_PROJECT_VERSION: 17 # Raise it with every build for the phone.
     TARGETED_DEVICE_FAMILY: "1"
 packages:
   SoulbeetCore:
