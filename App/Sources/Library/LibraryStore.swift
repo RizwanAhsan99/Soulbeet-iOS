@@ -11,6 +11,8 @@ final class LibraryStore {
     private(set) var version = 0
     /// Songs that are about to be dropped. They are left out of every list.
     var hidden: Set<String> = [] { didSet { if hidden != oldValue { changed() } } }
+    /// They stay in the copy on this phone until the next sync.
+    var deletedPlaylists: Set<String> = [] { didSet { if deletedPlaylists != oldValue { changed() } } }
     private let choices: ListChoices
     private let core: () -> (any SessionCore)?
 
@@ -23,11 +25,12 @@ final class LibraryStore {
     private func shown(_ songs: [FfiTrack]) -> [FfiTrack] { hidden.isEmpty ? songs : songs.filter { !hidden.contains($0.id) } }
 
     func albums() async throws -> [FfiAlbum] { try await core()?.listAlbums(artistId: nil) ?? [] }
+    func stats() async throws -> FfiLibraryInsights { try await core()?.libraryInsights() ?? .empty }
     func artists() async throws -> [FfiArtist] { try await core()?.listArtists() ?? [] }
     /// Those without a cover, such as mixes, get the one of their first song.
     func playlists() async throws -> [FfiPlaylist] {
         guard let core = core() else { return [] }
-        var playlists = try await core.listPlaylists()
+        var playlists = try await core.listPlaylists().filter { !deletedPlaylists.contains($0.id) }
         for index in playlists.indices where playlists[index].coverArtId == nil && playlists[index].songCount > 0 {
             let songs = try await core.listTracksByPlaylist(playlistId: playlists[index].id)
             playlists[index].coverArtId = songs.lazy.compactMap(\.coverArtId).first
@@ -82,6 +85,11 @@ final class LibraryStore {
     func songs(ofPlaylist id: String) async throws -> [FfiTrack] {
         let playlist = try await core()?.listPlaylists().first { $0.id == id }
         return try await songs(ofPlaylist: id, isMix: playlist?.isMix ?? false)
+    }
+
+    /// As the server has it, whatever the list on the screen is sorted by.
+    func order(ofPlaylist id: String) async -> [String] {
+        ((try? await core()?.listTracksByPlaylist(playlistId: id)) ?? []).map(\.id)
     }
 
     private func songs(ofPlaylist id: String, isMix: Bool) async throws -> [FfiTrack] {

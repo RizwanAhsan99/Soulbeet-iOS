@@ -43,6 +43,15 @@ final class DeviceService {
     /// True for a pause of another device that must not stop the music here.
     @ObservationIgnored var refusesPause: (_ sender: String) -> Bool = { _ in false }
 
+    /// Music on another device is controlled from here, also from the Lock Screen.
+    @ObservationIgnored var isControlling = false {
+        didSet {
+            guard isControlling != oldValue else { return }
+            if !isControlling, !isOnScreen { startLingering() }
+            update()
+        }
+    }
+
     private var isOnScreen = false
     private var needsNewLink = false
     private var hasSentName = false
@@ -124,6 +133,13 @@ final class DeviceService {
         update()
     }
 
+    /// Somebody pressed something outside of the app, and iOS lets it be awake for a moment.
+    func wake() {
+        if reach != .connected { needsNewLink = true }
+        linger(for: "controls")
+        update()
+    }
+
     /// Nothing of one account counts for the next one.
     func close() async {
         lingering?.cancel()
@@ -136,7 +152,7 @@ final class DeviceService {
     }
 
     private var wanted: (any SessionCore)? {
-        guard isOnScreen || player.isActive || lingering != nil, !connection.settings.isOfflineOnly,
+        guard isOnScreen || player.isActive || isControlling || lingering != nil, !connection.settings.isOfflineOnly,
             case .signedIn = session.state
         else { return nil }
         return session.core
@@ -215,9 +231,11 @@ final class DeviceService {
     }
 
     /// Whoever paused the iPhone from elsewhere can also let it go on, as long as iOS allows.
-    private func startLingering() {
-        guard linked != nil, lingering == nil else { return }
-        let time = BackgroundTime("paused") { [weak self] in self?.lingering?.cancel() }
+    private func startLingering() { if linked != nil { linger(for: "paused") } }
+
+    private func linger(for name: String) {
+        guard lingering == nil else { return }
+        let time = BackgroundTime(name) { [weak self] in self?.lingering?.cancel() }
         lingering = Task {
             try? await Task.sleep(for: linger)
             lingering = nil

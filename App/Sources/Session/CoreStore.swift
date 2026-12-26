@@ -10,6 +10,7 @@ protocol SessionCore: AnyObject, Sendable {
     func outboxSummary() async throws -> FfiOutboxSummary
     func listOfflineTracks() async throws -> [FfiDownloadOutcome]
     func libraryStats() async throws -> FfiLibraryStats
+    func libraryInsights() async throws -> FfiLibraryInsights
     func syncNow(forceFull: Bool) async throws -> FfiSyncReport
     func drainOutbox() async throws -> FfiDrainReport
     func setOfflineOnly(offlineOnly: Bool)

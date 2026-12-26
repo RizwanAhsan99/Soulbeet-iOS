@@ -33,6 +33,11 @@ struct EngineSong: CustomStringConvertible, CustomReflectable {
     var customMirror: Mirror { Mirror(self, children: []) }
 }
 
+extension FfiPlaybackSource {
+    /// A speaker has it already, and nobody asked for its address.
+    var isUnknown: Bool { if case .streamUrl("", _, _, _) = self { true } else { false } }
+}
+
 /// Plays one song and holds the ones that follow.
 @MainActor
 protocol AudioEngine: AnyObject {

@@ -98,8 +98,29 @@ final class PlayerService {
     }
 
     var currentSong: FfiTrack? { queue.current.flatMap { songs[$0.songID] } }
+    /// What the song that plays comes from. Nil while it is looked for.
+    var heard: EngineSong? { current?.song }
     var duration: Double { engineDuration ?? Double(currentSong?.durationSecs ?? 0) }
     private var engineDuration: Double? { current == nil ? nil : engine.duration }
+
+    /// What plays, or what would play now.
+    var quality: SoundQuality? {
+        guard let song = currentSong else { return nil }
+        // Without an address, a speaker played it already when the app was opened.
+        if let source = heard?.source, !source.isUnknown { return SoundQuality(of: song, from: source) }
+        if isElsewhere { return SoundQuality(of: song, as: castFormat(for: song).profile) }
+        // Downloads are always in the best quality.
+        return SoundQuality(of: song, as: songFormat(for: song, quality: isDownloaded(song.id) ? .original : connection.quality))
+    }
+
+    /// For looking up more about the song that plays.
+    func heardSource() async -> (song: FfiTrack, source: FfiPlaybackSource)? {
+        guard let heard else { return nil }
+        guard heard.source.isUnknown else { return (heard.song, heard.source) }
+        guard let source = try? await session.core?.resolveStreamSource(trackId: heard.song.id, profile: castFormat(for: heard.song).profile)
+        else { return nil }
+        return (heard.song, source)
+    }
 
     private func canPlay(_ id: String) -> Bool { !library.hidden.contains(id) && (!needsFiles || isDownloaded(id)) }
     private func isHere(_ id: String) -> Bool { !library.hidden.contains(id) && isDownloaded(id) }

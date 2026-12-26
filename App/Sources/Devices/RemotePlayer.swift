@@ -9,7 +9,21 @@ import SoulbeetCore
 final class RemotePlayer: ShownPlayer {
     private(set) var device: FfiMoveEnd?
     /// Its song stays on the screen for a while, but no press reaches it.
-    private(set) var isAway = false
+    private(set) var isAway = false {
+        didSet {
+            guard isAway != oldValue else { return }
+            losing?.cancel()
+            isLost = false
+            guard isAway else { return }
+            losing = Task { [weak self, wait] in
+                do { try await wait(120_000) } catch { return }
+                if !Task.isCancelled { self?.isLost = true }
+            }
+        }
+    }
+    /// Away for so long that waiting for it is not worth the battery.
+    private(set) var isLost = false
+    @ObservationIgnored private var losing: Task<Void, Never>?
 
     private(set) var queue = PlayQueue()
     private(set) var songs: [String: FfiTrack] = [:]
@@ -61,7 +75,7 @@ final class RemotePlayer: ShownPlayer {
         mover.onControl = { [weak self] in self?.control($0) }
         mover.onBack = { [weak self] in self?.stopControlling() }
         devices.observe { [weak self] in self?.received($0) }
-        // Somebody pressed Play for the iPhone itself, for example on its lock screen.
+        // Somebody pressed Play for the iPhone itself, for example on another device.
         player.observe { [weak self] in
             if case .state = $0, let self, self.player.isActive { stopControlling() }
         }
@@ -326,6 +340,8 @@ final class RemotePlayer: ShownPlayer {
             state = isActive ? .paused : .playing
         }
     }
+
+    func setPlaying(_ on: Bool) { if on != isActive { togglePlay() } }
 
     func next() {
         guard queue.current != nil else { return }

@@ -99,17 +99,7 @@ struct CatalogServer: CatalogAsking {
     }
 
     private func post<T: Decodable>(_ type: T.Type, _ path: String, _ fields: some Encodable) async throws -> T {
-        guard !connection.settings.isOfflineOnly else { throw FfiError.Offline(detail: "") }
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        do {
-            return try decoder.decode(type, from: try await session.post(path, body: try JSONEncoder().encode(fields)))
-        } catch is DecodingError {
-            // To an address it does not know, the server answers with its website.
-            throw SignInError.notOffered
-        } catch SignInError.notSoulbeet {
-            throw SignInError.notOffered
-        }
+        try await ServerWriter(session: session, connection: connection).post(type, path, fields)
     }
 }
 

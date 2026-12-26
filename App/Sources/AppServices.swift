@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import Observation
 import SoulbeetCore
@@ -15,7 +16,11 @@ final class AppServices {
     let artwork: ArtworkStore
     let downloads: DownloadService
     let player: PlayerService
+    private let soundDetails: SoundDetailsFinder
     let edits: EditService
+    let playlists: PlaylistEditor
+    let importer: PlaylistImporter
+    let care: CareStore
     let discoveryPlays: DiscoveryPlays
     let recorder: ListenRecorder
     let transfers: TransferStore
@@ -35,6 +40,8 @@ final class AppServices {
     private let arriving: ArrivingMusic
     private let keeper: QueueKeeper
     private let controls: SystemControls
+    private let silent: SilentTrack
+    private let outside: OutsidePress
     private let buttons: VolumeButtons
     private let volumeNote = VolumeNote()
 
@@ -44,7 +51,9 @@ final class AppServices {
         session: SessionService = SessionService(), settings: AppSettings = AppSettings(defaults: .standard),
         choices defaults: UserDefaults? = .standard, engine: any AudioEngine = QueueEngine(),
         finder: CastFinder = CastFinder(), speaker: @escaping (CastSpeaker) -> any CastChannel = { $0.open() },
-        picked: PickedLyrics = PickedLyrics(file: CoreStore().lyrics), phone: any PhoneVolume = SystemVolume()
+        picked: PickedLyrics = PickedLyrics(file: CoreStore().lyrics), phone: any PhoneVolume = SystemVolume(),
+        silence: any Silence = SystemSilence(), network: URLSessionConfiguration = .ephemeral,
+        storage: DownloadStorage = CoreStore().storage
     ) {
         self.session = session
         let connection = Connection(settings: settings)
@@ -77,7 +86,23 @@ final class AppServices {
         let downloads = DownloadService(session: session, connection: connection, library: library)
         self.downloads = downloads
         player = PlayerService(session: session, sync: sync, library: library, connection: connection, engine: engine)
+        let soundDetails = SoundDetailsFinder(configuration: network, file: { storage.fileURL(for: $0) })
+        self.soundDetails = soundDetails
+        // Only once it plays, so that the song never waits for this.
+        follow({ [player] in player.state == .playing ? player.heard?.id : nil }) { [player] _ in
+            Task { if let heard = await player.heardSource() { await soundDetails.find(heard.song, heard.source) } }
+        }
         edits = EditService(library: library, tell: { [player] in player.tell($0) }) { session.core }
+        let writer = ServerWriter(session: session, connection: connection)
+        care = CareStore(server: CareServer(reader: reader, writer: writer))
+        let playlistServer = PlaylistServer(writer: writer)
+        importer = PlaylistImporter(
+            server: playlistServer, userID: { if case .signedIn(let account) = session.state { account.userID } else { nil } },
+            sync: { await sync.syncNow() })
+        playlists = PlaylistEditor(
+            server: playlistServer,
+            username: { if case .signedIn(let account) = session.state { account.username } else { nil } }, sync: { await sync.syncNow() })
+        playlists.order = { [library] in await library.order(ofPlaylist: $0) }
         catalog.tell = { [player] in player.tell($0) }
         downloads.onSaved = { [artwork, library] song in Task { await artwork.keepCovers(of: song, from: library) } }
         recorder = ListenRecorder(player: player, library: library) { session.core }
@@ -87,7 +112,9 @@ final class AppServices {
         }
         let reporter = PlayReporter(player: player) { session.core }
         keeper = QueueKeeper(player: player, reporter: reporter, library: library) { session.core }
-        controls = SystemControls(player: player, artwork: artwork)
+        let silent = SilentTrack(silence: silence) { [player] in !player.isElsewhere && player.isActive }
+        self.silent = silent
+        phone.isSessionTaken = { silent.ownsSession }
         let cast = CastService(player: player, connection: connection, memory: CastMemory(defaults: defaults), finder: finder, open: speaker)
         self.cast = cast
         let buttons = VolumeButtons(phone: phone)
@@ -107,6 +134,19 @@ final class AppServices {
         let remote = RemotePlayer(devices: devices, arriving: arriving, mover: mover, player: player, library: library)
         self.remote = remote
         follow({ remote.device != nil }) { isThere in if isThere { cast.release() } }
+        let outside = OutsidePress(player: player, cast: cast, devices: devices, remote: remote, silent: silent)
+        self.outside = outside
+        controls = SystemControls(
+            player: player, artwork: artwork,
+            shown: { [player] () -> any ShownPlayer in if remote.device == nil { player } else { remote } },
+            silent: silent, run: { outside.run($0) })
+        follow({ [player] () -> SilentTrack.Need in
+            if remote.device != nil { return remote.isActive && !remote.isLost ? .playing : .paused }
+            guard player.isElsewhere else { return .none }
+            return player.isActive && !cast.isGivenUp ? .playing : .paused
+        }) { silent.set($0) }
+        follow({ silent.isPlaying }) { cast.staysAwake = $0 }
+        follow({ remote.device != nil && remote.isActive && !remote.isLost }) { devices.isControlling = $0 }
         let requests = MusicRequests(
             server: CatalogServer(session: session, connection: connection), connection: connection, owned: { catalog.owned },
             choices: { arriving.turn + remote.starts }
@@ -123,6 +163,7 @@ final class AppServices {
         sync.onSongNews = { requests.received($0) }
         sync.onAlbumNews = { requests.received($0) }
         requests.tell = { [player] in player.tell($0) }
+        playlists.onDeleted = { [weak self] in self?.playlistDeleted($0) }
         requests.play = { [weak self] song in
             self?.library.changed()
             self?.play([song])
@@ -145,7 +186,7 @@ final class AppServices {
         }
         player.isDownloaded = { downloads.songIDs.contains($0) }
         follow({ connection.isOnline }) { isOnline in if isOnline { sync.syncSoon() } }
-        session.beforeClosing = { [keeper, edits, recorder] in
+        session.beforeClosing = { [keeper, edits, recorder, playlists, importer, care, library] in
             cast.close()
             remote.close()
             await devices.close()
@@ -155,6 +196,11 @@ final class AppServices {
             inbox.close()
             activity.close()
             lyrics.close()
+            playlists.close()
+            importer.close()
+            care.close()
+            library.deletedPlaylists = []
+            soundDetails.close()
             catalog.close()
             requests.close()
             picks.close()
@@ -174,6 +220,13 @@ final class AppServices {
     var isOffline: Bool { player.isOffline }
     /// What the screen shows: the device that is controlled, or this iPhone.
     var shown: any ShownPlayer { remote.device == nil ? player : remote }
+    /// What the player on the screen plays.
+    var quality: SoundQuality? {
+        guard remote.device == nil else { return remote.currentSong.flatMap { SoundQuality(typeOf: $0) } }
+        guard let song = player.currentSong, var quality = player.quality else { return nil }
+        quality.details = soundDetails.details(of: song)
+        return quality
+    }
     /// The server wants a new sign-in.
     var hasEnded: Bool { if case .ended = session.state { true } else { false } }
 
@@ -265,6 +318,23 @@ final class AppServices {
         }
     }
 
+    func delete(_ playlist: FfiPlaylist) {
+        Task { if await !playlists.delete(playlist), let failure = playlists.failure { player.tell(failure) } }
+    }
+
+    func remove(_ song: FfiTrack, occurrence: Int, from playlist: String) {
+        Task {
+            if await playlists.remove(song.id, occurrence: occurrence, from: playlist) { return player.tell("Removed from the playlist.") }
+            if let failure = playlists.failure { player.tell(failure) }
+        }
+    }
+
+    private func playlistDeleted(_ id: String) {
+        library.deletedPlaylists.insert(id)
+        choices.setPinned(false, playlist: id)
+        if downloads.collections[.playlist(id: id)] != nil { removeDownload(.playlist(id: id)) }
+    }
+
     func setKeepsFavorites(_ on: Bool) {
         Task { do { try await downloads.setKeepsFavorites(on) } catch { player.tell(plainText(error)) } }
     }
@@ -292,6 +362,8 @@ final class AppServices {
         cast.screenChanged(isOnScreen: isOnScreen)
         devices.screenChanged(isOnScreen: isOnScreen)
         edits.isOnScreen = isOnScreen
+        outside.isOnScreen = isOnScreen
+        if isOnScreen, !AVAudioSession.sharedInstance().isOtherAudioPlaying { silent.cameToFront() }
         guard !isOnScreen else { return }
         keeper.save()
         Task { await recorder.flush() }

@@ -7,6 +7,7 @@ import Testing
 final class FakePhoneVolume: PhoneVolume {
     var level: Float
     var onChange: ((Float) -> Void)?
+    var isSessionTaken: () -> Bool = { false }
     private(set) var isWatched = false
     private(set) var sets: [Float] = []
 

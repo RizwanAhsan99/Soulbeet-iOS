@@ -11,6 +11,7 @@ final class Stage {
     let engine = FakeEngine()
     let speaker = FakeCastChannel()
     let phone = FakePhoneVolume()
+    let silence = FakeSilence()
     let services: AppServices
     let account: Account
     private let folder = URL.temporaryDirectory.appending(path: "Stage-\(UUID().uuidString)")
@@ -36,7 +37,9 @@ final class Stage {
                 client: { _ in SignInClient(server: website.url, configuration: StubServer.configuration) },
                 stepLimit: .milliseconds(200)), settings: settings, choices: nil,
             engine: engine, finder: CastFinder(looks: false),
-            speaker: { [speaker] _ in speaker }, picked: PickedLyrics(), phone: phone)
+            speaker: { [speaker] _ in speaker }, picked: PickedLyrics(), phone: phone, silence: silence,
+            network: StubServer.configuration)
+        core.answers.streams = website.url
         await services.session.start()
         // A sync that is held never ends.
         if answers.holdsSync { Task { [services] in await services.sync.syncNow() } } else { await services.sync.syncNow() }
@@ -707,7 +710,9 @@ struct SheetPictures {
     /// Songs with long titles in the library, new, in Japanese and in Arabic, and a new song on its last day.
     @Test(arguments: [1, 7, 6, 13, 19], [DynamicTypeSize.large, .accessibility5])
     func nowPlaying(song: Int, size: DynamicTypeSize) async throws {
-        let stage = try await Stage {
+        let details = #"{"subsonic-response":{"song":{"bitDepth":24,"samplingRate":96000}}}"#
+        let stage = try await Stage(pages: ["/rest/getSong": details]) {
+            for index in $0.songs.indices { ($0.songs[index].suffix, $0.songs[index].isLossless) = ("flac", true) }
             $0.songs[13].title = "夜明け前の静かな港で聞こえる古い歌とその長い余韻について"
             $0.songs[13].artistName = "静かな港の楽団と友人たち、そして遠い街から来た多くのゲスト歌手"
             $0.songs[19].title = "أغنية طويلة جدا عن الميناء الهادئ في الصباح الباكر"
@@ -726,7 +731,161 @@ struct SheetPictures {
         stage.services.player.resume()
         try await stage.settle(most: 6)
         #expect(stage.services.player.isActive)
+        #expect(stage.services.quality?.text == (song == 1 ? "MP3 320" : "FLAC 24/96"))
+        #expect(try stage.overflow().width <= 0.5)
+        if size == .large { #expect(try stage.overflow().height <= 0.5, "It must fit without scrolling.") }
         try stage.save("player-\(song)-\(size)-playing")
+    }
+
+    /// Without playlists, the forms, and a new playlist without songs.
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func playlists(look: Look, size: DynamicTypeSize) async throws {
+        let stage = try await Stage(look: look) {
+            $0.playlists = [.own("Late Drive", songs: 0)]
+            $0.members[.playlist(id: "Late Drive")] = []
+        }
+        func page(_ name: String, _ view: some View) async throws {
+            try await stage.show(view, size: size, most: 8)
+            #expect(try stage.overflow().width <= 0.5, "\(name)")
+            try stage.save("playlists-\(name)-\(look)-\(size)")
+        }
+        let playlist = stage.core.answers.playlists[0]
+        #expect(stage.services.playlists.canEdit(playlist))
+        try await page("no-songs", NavigationStack { PlaylistScreen(id: playlist.id, name: playlist.name) })
+        try await page("create", PlaylistDetails(playlist: nil) { _ in })
+        try await page("change", PlaylistDetails(playlist: playlist) { _ in })
+        stage.core.answers.playlists = []
+        try await page("none", NavigationStack { PlaylistsList().pageTop("Playlists") })
+    }
+
+    /// Choosing a playlist for songs, and one with songs that can be taken out.
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func playlistSongs(look: Look, size: DynamicTypeSize) async throws {
+        let stage = try await Stage(look: look)
+        func page(_ name: String, _ view: some View) async throws {
+            try await stage.show(view, size: size, most: 8)
+            #expect(try stage.overflow().width <= 0.5, "\(name)")
+            try stage.save("playlists-\(name)-\(look)-\(size)")
+        }
+        stage.services.choices.setPinned(true, playlist: "For the Long Way Home")
+        let song = stage.core.answers.songs[0]
+        try await page("picker", PlaylistPicker(adding: SongsToAdd(songs: [song], name: song.title)))
+        try await page("songs", NavigationStack { PlaylistScreen(id: "Road Trip", name: "Road Trip") })
+    }
+
+    /// Every step of an import.
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func playlistImport(look: Look, size: DynamicTypeSize) async throws {
+        let stage = try await Stage(
+            look: look,
+            pages: [
+                "/api/playlists/import/preview": PlaylistImporterTests.preview, "/api/playlists/import/commit": PlaylistImporterTests.result,
+            ])
+        let importer = stage.services.importer
+        // Closing the page would forget everything, so it stays.
+        try await stage.show(PlaylistImportScreen { _ in }, size: size, most: 8)
+        func picture(_ name: String) async throws {
+            try await stage.settle(most: 8)
+            #expect(try stage.overflow().width <= 0.5, "\(name)")
+            try stage.save("import-\(name)-\(look)-\(size)")
+        }
+        importer.link = "https://example.org/a-playlist-with-a-long-address"
+        try await picture("link")
+        await importer.look()
+        #expect(importer.preview != nil)
+        try await picture("review")
+        await importer.start()
+        #expect(importer.result != nil)
+        try await picture("done")
+    }
+
+    /// Care with something of everything, its pages, and a library without faults.
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func care(look: Look, size: DynamicTypeSize) async throws {
+        func open(run: String) async throws -> Stage {
+            let stage = try await Stage(
+                look: look,
+                pages: [
+                    "/api/library-care/audit": CareServerTests.audit, "/api/library-care/duplicates": CareServerTests.duplicates,
+                    "/api/library-care/low-bitrate": CareServerTests.low, "/api/library-care/backfill/status": run,
+                ])
+            await stage.services.care.scan()
+            #expect(stage.services.care.audit.known != nil && stage.services.care.duplicates.known != nil)
+            return stage
+        }
+        func page(_ name: String, _ view: some View, on stage: Stage) async throws {
+            try await stage.show(NavigationStack { view }, size: size, most: 8)
+            #expect(try stage.overflow().width <= 0.5, "\(name)")
+            try stage.save("care-\(name)-\(look)-\(size)")
+        }
+        let stage = try await open(run: "null")
+        try await page("found", CareScreen().pageTop("Care"), on: stage)
+        for (name, part) in [("duplicates", CarePart.duplicates), ("quality", .quality), ("files", .files), ("unmatched", .unmatched)] {
+            try await page(name, CarePage(part: part), on: stage)
+        }
+        try await page("running", CareScreen().pageTop("Care"), on: try await open(run: CareServerTests.run))
+    }
+
+    /// The pages that change something: the review of copies, the files to replace, and a song's details.
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func careChanges(look: Look, size: DynamicTypeSize) async throws {
+        let care = "/api/library-care"
+        let stage = try await Stage(
+            look: look,
+            pages: [
+                "\(care)/duplicates/preview-delete": DuplicateReviewTests.reviewed, "\(care)/replace/review": ReplacementReviewTests.files,
+                "\(care)/inspect/s1": SongDetailsTests.song, "\(care)/retag": SongDetailsTests.found,
+            ])
+        func page(_ name: String, _ view: some View) async throws {
+            try await stage.show(view, size: size, most: 8)
+            #expect(try stage.overflow().width <= 0.5, "\(name)")
+            try stage.save("care-\(name)-\(look)-\(size)")
+        }
+        let server = CareServer(stage.services)
+        let copies = DuplicateReview(
+            groups: [DuplicateReviewTests.group([DuplicateReviewTests.copy("a", "flac"), DuplicateReviewTests.copy("s2")])], server: server) {}
+        copies.toggle("s2")
+        await copies.check()
+        try #require(copies.preview != nil)
+        try await page("review", DeleteReview(review: copies))
+
+        let files = ReplacementReview(server: server, folder: nil, onStarted: { _ in }, onUnsure: {})
+        try await page("replace", ReplacementScreen(review: files))
+        await files.check()
+        files.ticked = ["1"]
+        try await page("replace-files", ReplacementScreen(review: files))
+
+        let details = SongDetails(songID: "s1", server: server) {}
+        await details.load()
+        details.fields[.year] = "1997"
+        try await page("details", SongDetailsScreen(details: details))
+        details.tab = .match
+        await details.findMatches()
+        details.picked = details.matches?.first
+        try await page("match", SongDetailsScreen(details: details))
+    }
+
+    /// With figures, before anything was played, and with a tap on a song.
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func stats(look: Look, size: DynamicTypeSize) async throws {
+        let stage = try await Stage(look: look) {
+            $0.insights = .fake(tracks: 12_345, rated: 6789, plays: 98_765)
+            $0.insights.genres.append(FfiCounted(name: "A Very Long Genre That Does Not Fit Beside Its Number", count: 3))
+        }
+        func page(_ name: String) async throws {
+            try await stage.show(NavigationStack { StatsPage().pageTop("Stats") }, size: size, most: 8)
+            #expect(try stage.overflow().width <= 0.5, "\(name)")
+            try stage.save("stats-\(name)-\(look)-\(size)")
+        }
+        try await page("top")
+        _ = try stage.coveredAtTheEnd()
+        try await stage.settle(most: 6)
+        try stage.save("stats-end-\(look)-\(size)")
+        stage.core.answers.insights = .fake(rated: 0, average: 0, ratings: [0, 0, 0, 0, 0], plays: 0)
+        stage.core.answers.insights.topArtists = []
+        stage.core.answers.insights.topSongs = []
+        stage.core.answers.insights.genres = []
+        try await page("new")
     }
 
     @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])

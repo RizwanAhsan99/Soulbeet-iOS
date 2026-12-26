@@ -81,49 +81,77 @@ struct PlaylistsList: View {
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     /// The pinned ones have handles. Dragging without them would open the menu of the row and choose something in it.
     @State private var isArranging = false
+    @State private var canArrange = false
 
     var body: some View {
-        let pins = services.choices.pinnedPlaylists
         Loaded(
-            emptyText: "No Playlists", emptyIcon: "music.note.list", load: services.library.playlists, isEmpty: \.isEmpty
+            emptyText: "", emptyIcon: "", load: services.library.playlists, isEmpty: { _ in false }
         ) { playlists in
-            // Without those that are not in the library now.
-            let shownPins = pins.filter { id in playlists.contains { $0.id == id } }
-            let canArrange = shownPins.count > 1
-            let all = pinnedFirst(playlists, pins: pins)
-            PlainList {
-                // iOS takes a row back that is dropped among those that cannot move, so they are gone meanwhile.
-                ForEach(isArranging ? Array(all.prefix(shownPins.count)) : all, id: \.id) { playlist in
-                    let isPinned = pins.contains(playlist.id)
-                    NavigationLink(value: Route.playlist(id: playlist.id, name: playlist.name)) {
-                        NamedRow(
-                            cover: playlist.coverArtId, icon: "music.note.list", name: playlist.name,
-                            detail: songCount(Int(playlist.songCount)), side: 52, isPinned: isPinned)
+            if playlists.isEmpty {
+                NothingHere(text: "No Playlists", icon: "music.note.list") {
+                    VStack(spacing: 12) {
+                        newButton.buttonStyle(FilledButton())
+                        importButton.buttonStyle(FilledButton())
                     }
-                    .swipeActions(edge: .leading) { pinButton(playlist.id, isPinned: isPinned).tint(Palette.surfaceHighest) }
-                    .contextMenu {
-                        if !isArranging {
-                            pinButton(playlist.id, isPinned: isPinned)
-                            if isPinned, canArrange { arrangeButton }
-                        }
-                    }
-                    .navigationLinkIndicatorVisibility(isArranging ? .hidden : .automatic)
-                    .moveDisabled(!isArranging)
                 }
-                .onMove { services.choices.arrangePins(moved(shownPins, from: $0, to: $1)) }
+                    .onAppear { canArrange = false }
+            } else {
+                list(playlists)
             }
-            .animation(reducesMotion ? nil : .snappy, value: pins)
-            .environment(\.editMode, .constant(isArranging ? .active : .inactive))
-            .pageActions {
-                if isArranging {
-                    Button("Done") { arrange(false) }
-                } else if canArrange {
-                    Menu("More", systemImage: "ellipsis") { arrangeButton }
-                }
-            }
-            // One may be deleted on the server meanwhile.
-            .onChange(of: canArrange) { if !canArrange { arrange(false) } }
         }
+        .pageActions {
+            if isArranging {
+                Button("Done") { arrange(false) }
+            } else {
+                Menu("More", systemImage: "ellipsis") {
+                    newButton
+                    importButton
+                    if canArrange { arrangeButton }
+                }
+            }
+        }
+        // One may be deleted on the server meanwhile.
+        .onChange(of: canArrange) { if !canArrange { arrange(false) } }
+    }
+
+    private func list(_ playlists: [FfiPlaylist]) -> some View {
+        let pins = services.choices.pinnedPlaylists
+        // Without those that are not in the library now.
+        let shownPins = pins.filter { id in playlists.contains { $0.id == id } }
+        let all = pinnedFirst(playlists, pins: pins)
+        return PlainList {
+            // iOS takes a row back that is dropped among those that cannot move, so they are gone meanwhile.
+            ForEach(isArranging ? Array(all.prefix(shownPins.count)) : all, id: \.id) { playlist in
+                let isPinned = pins.contains(playlist.id)
+                NavigationLink(value: Route.playlist(id: playlist.id, name: playlist.name)) {
+                    NamedRow(
+                        cover: playlist.coverArtId, icon: "music.note.list", name: playlist.name,
+                        detail: songCount(Int(playlist.songCount)), side: 52, isPinned: isPinned)
+                }
+                .swipeActions(edge: .leading) { pinButton(playlist.id, isPinned: isPinned).tint(Palette.surfaceHighest) }
+                .contextMenu {
+                    if !isArranging {
+                        pinButton(playlist.id, isPinned: isPinned)
+                        if isPinned, canArrange { arrangeButton }
+                        PlaylistActions(playlist: playlist)
+                    }
+                }
+                .navigationLinkIndicatorVisibility(isArranging ? .hidden : .automatic)
+                .moveDisabled(!isArranging)
+            }
+            .onMove { services.choices.arrangePins(moved(shownPins, from: $0, to: $1)) }
+        }
+        .animation(reducesMotion ? nil : .snappy, value: pins)
+        .environment(\.editMode, .constant(isArranging ? .active : .inactive))
+        .onChange(of: shownPins.count > 1, initial: true) { canArrange = $1 }
+    }
+
+    private var newButton: some View {
+        Button("New Playlist", systemImage: "plus") { services.playlists.form = .new }
+    }
+
+    private var importButton: some View {
+        Button("Import Playlist", systemImage: "square.and.arrow.down") { services.playlists.form = .bring }
     }
 
     private var arrangeButton: some View {
@@ -196,11 +224,15 @@ struct SongRows: View {
     var whole: [FfiTrack]?
     var start = 0
     var playlist: String?
+    /// Gets the place in the list.
+    var remove: ((Int) -> Void)?
     @Environment(AppServices.self) private var services
 
     var body: some View {
         ForEach(Array(songs.enumerated()), id: \.offset) { index, song in
-            SongRow(song: song, lead: showsNumbers ? .number(song.trackNumber) : .cover) {
+            SongRow(
+                song: song, lead: showsNumbers ? .number(song.trackNumber) : .cover, remove: remove.map { remove in { remove(start + index) } }
+            ) {
                 services.play(whole ?? songs, at: start + index, playlist: playlist)
             }
         }
@@ -259,11 +291,15 @@ private struct ListLength: View {
 
 extension View {
     /// In the bar at the top.
-    fileprivate func queueMenu(_ songs: [FfiTrack], sorted list: SortedList? = nil) -> some View {
+    fileprivate func queueMenu(_ songs: [FfiTrack], name: String, sorted list: SortedList? = nil, of playlist: FfiPlaylist? = nil) -> some View {
         pageActions {
             Menu("More", systemImage: "ellipsis") {
-                QueueActions(songs: songs)
-                if let list { SortOptions(list: list) }
+                if !songs.isEmpty {
+                    QueueActions(songs: songs)
+                    AddToPlaylistButton(songs: songs, name: name)
+                    if let list { SortOptions(list: list) }
+                }
+                PlaylistActions(playlist: playlist)
             }
         }
     }
@@ -322,7 +358,7 @@ struct AlbumScreen: View {
                         }
                     }
                 }
-                .queueMenu(found.songs)
+                .queueMenu(found.songs, name: found.album.name)
             }
         }
         .pageTop("")
@@ -358,24 +394,37 @@ struct PlaylistScreen: View {
     @Environment(AppServices.self) private var services
     /// The header has the name, too.
     @State private var hasHeader = false
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         Loaded(
-            emptyText: "No Songs in This Playlist", emptyIcon: "music.note.list",
+            emptyText: "This Playlist Is No Longer in Your Library", emptyIcon: "music.note.list",
             order: services.choices.chosen(for: .playlist(id: id, isMix: false)),
-            load: { try await services.library.playlist(id: id) }, isEmpty: \.songs.isEmpty
+            load: { try await services.library.playlist(id: id) }, isEmpty: { $0.playlist == nil && $0.songs.isEmpty }
         ) { playlist, songs in
             PlainList {
                 PageHeader(
                     title: playlist?.name ?? name, subtitle: shownComment(playlist?.comment), coverID: playlist?.coverArtId,
                     icon: "music.note.list", songs: songs, mix: playlist)
-                PlayRow(songs: songs, playlist: id, download: (.playlist(id: id), playlist?.name ?? name))
-                SongRows(songs: songs, playlist: id)
+                if songs.isEmpty {
+                    Text(services.playlists.canEdit(playlist) ? "Press a song for a while, then choose Add to Playlist." : "There are no songs yet.")
+                        .role(.body).foregroundStyle(Palette.textSecondary).multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity).listRowSeparator(.hidden)
+                } else {
+                    PlayRow(songs: songs, playlist: id, download: (.playlist(id: id), playlist?.name ?? name))
+                    SongRows(songs: songs, playlist: id, remove: services.playlists.canEdit(playlist) ? { remove(at: $0, of: songs) } : nil)
+                }
             }
-            .queueMenu(songs, sorted: .playlist(id: id, isMix: playlist?.isMix ?? false))
+            .queueMenu(songs, name: playlist?.name ?? name, sorted: .playlist(id: id, isMix: playlist?.isMix ?? false), of: playlist)
             .onAppear { hasHeader = true }
             .onDisappear { hasHeader = false }
         }
         .pageTop(hasHeader ? "" : name)
+        .onChange(of: services.library.deletedPlaylists.contains(id)) { if $1 { dismiss() } }
+    }
+
+    private func remove(at index: Int, of songs: [FfiTrack]) {
+        let order = services.choices.order(of: .playlist(id: id, isMix: false))
+        services.remove(songs[index], occurrence: occurrence(at: index, in: songs.map(\.id), sorted: order), from: id)
     }
 }

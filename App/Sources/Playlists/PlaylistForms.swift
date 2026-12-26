@@ -1,0 +1,171 @@
+import SoulbeetCore
+import SwiftUI
+
+/// What the user is asked about a playlist.
+enum PlaylistForm: Identifiable {
+    case new
+    case edit(FfiPlaylist)
+    /// Songs look for a playlist.
+    case choose(SongsToAdd)
+    /// From another service.
+    case bring
+
+    var id: String {
+        switch self {
+        case .new: "new"
+        case .edit(let playlist): "edit \(playlist.id)"
+        case .choose: "choose"
+        case .bring: "bring"
+        }
+    }
+}
+
+extension View {
+    /// Shows the forms for playlists. `opens` gets a new playlist.
+    func playlistForms(isInFront: Bool = true, opens: @escaping (Route) -> Void) -> some View {
+        modifier(PlaylistForms(isInFront: isInFront, opens: opens))
+    }
+}
+
+private struct PlaylistForms: ViewModifier {
+    let isInFront: Bool
+    let opens: (Route) -> Void
+    @Environment(AppServices.self) private var services
+
+    func body(content: Content) -> some View {
+        @Bindable var playlists = services.playlists
+        content
+            .sheet(item: Binding { isInFront ? playlists.form : nil } set: { if isInFront { playlists.form = $0 } }) { form in
+                switch form {
+                case .new: PlaylistDetails(playlist: nil, opens: opens)
+                case .edit(let playlist): PlaylistDetails(playlist: playlist, opens: opens)
+                case .choose(let songs): PlaylistPicker(adding: songs)
+                case .bring: PlaylistImportScreen(opens: opens)
+                }
+            }
+            .alert(
+                "Delete “\(playlists.doomed?.name ?? "")”?",
+                isPresented: Binding { isInFront && playlists.doomed != nil } set: { if !$0, isInFront { playlists.doomed = nil } },
+                presenting: playlists.doomed
+            ) { playlist in
+                Button("Delete Playlist", role: .destructive) { services.delete(playlist) }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("The songs stay in your library.")
+            }
+    }
+}
+
+/// Makes a playlist, or changes the name and the description of one.
+struct PlaylistDetails: View {
+    let playlist: FfiPlaylist?
+    /// They go into the new playlist. Then this is a page of the picker.
+    let adding: SongsToAdd?
+    let done: () -> Void
+    let opens: (Route) -> Void
+    @Environment(AppServices.self) private var services
+    @Environment(\.dismiss) private var dismiss
+    @State private var name: String
+    @State private var comment: String
+    @State private var isPublic = false
+    @FocusState private var isNaming: Bool
+
+    init(playlist: FfiPlaylist?, adding: SongsToAdd? = nil, done: @escaping () -> Void = {}, opens: @escaping (Route) -> Void) {
+        self.playlist = playlist
+        self.adding = adding
+        self.done = done
+        self.opens = opens
+        _name = State(initialValue: playlist?.name ?? "")
+        _comment = State(initialValue: playlist?.comment ?? "")
+    }
+
+    var body: some View {
+        if adding != nil {
+            form.pageTop("New Playlist")
+        } else {
+            NavigationStack {
+                form.pageTop(playlist == nil ? "New Playlist" : "Edit Playlist", .sheet) {
+                    Button("Close", systemImage: "xmark") { dismiss() }
+                }
+            }
+        }
+    }
+
+    private var form: some View {
+        let playlists = services.playlists
+        return CardList {
+            Section {
+                TextField("Name", text: $name, prompt: prompt("Name")).focused($isNaming).submitLabel(.done)
+                TextField("Description", text: $comment, prompt: prompt("Description (optional)"), axis: .vertical).lineLimit(1...5)
+            } footer: {
+                if let problem { ListNote(problem) }
+            }
+            if playlist == nil {
+                Section {
+                    Toggle("Public Playlist", isOn: $isPublic).tint(Palette.greenSolid)
+                } footer: {
+                    ListNote("Visible to other listeners on your music server.")
+                }
+            }
+            Section {
+                Button(action: save) {
+                    HStack(spacing: 8) {
+                        if playlists.isSending { ProgressView().controlSize(.small).tint(Palette.greenInk) }
+                        Text(playlist == nil ? "Create" : "Save").frame(maxWidth: .infinity)
+                    }
+                }
+                .buttonStyle(FilledButton())
+                .disabled(!playlists.isUsable(name: name) || !playlists.isUsable(comment: comment) || playlists.isSending)
+                .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+            } footer: {
+                if let failure = playlists.failure { Text(failure).role(.small).foregroundStyle(Palette.red).textCase(nil) }
+            }
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .interactiveDismissDisabled(playlists.isSending)
+        .onAppear {
+            playlists.failure = nil
+            isNaming = playlist == nil
+        }
+    }
+
+    private var problem: String? {
+        if name.unlessBlank != nil, !services.playlists.isUsable(name: name) { return "The name is too long." }
+        return services.playlists.isUsable(comment: comment) ? nil : "The description is too long."
+    }
+
+    private func prompt(_ text: String) -> Text { Text(text).foregroundStyle(Palette.textMuted) }
+
+    private func save() {
+        isNaming = false
+        Task {
+            if let playlist {
+                if await services.playlists.change(playlist, name: name, comment: comment) { dismiss() }
+            } else if let made = await services.playlists.create(
+                name: name, comment: comment, isPublic: isPublic, songIDs: adding?.ids ?? [])
+            {
+                if adding != nil {
+                    done()
+                    return services.player.tell("Added to \(made.name).")
+                }
+                dismiss()
+                opens(.playlist(id: made.id, name: made.name))
+            }
+        }
+    }
+}
+
+/// Edit and Delete, for the menu of a playlist. Nothing for one that belongs to Soulbeet or to somebody else.
+struct PlaylistActions: View {
+    let playlist: FfiPlaylist?
+    @Environment(AppServices.self) private var services
+
+    var body: some View {
+        if let playlist, services.playlists.canEdit(playlist) {
+            Section {
+                Button("Edit Playlist", systemImage: "pencil") { services.playlists.form = .edit(playlist) }
+                Button("Delete Playlist", systemImage: "trash", role: .destructive) { services.playlists.doomed = playlist }
+            }
+        }
+    }
+}

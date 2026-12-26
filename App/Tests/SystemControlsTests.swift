@@ -77,6 +77,74 @@ struct SystemControlsTests {
         controls.interrupted(interruption(.ended, resume: true))
         #expect(bench.player.state == .paused)
     }
+
+    // MARK: Music on another device
+
+    @MainActor private final class Told {
+        var all: [[String: Any]?] = []
+        var title: String? { all.last??[MPMediaItemPropertyTitle] as? String }
+        var place: Double? { all.last??[MPNowPlayingInfoPropertyElapsedPlaybackTime] as? Double }
+        var rate: Double? { all.last??[MPNowPlayingInfoPropertyPlaybackRate] as? Double }
+    }
+
+    /// The kitchen plays "b", and this iPhone, which has "a", controls it.
+    @MainActor private func controlled() async throws -> (all: DeviceBench, controls: SystemControls, told: Told) {
+        let all = try await DeviceBench()
+        await all.player.play(all.bench.songs, at: 0, shuffled: false)
+        let told = Told()
+        let (player, remote) = (all.player, all.remote)
+        let controls = SystemControls(
+            player: player, artwork: ArtworkStore { nil },
+            shown: { () -> any ShownPlayer in if remote.device == nil { player } else { remote } },
+            clock: { all.clock }, publish: { told.all.append($0) })
+        let music = FfiPlaybackSnapshot.fake(["a", "b", "c", "d"], at: 1, seconds: 60, isPlaying: true)
+        all.hear([.fake("kitchen", music: music)], active: "kitchen")
+        try await all.eventually { all.devices.devices.first?.snapshot != nil }
+        remote.control("kitchen")
+        try await all.eventually { told.title == "Song b" }
+        return (all, controls, told)
+    }
+
+    @MainActor @Test func showsTheControlledDevicesSong() async throws {
+        let (all, controls, told) = try await controlled()
+        try await all.eventually { told.rate == 1 }
+        #expect(abs((told.place ?? 0) - 60) < 2 && told.title == "Song b")
+        all.remote.stopControlling()
+        try await all.eventually { told.title == "Song a" }
+        #expect(told.rate == 0)
+        withExtendedLifetime(controls) {}
+    }
+
+    @MainActor @Test func pressesReachTheControlledDevice() async throws {
+        let (all, controls, _) = try await controlled()
+        controls.press(.pause)
+        controls.press(.next)
+        controls.press(.seek(30))
+        try await all.eventually { all.core.answers.commands.count == 3 }
+        let sent = all.core.answers.commands.map { "\($0)" }
+        #expect(sent[0] == "pause" && sent[1] == "next" && sent[2].contains("30"))
+        #expect(all.remote.device != nil && all.player.currentSong?.id == "a" && all.player.state == .paused)
+    }
+
+    @MainActor @Test func playTwiceDoesNotPause() async throws {
+        let (all, controls, _) = try await controlled()
+        controls.press(.play)
+        try await all.quiet()
+        #expect(all.core.answers.commands.isEmpty && all.remote.state == .playing)
+    }
+
+    @MainActor @Test func onlyAJumpIsNews() async throws {
+        let (all, controls, told) = try await controlled()
+        try await all.quiet()
+        let count = told.all.count
+        all.clock += 5000
+        // The place moves twice a second.
+        try await Task.sleep(for: .milliseconds(1200))
+        #expect(told.all.count == count)
+        all.core.hear(.fake(["a", "b", "c", "d"], at: 1, seconds: 120, isPlaying: true))
+        try await all.eventually { abs((told.place ?? 0) - 120) < 2 }
+        withExtendedLifetime(controls) {}
+    }
 }
 
 private struct UncheckedArtwork: @unchecked Sendable { let value: MPMediaItemArtwork }

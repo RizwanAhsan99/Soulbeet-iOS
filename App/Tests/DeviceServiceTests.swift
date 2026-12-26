@@ -82,6 +82,26 @@ struct DeviceServiceTests {
         try await bench.eventually { count("unlink") == 1 }
     }
 
+    @Test func controllingKeepsTheConnectionInTheBackground() async throws {
+        try await connect()
+        devices.isControlling = true
+        devices.screenChanged(isOnScreen: false)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(count("unlink") == 0)
+        devices.isControlling = false
+        try await bench.eventually { count("unlink") == 1 }
+    }
+
+    /// Somebody pressed Play on the Lock Screen after a long pause.
+    @Test func aPressConnectsForAMoment() async throws {
+        try await connect()
+        devices.screenChanged(isOnScreen: false)
+        try await bench.eventually { count("unlink") == 1 }
+        devices.wake()
+        try await bench.eventually { count("link 30") == 2 }
+        try await bench.eventually { count("unlink") == 2 }
+    }
+
     @Test func offlineOnlyAsksNothing() async throws {
         bench.connection.settings.isOfflineOnly = true
         devices.screenChanged(isOnScreen: true)

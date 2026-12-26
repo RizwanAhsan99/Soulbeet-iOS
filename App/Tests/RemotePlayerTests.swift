@@ -265,6 +265,19 @@ struct RemotePlayerTests {
         #expect(player.notice == "Kitchen disconnected. You’re back on this iPhone." && player.state == .paused)
     }
 
+    /// Two minutes take 2.4 seconds here. Without a connection of its own, the iPhone keeps the device.
+    @Test func aLongAbsenceEndsTheSilentTrack() async throws {
+        try await control()
+        core.hear([], connected: false)
+        try await all.eventually { remote.isAway }
+        #expect(!remote.isLost)
+        for _ in 0..<200 where !remote.isLost { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(remote.isLost && remote.device != nil)
+        all.hear([.fake("kitchen", music: .fake(ids, at: 1, isPlaying: true))], active: "kitchen")
+        try await all.eventually { !remote.isAway }
+        #expect(!remote.isLost)
+    }
+
     @Test func aDeviceThatReturnsWithoutMusicIsEmpty() async throws {
         try await control()
         all.hear([.fake("office")])
