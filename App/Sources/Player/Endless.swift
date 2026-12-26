@@ -13,6 +13,8 @@ final class Endless {
     private(set) var isLooking = false
     /// For the song that plays now.
     private(set) var foundNothing = false
+    /// Nothing more was found, and none of its songs is left.
+    var isOut: Bool { foundNothing && player.queue.endlessStart == player.queue.entries.count }
     var isPaused: Bool { player.queue.repeatMode != .off }
 
     @ObservationIgnored private var asking: (task: Task<Bool, Never>, generation: Int)?

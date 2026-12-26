@@ -24,7 +24,7 @@ struct EndlessRow: View {
         if services.shown.queue.repeatMode != .off { return "Paused while Repeat is on." }
         guard services.remote.device == nil else { return nil }
         if services.endless.isLooking { return "Finding songs…" }
-        return services.endless.foundNothing ? "No similar songs found." : nil
+        return services.endless.isOut ? "No similar songs found." : nil
     }
 }
 

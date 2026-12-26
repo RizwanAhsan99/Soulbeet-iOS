@@ -96,6 +96,21 @@ final class EndlessTests {
     }
 
     /// Otherwise a server that is away would be asked twice a second.
+    /// In a small library it soon finds nothing more, but what it found is still to come.
+    @Test func saysNothingWasFoundOnlyWithoutSongs() async throws {
+        bench.core.answers.similar = [.success(["x"]), .success([])]
+        await play(1)
+        try await bench.eventually { self.order == ["a", "x"] && !self.endless.isLooking }
+        // It looks again with the next change.
+        bench.player.pause()
+        bench.player.resume()
+        try await bench.eventually { self.endless.foundNothing }
+        #expect(order == ["a", "x"] && !endless.isOut)
+        bench.player.next()
+        try await bench.eventually { self.endless.foundNothing }
+        #expect(endless.isOut)
+    }
+
     @Test func aFailureWaitsAMoment() async throws {
         bench.core.answers.similar = [.failure(.Offline(detail: "")), .success(["x"])]
         await play(1)
