@@ -47,6 +47,8 @@ struct SongRow: View {
     /// Nil: whether this song plays now.
     var isCurrent: Bool?
     var hasMenu = true
+    /// Below the artist, for example why Endless added the song.
+    var note: String?
     /// Takes the song out of the playlist on the screen.
     var remove: (() -> Void)?
     let play: () -> Void
@@ -105,6 +107,7 @@ struct SongRow: View {
                     }
                     Text(song.artistName).role(.small).foregroundStyle(Palette.textSecondary).lineLimit(isLarge ? 2 : 1)
                 }
+                if let note { Text(note).role(.small).foregroundStyle(Palette.textMuted).lineLimit(isLarge ? 2 : 1) }
                 if song.isDiscovery { DiscoveryLabel(song: song) }
                 if isLarge { length }
             }

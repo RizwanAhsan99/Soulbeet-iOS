@@ -62,20 +62,31 @@ struct PlayQueue: Equatable {
     // MARK: Other devices
 
     /// A queue from another device. Devices send it as it was before shuffling, so it is shuffled again here.
-    init(arriving songIDs: [String], at index: Int, shuffled: Bool, repeatMode: RepeatMode) {
+    /// `endless` tells for each song whether Endless added it.
+    init(arriving songIDs: [String], at index: Int, shuffled: Bool, repeatMode: RepeatMode, endless: [Bool] = []) {
         start(songIDs, at: index, shuffled: false)
+        mark(endless)
+        ownFirst()
         setShuffled(shuffled)
         self.repeatMode = repeatMode
     }
 
     /// Shows the queue of another device. Songs that stay keep their identity, so that no row jumps.
-    mutating func follow(_ songIDs: [String], at index: Int, shuffled: Bool, repeatMode: RepeatMode) {
+    mutating func follow(
+        _ songIDs: [String], at index: Int, shuffled: Bool, repeatMode: RepeatMode, endless: [Bool] = []
+    ) {
         let isSame = { (one: Entry, other: Entry) in one.songID == other.songID }
         let new = songIDs.map(Entry.init)
         entries = entries.applying(new.difference(from: entries, by: isSame)) ?? new
         currentIndex = entries.isEmpty ? nil : min(max(index, 0), entries.count - 1)
         original = shuffled ? entries.map(\.id) : nil
         self.repeatMode = repeatMode
+        mark(endless)
+    }
+
+    /// Devices do not send why a song was added.
+    private mutating func mark(_ endless: [Bool]) {
+        reasons = Dictionary(uniqueKeysWithValues: zip(entries, endless).filter(\.1).map { ($0.0.id, reasons[$0.0.id] ?? "") })
     }
 
     /// Keeps the song that plays and the ones before it.
@@ -186,6 +197,11 @@ struct PlayQueue: Equatable {
         entries.insert(contentsOf: moved, at: target - before)
         currentIndex = entries.firstIndex { $0.id == playing?.id }
         if claims { claim(moved.map(\.id)) }
+        ownFirst()
+    }
+
+    /// Behind the current song, the listener's own songs come before those of Endless.
+    private mutating func ownFirst() {
         let first = (currentIndex ?? -1) + 1
         let following = entries[first...]
         entries.replaceSubrange(first..., with: following.filter { !isEndless($0.id) } + following.filter { isEndless($0.id) })

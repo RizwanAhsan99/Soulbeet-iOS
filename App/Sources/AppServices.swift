@@ -16,6 +16,8 @@ final class AppServices {
     let artwork: ArtworkStore
     let downloads: DownloadService
     let player: PlayerService
+    let endlessSettings: EndlessSettings
+    let endless: Endless
     private let soundDetails: SoundDetailsFinder
     let edits: EditService
     let playlists: PlaylistEditor
@@ -86,6 +88,11 @@ final class AppServices {
         let downloads = DownloadService(session: session, connection: connection, library: library)
         self.downloads = downloads
         player = PlayerService(session: session, sync: sync, library: library, connection: connection, engine: engine)
+        let endlessSettings = EndlessSettings { session.core }
+        self.endlessSettings = endlessSettings
+        endless = Endless(player: player, library: library, choices: { endlessSettings.now }) { session.core }
+        player.isEndlessOn = { endlessSettings.now.enabled }
+        player.switchEndless = { on in endlessSettings.change { $0.enabled = on } }
         let soundDetails = SoundDetailsFinder(configuration: network, file: { storage.fileURL(for: $0) })
         self.soundDetails = soundDetails
         // Only once it plays, so that the song never waits for this.
@@ -186,7 +193,7 @@ final class AppServices {
         }
         player.isDownloaded = { downloads.songIDs.contains($0) }
         follow({ connection.isOnline }) { isOnline in if isOnline { sync.syncSoon() } }
-        session.beforeClosing = { [keeper, edits, recorder, playlists, importer, care, library] in
+        session.beforeClosing = { [keeper, edits, recorder, playlists, importer, care, library, endless] in
             cast.close()
             remote.close()
             await devices.close()
@@ -210,6 +217,9 @@ final class AppServices {
             await edits.close()
             downloads.stop()
             await keeper.close()
+            // Only now, so that the saved queue keeps its songs.
+            endless.close()
+            endlessSettings.close()
             // Closing stopped the music, which records and sends the last place.
             await recorder.finishWriting()
         }
@@ -387,5 +397,7 @@ final class AppServices {
         await catalog.refreshOwned()
         await player.libraryChanged()
         remote.libraryChanged()
+        // Another device may have changed it, and changes from here may still wait.
+        Task { await endlessSettings.load(replay: true) }
     }
 }

@@ -51,6 +51,8 @@ final class PlayerService {
     private(set) var generation = 0
     /// Looks for more songs when nothing follows. Nil when nobody can, or true when the queue goes on.
     @ObservationIgnored var askForMore: () -> Task<Bool, Never>? = { nil }
+    @ObservationIgnored var isEndlessOn: () -> Bool = { false }
+    @ObservationIgnored var switchEndless: (Bool) -> Void = { _ in }
     /// Nil for albums and other lists.
     private(set) var source: PlaylistSource?
 

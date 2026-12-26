@@ -11,26 +11,37 @@ struct QueueScreen: View {
         let upcoming = player.upcoming
         let first = player.queue.entries.count - upcoming.count
         let earlier = player.earlier
+        let isOwn = services.remote.device == nil
+        let rows = UpcomingRows(
+            upcoming, in: player.queue,
+            hasEndless: player.queue.current != nil && (!isOwn || services.endlessSettings.isKnown))
         NavigationStack {
             PlainList {
                 if let current = player.queue.current {
                     Section { row(current) } header: { ListHeading("Playing") }
                 }
-                if !upcoming.isEmpty {
+                if !rows.all.isEmpty {
                     Section {
-                        ForEach(upcoming) { row($0) }
-                            .onMove(
-                                perform: player.canReorder
-                                    ? { source, target in
-                                        player.move(
-                                            fromOffsets: IndexSet(source.map { $0 + first }), toOffset: target + first, claims: false)
-                                    } : nil
-                            )
-                            .onDelete { offsets in
-                                for id in offsets.map({ upcoming[$0].id }) { player.remove(id) }
+                        ForEach(rows.all) { item in
+                            switch item {
+                            case .song(let entry): row(entry)
+                            case .endless: EndlessRow().moveDisabled(true).deleteDisabled(true)
                             }
+                        }
+                        .onMove(
+                            perform: player.canReorder
+                                ? { source, target in
+                                    let move = rows.move(from: source, to: target)
+                                    player.move(
+                                        fromOffsets: IndexSet(move.source.map { $0 + first }), toOffset: move.target + first,
+                                        claims: move.claims)
+                                } : nil
+                        )
+                        .onDelete { offsets in
+                            for id in offsets.compactMap({ rows.all[$0].id }) { player.remove(id) }
+                        }
                     } header: {
-                        ListHeading(player.isOrderKnown ? "Next" : "Next, Shuffled")
+                        if !rows.own.isEmpty { ListHeading(player.isOrderKnown ? "Next" : "Next, Shuffled") }
                     } footer: {
                         if !player.isOrderKnown, let name = services.otherDeviceName {
                             ListNote("\(name) decides which of these comes next.")
@@ -52,6 +63,10 @@ struct QueueScreen: View {
                 if player.canReorder, player.queue.current != nil {
                     ActionMenu("More", systemImage: "ellipsis") {
                         SaveQueueButton()
+                        if player.hasEndless, !services.endless.isPaused {
+                            Button("New Suggestions", systemImage: "arrow.clockwise") { services.endless.refresh() }
+                                .disabled(services.endless.isLooking)
+                        }
                         Button("Clear Next", systemImage: "text.badge.xmark") { services.player.clearNext() }.disabled(upcoming.isEmpty)
                     }
                 }
@@ -69,7 +84,9 @@ struct QueueScreen: View {
 
     @ViewBuilder private func row(_ entry: PlayQueue.Entry) -> some View {
         if let song = services.shown.songs[entry.songID], !services.library.hidden.contains(song.id) {
-            SongRow(song: song, isCurrent: entry.id == services.shown.queue.current?.id, hasMenu: false) {
+            let isCurrent = entry.id == services.shown.queue.current?.id
+            let reason = services.shown.queue.reasons[entry.id] ?? ""
+            SongRow(song: song, isCurrent: isCurrent, hasMenu: false, note: reason.isEmpty ? nil : reason) {
                 services.shown.jump(to: entry.id)
             }
         }

@@ -318,4 +318,18 @@ struct PlayQueueTests {
                 keeping: ["a", "b", "c", "y"]))
         #expect(marked(back.queue) == ["y"] && ids(back.queue).last == "y" && back.queue.current?.songID == "b")
     }
+
+    /// The row of Endless stands between two own songs and two added ones.
+    @Test(arguments: [
+        (from: 0, to: 2, source: 0, target: 2, claims: true), (from: 3, to: 1, source: 2, target: 1, claims: true),
+        (from: 4, to: 2, source: 3, target: 2, claims: true), (from: 4, to: 3, source: 3, target: 2, claims: false),
+        (from: 0, to: 5, source: 0, target: 4, claims: false),
+    ])
+    func rowsKnowWhereASongMoves(from: Int, to: Int, source: Int, target: Int, claims: Bool) {
+        var queue = PlayQueue(arriving: ["p", "a", "b"], at: 0, shuffled: false, repeatMode: .off)
+        queue.appendEndless([("x", ""), ("y", "")])
+        let rows = UpcomingRows(Array(queue.entries.dropFirst()), in: queue, hasEndless: true)
+        let move = rows.move(from: [from], to: to)
+        #expect(rows.all.count == 5 && move.source == [source] && move.target == target && move.claims == claims)
+    }
 }

@@ -273,6 +273,20 @@ struct DeviceServiceTests {
         #expect(count("name Den") == 1)
     }
 
+    @Test func anotherDeviceCanSwitchEndless() async throws {
+        let choice = Choice()
+        player.isEndlessOn = { choice.isOn }
+        player.switchEndless = { choice.isOn = $0 }
+        try await connect()
+        await player.play(bench.songs, at: 0, shuffled: false)
+        try await bench.eventually { core.answers.reports.last?.endless == true }
+        core.hear(.setEndless(enabled: false))
+        try await bench.eventually { !choice.isOn && core.answers.reports.last?.endless == false }
+    }
+
+    @MainActor @Observable
+    final class Choice { var isOn = true }
+
     // MARK: Sending
 
     @Test func commandsGoOneAfterTheOther() async throws {

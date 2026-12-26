@@ -31,6 +31,7 @@ final class RemotePlayer: ShownPlayer {
     private(set) var source: PlaylistSource?
     private(set) var position = 0.0
     private(set) var duration = 0.0
+    private(set) var hasEndless = false
     private var inLibrary: Set<String> = []
     let canReorder = false
     var isOrderKnown: Bool { !queue.isShuffled }
@@ -123,6 +124,7 @@ final class RemotePlayer: ShownPlayer {
         songs = [:]
         inLibrary = []
         source = nil
+        hasEndless = false
         showNothing()
     }
 
@@ -152,7 +154,7 @@ final class RemotePlayer: ShownPlayer {
     private func music() -> FfiPlaybackSnapshot {
         var music = playbackReport(
             queue: queue, songs: songs, position: exactPosition, duration: duration, isPlaying: isActive,
-            volume: last?.volume ?? 1, play: last?.activePlay, receipt: nil, now: .now)
+            volume: last?.volume ?? 1, isEndless: hasEndless, play: last?.activePlay, receipt: nil, now: .now)
         music.movedAway = last?.movedAway ?? false
         return music
     }
@@ -180,11 +182,14 @@ final class RemotePlayer: ShownPlayer {
     private func show(_ music: FfiPlaybackSnapshot) {
         last = music
         waiting = nil
+        hasEndless = music.endless
         let ids = music.queueSongIds.isEmpty ? [music.songId].compactMap(\.self) : music.queueSongIds
         guard !ids.isEmpty else { return showNothing() }
         var index = min(Int(music.queueIndex), ids.count - 1)
         if let id = music.songId, ids[index] != id, let place = ids.firstIndex(of: id) { index = place }
-        queue.follow(ids, at: index, shuffled: music.shuffle, repeatMode: PlayQueue.RepeatMode(music.repeatMode))
+        queue.follow(
+            ids, at: index, shuffled: music.shuffle, repeatMode: PlayQueue.RepeatMode(music.repeatMode),
+            endless: music.queueEndless)
         windowStart = Int(music.queueWindowStart)
         state = music.isPlaying ? .playing : .paused
         duration = Double(music.durationMs) / 1000
@@ -254,7 +259,7 @@ final class RemotePlayer: ShownPlayer {
         let isExpected =
             music.queueSongIds == queue.entries.map(\.songID) && Int(music.queueIndex) == queue.currentIndex
             && music.isPlaying == isActive && music.shuffle == queue.isShuffled
-            && PlayQueue.RepeatMode(music.repeatMode) == queue.repeatMode
+            && PlayQueue.RepeatMode(music.repeatMode) == queue.repeatMode && music.endless == hasEndless
             && abs(Double(music.positionMs) / 1000 - exactPosition) < 3
         guard isExpected else { return waiting = music }
         holding?.cancel()
@@ -427,7 +432,16 @@ final class RemotePlayer: ShownPlayer {
     }
 
     private func followOwn(shuffled: Bool, repeatMode: PlayQueue.RepeatMode) {
-        queue.follow(queue.entries.map(\.songID), at: queue.currentIndex ?? 0, shuffled: shuffled, repeatMode: repeatMode)
+        queue.follow(
+            queue.entries.map(\.songID), at: queue.currentIndex ?? 0, shuffled: shuffled, repeatMode: repeatMode,
+            endless: queue.entries.map { queue.isEndless($0.id) })
+    }
+
+    func setEndless(_ on: Bool) {
+        press([.setEndless(enabled: on)]) {
+            hasEndless = on
+            if !on { queue.removeEndless() }
+        }
     }
 
     /// How often `play` was called.

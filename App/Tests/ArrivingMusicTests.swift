@@ -27,6 +27,14 @@ struct ArrivingMusicTests {
         #expect(player.queue.isShuffled && receipt?.moveId == "m1")
     }
 
+    @Test func aQueueThatArrivesKeepsItsEndlessSongs() async throws {
+        var music = FfiPlaybackSnapshot.fake(["c", "ghost", "d", "e"], isPlaying: true)
+        music.queueEndless = [false, false, false, true]
+        send(music)
+        try await all.eventually { player.state == .playing }
+        #expect(ids == ["c", "d", "e"] && player.queue.entries.map { player.queue.isEndless($0.id) } == [false, false, true])
+    }
+
     @Test func pausedMusicStaysPausedAndAnswers() async throws {
         await player.play(all.bench.songs, at: 0, shuffled: false)
         send(.fake(["c", "d"], at: 0, seconds: 73))

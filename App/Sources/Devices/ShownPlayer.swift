@@ -31,6 +31,9 @@ protocol ShownPlayer: AnyObject {
     func move(fromOffsets source: IndexSet, toOffset target: Int, claims: Bool)
     func setShuffled(_ on: Bool)
     func setRepeatMode(_ mode: PlayQueue.RepeatMode)
+    /// Whether similar songs follow when the queue ends.
+    var hasEndless: Bool { get }
+    func setEndless(_ on: Bool)
 }
 
 extension ShownPlayer {
@@ -49,6 +52,8 @@ extension PlayerService: ShownPlayer {
     var isOrderKnown: Bool { true }
     func isInLibrary(_ songID: String) -> Bool { true }
     func setPlaying(_ on: Bool) { if on { resume() } else { pause() } }
+    var hasEndless: Bool { isEndlessOn() }
+    func setEndless(_ on: Bool) { switchEndless(on) }
 }
 
 func notReachedText(_ name: String) -> String { "Couldn’t reach \(name). Nothing was changed." }

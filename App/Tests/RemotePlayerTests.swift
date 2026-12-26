@@ -67,6 +67,26 @@ struct RemotePlayerTests {
         #expect(remote.queue.entries.prefix(3).map(\.id) == Array(rows.dropFirst()))
     }
 
+    @Test func showsWhatEndlessAddedThere() async throws {
+        var music = FfiPlaybackSnapshot.fake(ids, isPlaying: true)
+        music.queueEndless = [false, false, true, true]
+        music.endless = true
+        try await control(music)
+        #expect(remote.hasEndless && remote.queue.entries.map { remote.queue.isEndless($0.id) } == music.queueEndless)
+    }
+
+    @Test func theSwitchReachesTheControlledDevice() async throws {
+        var music = FfiPlaybackSnapshot.fake(ids, isPlaying: true)
+        music.queueEndless = [false, false, true, true]
+        music.endless = true
+        try await control(music)
+        remote.setEndless(false)
+        #expect(!remote.hasEndless && remote.queue.entries.map(\.songID) == ["a", "b"])
+        try await sent("setEndless(enabled: false)")
+        remote.stopControlling()
+        #expect(!remote.hasEndless)
+    }
+
     @Test func aSongTheLibraryLacksShowsWhatWasSent() async throws {
         var music = FfiPlaybackSnapshot.fake(["ghost", "a"], isPlaying: true)
         music.queueTracks[0].title = "Far Away"

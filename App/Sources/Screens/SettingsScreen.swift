@@ -26,6 +26,7 @@ struct SettingsScreen: View {
                 }
                 downloads
                 playback
+                EndlessSection()
                 appearance
                 discovery
                 if !changes.isEmpty {

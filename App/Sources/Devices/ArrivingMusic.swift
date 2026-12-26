@@ -74,13 +74,14 @@ final class ArrivingMusic {
             let ids = music.queueSongIds.isEmpty ? [music.songId].compactMap(\.self) : music.queueSongIds
             load(
                 ids, at: Int(music.queueIndex), seconds: Double(start) / 1000, isPlaying: music.isPlaying,
-                play: music.activePlay
-            ) { ids, index in
+                play: music.activePlay, endless: music.queueEndless
+            ) { ids, index, endless in
                 PlayQueue(
-                    arriving: ids, at: index, shuffled: music.shuffle, repeatMode: PlayQueue.RepeatMode(music.repeatMode))
+                    arriving: ids, at: index, shuffled: music.shuffle, repeatMode: PlayQueue.RepeatMode(music.repeatMode),
+                    endless: endless)
             }
         case .loadQueue(let ids, let index, let start, let isPlaying):
-            load(ids, at: Int(index), seconds: Double(start) / 1000, isPlaying: isPlaying) { [player] ids, index in
+            load(ids, at: Int(index), seconds: Double(start) / 1000, isPlaying: isPlaying) { [player] ids, index, _ in
                 var queue = PlayQueue(
                     arriving: ids, at: index, shuffled: false, repeatMode: player.queue.repeatMode)
                 queue.setShuffled(player.queue.isShuffled)
@@ -95,7 +96,7 @@ final class ArrivingMusic {
 
     private func load(
         _ ids: [String], at index: Int, seconds: Double, isPlaying: Bool, play: FfiActiveDiscoveryPlay? = nil,
-        queue: @escaping ([String], Int) -> PlayQueue
+        endless: [Bool] = [], queue: @escaping ([String], Int, [Bool]) -> PlayQueue
     ) {
         turn += 1
         queueTurn += 1
@@ -107,10 +108,11 @@ final class ArrivingMusic {
             // Without an answer, the other device keeps the music and says so.
             guard found[ids[index]] != nil else { return player.tell("This song could not be found.") }
             let known = ids.filter { found[$0] != nil }
+            let marks = zip(ids, endless).filter { found[$0.0] != nil }.map(\.1)
             let place = ids[..<index].count { found[$0] != nil }
             reporter.resuming = play
             player.load(
-                queue(known, place), songs: Array(found.values), position: seconds,
+                queue(known, place, marks), songs: Array(found.values), position: seconds,
                 isPlaying: isPlaying && !arrivals.holds())
             if known.count < ids.count { player.tell("Some songs could not be found.") }
         }

@@ -61,4 +61,18 @@ struct PlaybackReportTests {
         #expect(report(["a"], play: play(of: "a")).activePlay?.listenedMs == 5_000)
         #expect(report(["a"], play: play(of: "b")).activePlay == nil)
     }
+
+    @Test func theReportNamesEndlessSongs() {
+        var queue = PlayQueue(arriving: ["a", "b"], at: 0, shuffled: false, repeatMode: .off)
+        queue.appendEndless([("x", "Similar to a")])
+        func report(_ queue: PlayQueue, isEndless: Bool) -> FfiPlaybackSnapshot {
+            playbackReport(
+                queue: queue, songs: [:], position: 0, duration: 0, isPlaying: true, volume: 1, isEndless: isEndless, play: nil,
+                receipt: nil, now: now)
+        }
+        #expect(report(queue, isEndless: true).queueEndless == [false, false, true] && report(queue, isEndless: true).endless)
+        #expect(!report(queue, isEndless: false).endless)
+        let long = PlayQueue(arriving: (0..<2000).map(String.init), at: 1000, shuffled: false, repeatMode: .off)
+        #expect(report(long, isEndless: true).queueEndless.count == 500)
+    }
 }

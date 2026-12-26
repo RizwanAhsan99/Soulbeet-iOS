@@ -4,6 +4,7 @@ import SoulbeetCore
 /// What this iPhone tells the other devices about its music.
 func playbackReport(
     queue: PlayQueue, songs: [String: FfiTrack], position: Double, duration: Double, isPlaying: Bool, volume: Float,
+    isEndless: Bool = false,
     play: FfiActiveDiscoveryPlay?, receipt: FfiMoveReceipt?, now: Date
 ) -> FfiPlaybackSnapshot {
     let id = queue.current?.songID
@@ -14,7 +15,7 @@ func playbackReport(
     return FfiPlaybackSnapshot(
         songId: id, title: song?.title, artist: song?.artistName, album: song?.albumName, coverArtId: song?.coverArtId,
         isPlaying: isPlaying, positionMs: milliseconds(position), durationMs: milliseconds(duration),
-        queueSongIds: queue.entries[sent].map(\.songID), queueEndless: [], queueIndex: UInt32(index - sent.lowerBound),
+        queueSongIds: queue.entries[sent].map(\.songID), queueEndless: queue.entries[sent].map { queue.isEndless($0.id) }, queueIndex: UInt32(index - sent.lowerBound),
         queueWindowStart: UInt32(sent.lowerBound), volume: volume.isFinite ? min(max(volume, 0), 1) : 1,
         isPendingDiscovery: song?.isDiscovery ?? false, updatedAtUnix: Int64(now.timeIntervalSince1970),
         updatedAtMs: Int64(now.timeIntervalSince1970 * 1000), shuffle: queue.isShuffled,
@@ -26,7 +27,7 @@ func playbackReport(
                 album: song?.albumName ?? "", coverArtId: song?.coverArtId,
                 durationMs: UInt64(max(0, song?.durationSecs ?? 0)) * 1000)
         },
-        queueTracksOffset: UInt32(described.lowerBound), endless: false,
+        queueTracksOffset: UInt32(described.lowerBound), endless: isEndless,
         activePlay: play.flatMap { $0.songId == id ? $0 : nil }, starred: song?.starred,
         rating: song.map { UInt8(min(max($0.userRating, 0), 5)) }, receipt: receipt)
 }

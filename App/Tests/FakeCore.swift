@@ -126,6 +126,16 @@ final class FakeCore: SessionCore {
         var holdsEndless = false
         var endlessAsked: [FfiEndlessRequest] = []
         var endlessOffline: [Bool] = []
+        /// What the account says. A change is taken over.
+        var endlessState = FfiEndlessState(settings: EndlessSettings.unknown, sync: .current)
+        var endlessError: FfiError?
+        var endlessChanges: [EndlessChange] = []
+    }
+
+    struct EndlessChange: Equatable {
+        let edit: FfiEndlessSettings?
+        let replay: Bool
+        let useLocal: Bool?
     }
 
     let journal: Journal
@@ -269,6 +279,17 @@ final class FakeCore: SessionCore {
     }
 
     // MARK: Endless
+
+    func syncEndlessSettings(
+        previous: FfiEndlessSettings, edit: FfiEndlessSettings?, replay: Bool, useLocal: Bool?
+    ) async throws -> FfiEndlessState {
+        try state.withLock {
+            $0.endlessChanges.append(EndlessChange(edit: edit, replay: replay, useLocal: useLocal))
+            if let error = $0.endlessError { throw error }
+            if let edit { $0.endlessState.settings = edit }
+            return $0.endlessState
+        }
+    }
 
     func endlessNextWithOffline(req: FfiEndlessRequest, offlineOnly: Bool) async throws -> FfiEndlessResponse {
         state.withLock {

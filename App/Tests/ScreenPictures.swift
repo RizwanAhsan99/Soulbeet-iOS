@@ -997,7 +997,11 @@ struct SheetPictures {
 
     @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
     func settings(look: Look, size: DynamicTypeSize) async throws {
-        let stage = try await Stage(look: look)
+        let stage = try await Stage(look: look) {
+            $0.endlessState = FfiEndlessState(
+                settings: FfiEndlessSettings(
+                    enabled: true, feel: .balanced, batchSize: 5, triggerRemaining: 2, includeDiscovery: false), sync: .conflict)
+        }
         try await stage.show(SettingsScreen(account: stage.account), size: size)
         #expect(try stage.overflow().width <= 0.5)
         try stage.save("settings-\(look)-\(size)")
@@ -1146,6 +1150,23 @@ struct SheetPictures {
         try await stage.show(QueueScreen(editMode: mode))
         try stage.save("queue-\(mode == .active ? "editing" : "still")-\(look)")
         #expect(try stage.brightPointsBesideTheTitle() > 20)
+    }
+
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func queueWithEndless(look: Look, size: DynamicTypeSize) async throws {
+        let stage = try await Stage(look: look) {
+            $0.endlessState.settings = FfiEndlessSettings(
+                enabled: true, feel: .balanced, batchSize: 5, triggerRemaining: 2, includeDiscovery: false)
+        }
+        await stage.services.endlessSettings.load()
+        let songs = stage.core.answers.songs
+        var queue = PlayQueue()
+        queue.start(songs[0..<3].map(\.id), at: 1, shuffled: false)
+        queue.appendEndless(songs[4..<6].map { ($0.id, "Similar to \(songs[0].title)") })
+        stage.services.player.restore(queue, songs: songs, position: 60)
+        try await stage.show(QueueScreen(), size: size)
+        #expect(try stage.overflow().width <= 0.5)
+        try stage.save("queue-endless-\(look)-\(size)")
     }
 
     @Test(arguments: Look.allCases)

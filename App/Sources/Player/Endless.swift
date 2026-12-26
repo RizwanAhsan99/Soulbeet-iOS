@@ -43,8 +43,8 @@ final class Endless {
         self.core = core
         player.askForMore = { [weak self] in self?.more() }
         player.observe { [weak self] in self?.received($0) }
-        follow({ [weak self] in self?.choices().enabled }) { [weak self] isOn in
-            if isOn { self?.check() } else { self?.player.removeEndless() }
+        follow({ [weak self] in self?.choices() }) { [weak self] in
+            if $0.enabled { self?.check() } else { self?.player.removeEndless() }
         }
         follow({ [weak self] in self.map { $0.player.cleared == nil } }) { [weak self] in if $0 { self?.check() } }
     }
