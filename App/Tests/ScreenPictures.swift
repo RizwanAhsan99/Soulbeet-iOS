@@ -37,7 +37,9 @@ final class Stage {
                 client: { _ in SignInClient(server: website.url, configuration: StubServer.configuration) },
                 stepLimit: .milliseconds(200)), settings: settings, choices: nil,
             engine: engine, finder: CastFinder(looks: false),
-            speaker: { [speaker] _ in speaker }, picked: PickedLyrics(), phone: phone, silence: silence)
+            speaker: { [speaker] _ in speaker }, picked: PickedLyrics(), phone: phone, silence: silence,
+            network: StubServer.configuration)
+        core.answers.streams = website.url
         await services.session.start()
         // A sync that is held never ends.
         if answers.holdsSync { Task { [services] in await services.sync.syncNow() } } else { await services.sync.syncNow() }
@@ -708,7 +710,9 @@ struct SheetPictures {
     /// Songs with long titles in the library, new, in Japanese and in Arabic, and a new song on its last day.
     @Test(arguments: [1, 7, 6, 13, 19], [DynamicTypeSize.large, .accessibility5])
     func nowPlaying(song: Int, size: DynamicTypeSize) async throws {
-        let stage = try await Stage {
+        let details = #"{"subsonic-response":{"song":{"bitDepth":24,"samplingRate":96000}}}"#
+        let stage = try await Stage(pages: ["/rest/getSong": details]) {
+            for index in $0.songs.indices { ($0.songs[index].suffix, $0.songs[index].isLossless) = ("flac", true) }
             $0.songs[13].title = "夜明け前の静かな港で聞こえる古い歌とその長い余韻について"
             $0.songs[13].artistName = "静かな港の楽団と友人たち、そして遠い街から来た多くのゲスト歌手"
             $0.songs[19].title = "أغنية طويلة جدا عن الميناء الهادئ في الصباح الباكر"
@@ -727,6 +731,9 @@ struct SheetPictures {
         stage.services.player.resume()
         try await stage.settle(most: 6)
         #expect(stage.services.player.isActive)
+        #expect(stage.services.quality?.text == (song == 1 ? "MP3 320" : "FLAC 24/96"))
+        #expect(try stage.overflow().width <= 0.5)
+        if size == .large { #expect(try stage.overflow().height <= 0.5, "It must fit without scrolling.") }
         try stage.save("player-\(song)-\(size)-playing")
     }
 

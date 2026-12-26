@@ -50,6 +50,8 @@ final class FakeCore: SessionCore {
         var files: Set<String> = []
         /// The music server knows the listener only by a cookie.
         var hasNoKey = false
+        /// Where songs come from, as a music server names it.
+        var streams: URL?
         /// Used up one by one.
         var downloadErrors: [String: [FfiError]] = [:]
         /// Songs that failed a moment ago.
@@ -477,7 +479,7 @@ final class FakeCore: SessionCore {
         if answers.files.contains(trackId) {
             journal.add("file \(trackId)\(offlineOnly ? " offline" : "")")
             return .localFile(
-                path: "content://soulbeet-ios/\(Self.fileName(trackId))", format: "mp3", bitRate: nil)
+                path: "content://soulbeet-ios/\(Self.fileName(trackId))", format: "mp3", bitRate: 320)
         }
         if offlineOnly { throw FfiError.Offline(detail: "") }
         return try await source(trackId, profile)
@@ -500,9 +502,16 @@ final class FakeCore: SessionCore {
             await Task.detached { try? await Task.sleep(for: .milliseconds(delay)) }.value
         }
         if let error { throw error }
-        let format = Self.name(profile)
+        let song = answers.songs.first { $0.id == id }
+        var (format, rate) = (song?.suffix ?? "raw", song?.bitRate.map { UInt32($0) })
+        if case .customTranscode(let type, let most) = profile { (format, rate) = (type, most) }
+        if let streams = answers.streams {
+            return .streamUrl(
+                url: "\(streams)/rest/stream?u=alice&t=key&id=\(id)&format=\(format)", format: format, bitRate: rate, headers: [])
+        }
         return .streamUrl(
-            url: "https://example.com/\(id)/\(format)?u=alice&t=\(answers.hasNoKey ? "" : "key")", format: format, bitRate: nil, headers: [])
+            url: "https://example.com/\(id)/\(Self.name(profile))?u=alice&t=\(answers.hasNoKey ? "" : "key")", format: format, bitRate: rate,
+            headers: [])
     }
 
     func savePlaybackSession(session: FfiPersistedPlaybackSession) async throws {

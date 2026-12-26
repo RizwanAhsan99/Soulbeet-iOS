@@ -116,6 +116,10 @@ struct NowPlayingScreen: View {
 
     private func tags(_ song: FfiTrack) -> some View {
         HStack(spacing: 6) {
+            if let quality = services.quality {
+                Tag(text: quality.text, color: Palette.textOnTint, fill: Palette.text.opacity(0.1))
+                    .accessibilityLabel("Audio quality, \(quality.spoken)")
+            }
             if services.downloads.songIDs.contains(song.id) {
                 Tag(text: "DOWNLOADED", color: Palette.green, fill: Palette.greenSurface).accessibilityLabel("Downloaded")
             }

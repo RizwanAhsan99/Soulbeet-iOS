@@ -16,6 +16,7 @@ final class AppServices {
     let artwork: ArtworkStore
     let downloads: DownloadService
     let player: PlayerService
+    private let soundDetails: SoundDetailsFinder
     let edits: EditService
     let discoveryPlays: DiscoveryPlays
     let recorder: ListenRecorder
@@ -48,7 +49,8 @@ final class AppServices {
         choices defaults: UserDefaults? = .standard, engine: any AudioEngine = QueueEngine(),
         finder: CastFinder = CastFinder(), speaker: @escaping (CastSpeaker) -> any CastChannel = { $0.open() },
         picked: PickedLyrics = PickedLyrics(file: CoreStore().lyrics), phone: any PhoneVolume = SystemVolume(),
-        silence: any Silence = SystemSilence()
+        silence: any Silence = SystemSilence(), network: URLSessionConfiguration = .ephemeral,
+        storage: DownloadStorage = CoreStore().storage
     ) {
         self.session = session
         let connection = Connection(settings: settings)
@@ -81,6 +83,12 @@ final class AppServices {
         let downloads = DownloadService(session: session, connection: connection, library: library)
         self.downloads = downloads
         player = PlayerService(session: session, sync: sync, library: library, connection: connection, engine: engine)
+        let soundDetails = SoundDetailsFinder(configuration: network, file: { storage.fileURL(for: $0) })
+        self.soundDetails = soundDetails
+        // Only once it plays, so that the song never waits for this.
+        follow({ [player] in player.state == .playing ? player.heard?.id : nil }) { [player] _ in
+            Task { if let heard = await player.heardSource() { await soundDetails.find(heard.song, heard.source) } }
+        }
         edits = EditService(library: library, tell: { [player] in player.tell($0) }) { session.core }
         catalog.tell = { [player] in player.tell($0) }
         downloads.onSaved = { [artwork, library] song in Task { await artwork.keepCovers(of: song, from: library) } }
@@ -174,6 +182,7 @@ final class AppServices {
             inbox.close()
             activity.close()
             lyrics.close()
+            soundDetails.close()
             catalog.close()
             requests.close()
             picks.close()
@@ -193,6 +202,13 @@ final class AppServices {
     var isOffline: Bool { player.isOffline }
     /// What the screen shows: the device that is controlled, or this iPhone.
     var shown: any ShownPlayer { remote.device == nil ? player : remote }
+    /// What the player on the screen plays.
+    var quality: SoundQuality? {
+        guard remote.device == nil else { return remote.currentSong.flatMap { SoundQuality(typeOf: $0) } }
+        guard let song = player.currentSong, var quality = player.quality else { return nil }
+        quality.details = soundDetails.details(of: song)
+        return quality
+    }
     /// The server wants a new sign-in.
     var hasEnded: Bool { if case .ended = session.state { true } else { false } }
 
