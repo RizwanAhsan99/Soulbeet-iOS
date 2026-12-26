@@ -51,6 +51,7 @@ struct ChoiceRow<Value: Hashable>: View {
     @Binding var selection: Value
     let options: [(value: Value, name: String)]
     @Environment(AppServices.self) private var services
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         if services.connection.settings.look == .classic {
@@ -59,35 +60,56 @@ struct ChoiceRow<Value: Hashable>: View {
                     MenuChoice(title: option.name, isChosen: option.value == selection) { selection = option.value }
                 }
             } label: {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) {
-                        Text(title)
-                        Spacer(minLength: 0)
-                        chosen
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(title)
-                        chosen
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .contentShape(.rect)
+                row(icon: "chevron.down").contentShape(.rect)
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
         } else {
-            Picker(title, selection: $selection) { ForEach(options, id: \.value) { Text($0.name).tag($0.value) } }
+            // A picker of iOS would show the chosen value in its own font.
+            row(icon: "chevron.up.chevron.down").opacity(isEnabled ? 1 : 0.5).accessibilityHidden(true)
+                .overlay {
+                    TrailingMenu(
+                        title: title, value: name,
+                        choices: options.map { option in .init(title: option.name, isChosen: option.value == selection) { selection = option.value } }
+                    )
+                    // The whole height of a row in a list.
+                    .padding(.vertical, -12)
+                }
         }
     }
 
-    private var chosen: some View {
+    private var name: String { options.first { $0.value == selection }?.name ?? "" }
+
+    private func row(icon: String) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                Text(title)
+                Spacer(minLength: 0)
+                chosen(icon)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                chosen(icon)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func chosen(_ icon: String) -> some View {
         HStack(spacing: 6) {
-            Text(options.first { $0.value == selection }?.name ?? "")
-            Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold)).accessibilityHidden(true)
+            Text(name)
+            Image(systemName: icon).font(.system(size: 12, weight: .semibold)).accessibilityHidden(true)
         }
         .foregroundStyle(Palette.green)
     }
 }
+
+/// Those of iOS have their own font otherwise. They stay the same size with larger text.
+@MainActor private let segmentFont: Void = {
+    let segments = UISegmentedControl.appearance()
+    segments.setTitleTextAttributes([.font: uiFont(.small, weight: .medium, category: .large)], for: .normal)
+    segments.setTitleTextAttributes([.font: uiFont(.small, weight: .semibold, category: .large)], for: .selected)
+}()
 
 /// A few choices side by side.
 struct SegmentedChoice<Value: Hashable>: View {
@@ -105,6 +127,7 @@ struct SegmentedChoice<Value: Hashable>: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel(title)
         } else {
+            let _ = segmentFont
             Picker(title, selection: $selection) { ForEach(options, id: \.value) { Text($0.name).tag($0.value) } }
                 .pickerStyle(.segmented).labelsHidden()
         }

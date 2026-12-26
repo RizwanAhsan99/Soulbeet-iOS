@@ -154,6 +154,14 @@ final class Stage {
         }
     }
 
+    /// Text of controls that iOS draws, in a font that is not the app's.
+    func otherFonts() throws -> [String] {
+        func labels(in view: UIView) -> [UILabel] { (view as? UILabel).map { [$0] } ?? view.subviews.flatMap(labels) }
+        return try labels(in: #require(window)).filter { label in
+            label.text?.isEmpty == false && !["Space Grotesk", "Commit Mono", "CommitMono"].contains { label.font.familyName.hasPrefix($0) }
+        }.map { "\($0.text ?? ""): \($0.font.familyName)" }
+    }
+
     /// The controls of iOS on the page, which are glass since version 26.
     func drawnByIOS() throws -> [String] {
         func all(_ view: UIView) -> [UIView] { [view] + view.subviews.flatMap(all) }
@@ -1212,6 +1220,7 @@ struct SheetPictures {
         #expect(try stage.overflow().width <= 0.5)
         try stage.save("controls-\(look)-\(size)")
         #expect(try stage.drawnByIOS() == (look == .glass ? ["UISegmentedControl", "UISlider", "UISwitch"] : []))
+        #expect(try stage.otherFonts() == [])
     }
 
     /// iOS makes a black check mark of its own button, on a circle that Classic does not have.

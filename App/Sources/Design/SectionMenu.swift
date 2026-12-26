@@ -25,7 +25,13 @@ struct SectionMenu<Section: MenuSection>: View {
             .accessibilityElement()
             .accessibilityLabel("Section").accessibilityValue(section.title).accessibilityAddTraits(.isButton)
         } else {
-            card.accessibilityHidden(true).overlay { SectionButton(section: $section, note: note) }
+            card.accessibilityHidden(true).overlay {
+                TrailingMenu(
+                    title: "Section", value: section.title,
+                    choices: Section.allCases.map { item in
+                        .init(title: item.title, detail: note(item), icon: item.icon, isChosen: item == section) { section = item }
+                    })
+            }
         }
     }
 
@@ -42,29 +48,40 @@ struct SectionMenu<Section: MenuSection>: View {
     }
 }
 
-/// The part that is touched. SwiftUI opens the menu of a wide button in its middle, this one below the arrow.
-private struct SectionButton<Section: MenuSection>: UIViewRepresentable {
-    @Binding var section: Section
-    let note: (Section) -> String?
+/// The part that is touched. SwiftUI opens the menu of a wide button in its middle, this one at the right edge.
+struct TrailingMenu: UIViewRepresentable {
+    struct Choice {
+        let title: String
+        var detail: String?
+        var icon: String?
+        let isChosen: Bool
+        let choose: () -> Void
+    }
+
+    /// For VoiceOver.
+    let title: String
+    let value: String
+    let choices: [Choice]
 
     func makeUIView(context: Context) -> TrailingMenuButton {
         let button = TrailingMenuButton(type: .custom)
         button.showsMenuAsPrimaryAction = true
-        button.accessibilityLabel = "Section"
         button.setContentHuggingPriority(.defaultLow, for: .horizontal)
         button.setContentHuggingPriority(.defaultLow, for: .vertical)
         return button
     }
 
     func updateUIView(_ button: TrailingMenuButton, context: Context) {
-        button.accessibilityValue = section.title
+        button.accessibilityLabel = title
+        button.accessibilityValue = value
+        button.isEnabled = context.environment.isEnabled
         button.menu = UIMenu(
             options: .singleSelection,
-            children: Section.allCases.map { item in
+            children: choices.map { choice in
                 UIAction(
-                    title: item.title, subtitle: note(item), image: UIImage(systemName: item.icon),
-                    state: item == section ? .on : .off
-                ) { _ in section = item }
+                    title: choice.title, subtitle: choice.detail, image: choice.icon.flatMap { UIImage(systemName: $0) },
+                    state: choice.isChosen ? .on : .off
+                ) { _ in choice.choose() }
             })
     }
 }
