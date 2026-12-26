@@ -79,16 +79,18 @@ The tabs in both looks, and the player, which is nearly the same in both. The mu
 ## Features
 
 - **Your library**: songs, albums, artists, playlists and favorites. Sort each list your way and pin playlists to the top. Hearts, ratings and play counts reach your server and your other devices.
+- **Playlists**: create, rename and delete your own, add and remove songs, or import a playlist from a link.
+- **Library care**: find missing covers and lyrics, duplicate songs, low-quality files and songs without a match, and fix them. Nothing is replaced or removed before you have confirmed it. **Stats** show what is in your library and what you play most.
 - **Offline listening**: keep albums, playlists, songs or all your favorites on your iPhone, with up to 4 downloads at once. Changes you make offline are sent later. **Offline Only** uses nothing but what is on the phone.
 - **Discover**: Daily Mixes, moments and seasonal mixes. Go through new picks and keep or drop them.
 - **Search**: your library, the online catalog and MusicBrainz in one place. Request songs and albums for your server, choose the source yourself, or search the download services directly.
 - **Activity**: follow downloads to your iPhone, transfers on the server, imports, upgrades and history. Pick the right release when a download needs a match.
 - **Speakers and devices**: play over AirPlay, Bluetooth and Google Cast. While the app is open, the iPhone's volume buttons control the Cast speaker. Move the music to another phone, computer or TV that runs Soulbeet, or control what plays there.
-- **Player**: lyrics that follow the song, with a search in LRCLIB for songs that have none, a queue you can rearrange, and controls on the Lock Screen, in the Dynamic Island and in Control Center, also for music on a Cast speaker or another device. Choose the quality for Wi-Fi and for mobile data.
+- **Player**: the audio quality you are hearing, lyrics that follow the song, with a search in LRCLIB for songs that have none, a queue you can rearrange, and controls on the Lock Screen, in the Dynamic Island and in Control Center, also for music on a Cast speaker or another device. Choose the quality for Wi-Fi and for mobile data.
 - **Sharing**: see music that others on your server share with you.
 - **Accessibility**: made for large text and VoiceOver.
 
-Server settings, starting an import and Play a Mood stay on the Soulbeet website.
+Server settings, importing folders of music and Play a Mood stay on the Soulbeet website.
 
 ## Build from source
 
