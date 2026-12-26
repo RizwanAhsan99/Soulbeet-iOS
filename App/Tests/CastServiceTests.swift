@@ -62,6 +62,43 @@ final class CastServiceTests {
         try await eventually { cast.state == .on(kitchen) }
     }
 
+    // MARK: The iPhone's volume buttons
+
+    @Test func buttonsAreOursOnlyWithASpeakerAndInFront() async throws {
+        await player.play(bench.songs, at: 0, shuffled: false)
+        cast.isInFront = true
+        #expect(!cast.takesButtons)
+        try await moveToKitchen()
+        #expect(cast.takesButtons)
+        cast.isInFront = false
+        #expect(!cast.takesButtons)
+        cast.isInFront = true
+        channel.breakDown()
+        try await eventually { cast.state == .reconnecting(kitchen) }
+        #expect(!cast.takesButtons)
+        cast.release()
+        #expect(!cast.takesButtons)
+    }
+
+    @Test func eachPressIsAStepOfTheSpeaker() async throws {
+        await player.play(bench.songs, at: 0, shuffled: false)
+        cast.pressed(1)
+        #expect(cast.volume == nil && cast.presses == 0)
+        try await moveToKitchen()
+        cast.pressed(1)
+        #expect(cast.volume == 0.55 && cast.presses == 1)
+        cast.pressed(-3)
+        #expect(cast.volume == 0.4 && cast.presses == 2)
+        try await eventually {
+            let sent = (channel.last("SET_VOLUME")?.values["volume"] as? [String: Any])?["level"] as? Double
+            return sent == 0.4
+        }
+        cast.pressed(-20)
+        #expect(cast.volume == 0)
+        cast.pressed(40)
+        #expect(cast.volume == 1)
+    }
+
     // MARK: There and back
 
     @Test func theMusicGoesOnThereAndComesBack() async throws {

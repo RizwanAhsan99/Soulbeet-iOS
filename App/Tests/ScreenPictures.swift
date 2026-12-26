@@ -10,6 +10,7 @@ final class Stage {
     let core = FakeCore()
     let engine = FakeEngine()
     let speaker = FakeCastChannel()
+    let phone = FakePhoneVolume()
     let services: AppServices
     let account: Account
     private let folder = URL.temporaryDirectory.appending(path: "Stage-\(UUID().uuidString)")
@@ -35,7 +36,7 @@ final class Stage {
                 client: { _ in SignInClient(server: website.url, configuration: StubServer.configuration) },
                 stepLimit: .milliseconds(200)), settings: settings, choices: nil,
             engine: engine, finder: CastFinder(looks: false),
-            speaker: { [speaker] _ in speaker }, picked: PickedLyrics())
+            speaker: { [speaker] _ in speaker }, picked: PickedLyrics(), phone: phone)
         await services.session.start()
         // A sync that is held never ends.
         if answers.holdsSync { Task { [services] in await services.sync.syncNow() } } else { await services.sync.syncNow() }
@@ -449,6 +450,13 @@ struct ScreenPictures {
         try await page("on")
         try await page("bar", MainScreen(account: stage.account))
         try await page("player", NowPlayingScreen(tint: RGB(0x30B0C7)) { _ in }.padding(.top, 12))
+        stage.window?.makeKey()
+        services.cast.isInFront = true
+        for _ in 0..<100 where !stage.phone.isWatched { try await Task.sleep(for: .milliseconds(10)) }
+        stage.phone.press(3)
+        #expect(abs((services.cast.volume ?? 0) - 0.55) < 0.001 && stage.phone.level == 0.5)
+        try await stage.settle(most: 4)
+        try stage.save("speakers-volume-\(look)-\(size)")
         services.connection.settings.isOfflineOnly = true
         for _ in 0..<100 where services.cast.state != .none { try await Task.sleep(for: .milliseconds(10)) }
         try await page("offline")

@@ -83,7 +83,7 @@ The tabs in both looks, and the player, which is nearly the same in both. The mu
 - **Discover**: Daily Mixes, moments and seasonal mixes. Go through new picks and keep or drop them.
 - **Search**: your library, the online catalog and MusicBrainz in one place. Request songs and albums for your server, choose the source yourself, or search the download services directly.
 - **Activity**: follow downloads to your iPhone, transfers on the server, imports, upgrades and history. Pick the right release when a download needs a match.
-- **Speakers and devices**: play over AirPlay, Bluetooth and Google Cast. Move the music to another phone, computer or TV that runs Soulbeet, or control what plays there.
+- **Speakers and devices**: play over AirPlay, Bluetooth and Google Cast. While the app is open, the iPhone's volume buttons control the Cast speaker. Move the music to another phone, computer or TV that runs Soulbeet, or control what plays there.
 - **Player**: lyrics that follow the song, with a search in LRCLIB for songs that have none, a queue you can rearrange, and controls on the Lock Screen. Choose the quality for Wi-Fi and for mobile data.
 - **Sharing**: see music that others on your server share with you.
 - **Accessibility**: made for large text and VoiceOver.
