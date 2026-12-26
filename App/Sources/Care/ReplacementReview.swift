@@ -13,6 +13,7 @@ struct ReplacementList: Decodable, Equatable, Sendable {
     let reviewId: String?
     let files: [File]
     let total: Int
+    let offset: Int?
     let unsupported: Int?
 }
 
@@ -58,18 +59,32 @@ final class ReplacementReview {
         return covers == 0 ? "Lyrics for \(many(picked.count, "Song"))" : many(picked.count, "File")
     }
 
+    /// The part of a long list that is shown, counted from 1.
+    var range: ClosedRange<Int>? {
+        guard let list, !list.files.isEmpty else { return nil }
+        return start + 1...start + list.files.count
+    }
+    private var start: Int { list?.offset ?? 0 }
+    var next: Int? { range.flatMap { $0.upperBound < list?.total ?? 0 ? $0.upperBound : nil } }
+    var previous: Int? { start > 0 ? max(0, start - max(files.count, Self.part)) : nil }
+    /// So many files the server names at once.
+    private static let part = 2000
+
     /// Changes nothing.
-    func check() async {
+    func check() async { await show(from: 0) }
+
+    /// Another part of the list. What was ticked in this one is not replaced.
+    func show(from offset: Int) async {
         guard !isBusy, covers || lyrics else { return }
         problem = nil
-        await read()
+        await read(from: offset)
     }
 
-    private func read() async {
+    private func read(from offset: Int) async {
         isChecking = true
         defer { isChecking = false }
         (list, ticked) = (nil, [])
-        do { list = try await server.reviewReplacement(covers: covers, lyrics: lyrics, folder: folder, from: 0) } catch {
+        do { list = try await server.reviewReplacement(covers: covers, lyrics: lyrics, folder: folder, from: offset) } catch {
             problem = careText(error)
         }
     }
@@ -94,7 +109,7 @@ final class ReplacementReview {
             switch fate(of: error) {
             case .notSent: problem = careText(error)
             case .refused where (error as? ServerRefusal)?.code == "delete_changed_since_preview":
-                await read()
+                await read(from: start)
                 problem = problem ?? "Your files changed or this list got too old. Nothing was replaced. Look through the new list."
             case .refused:
                 (list, ticked) = (nil, [])

@@ -46,7 +46,15 @@ struct ReplacementScreen: View {
         } else {
             let all = Set(list.files.map(\.fileId))
             Text("Tick the files to replace.").role(.small).foregroundStyle(Palette.textSecondary)
-            CutNote(shown: list.files.count, total: list.total)
+            if let range = review.range, list.total > list.files.count {
+                Text("Files \(range.lowerBound.formatted()) to \(range.upperBound.formatted()) of \(list.total.formatted()).").role(.small)
+                    .foregroundStyle(Palette.textSecondary)
+                HStack(spacing: 8) {
+                    if let previous = review.previous { SmallButton(title: "Previous Files") { Task { await review.show(from: previous) } } }
+                    if let next = review.next { SmallButton(title: "Next Files") { Task { await review.show(from: next) } } }
+                }
+                .disabled(review.isBusy)
+            }
             if let more = list.unsupported, more > 0 {
                 Text("\(many(more, "more file")) can’t be replaced, because of how \(more == 1 ? "it is" : "they are") stored.").role(.small)
                     .foregroundStyle(Palette.textSecondary)

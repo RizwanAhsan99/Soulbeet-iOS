@@ -128,7 +128,7 @@ private struct CareGapBox: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 if box.isGood { Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.green).accessibilityHidden(true) }
-                Text(box.title).role(.title).foregroundStyle(Palette.text).accessibilityAddTraits(.isHeader)
+                Text(box.title).role(.title).lineLimit(nil).fixedSize(horizontal: false, vertical: true).foregroundStyle(Palette.text).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 Menu {
                     Button("Replace Existing Files…", systemImage: "arrow.triangle.2.circlepath") {

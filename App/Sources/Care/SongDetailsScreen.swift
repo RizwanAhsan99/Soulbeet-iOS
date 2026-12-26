@@ -79,7 +79,7 @@ struct SongDetailsScreen: View {
         .task { if details.song == nil { await details.load() } }
         .onChange(of: details.hasSaved) {
             guard $1 else { return }
-            services.player.tell("Details saved.")
+            services.player.tell(details.savedText)
             dismiss()
         }
     }

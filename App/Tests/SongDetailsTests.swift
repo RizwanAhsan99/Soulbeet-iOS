@@ -149,6 +149,19 @@ struct SongDetailsTests {
         #expect(details.problem == "The song could not be changed. It may be in use by a download, or its file can’t be written." && !details.hasSaved && saves == 0)
     }
 
+    @Test func someSongsOfAnAlbumCanFail() async throws {
+        let bench = try await ServerBench()
+        let details = await loaded(bench)
+        bench.replies["/api/library-care/retag"] = Self.found
+        details.isWholeAlbum = true
+        await details.findMatches()
+        details.picked = details.matches?.first
+        let failed = #"{"song_id":"s2","status":"error","title":"","artist":"","album":"","error":"x"}"#
+        bench.replies["/api/library-care/retag"] = Self.saved.replacing(#""warnings":[]}"#, with: #""warnings":[]},\#(failed)"#)
+        await details.apply()
+        #expect(details.hasSaved && details.savedText == "Details saved, but 1 song could not be changed.")
+    }
+
     @Test func aLostAnswerLoadsTheSongAgain() async throws {
         let bench = try await ServerBench()
         let details = await loaded(bench)

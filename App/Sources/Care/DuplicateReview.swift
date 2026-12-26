@@ -17,7 +17,8 @@ func lowerQualityCopies(_ group: DuplicateGroup) -> [String] {
     }.map(\.songId)
 }
 
-private let lossyTypes: Set = ["mp3", "aac", "m4a", "ogg", "oga", "opus", "vorbis", "wma", "mpc", "webm"]
+/// The same types as on the server. An unknown one is never judged.
+private let lossyTypes: Set = ["mp3", "aac", "m4a", "m4b", "ogg", "oga", "opus", "vorbis", "wma", "mpc", "musepack", "mp2", "ac3", "eac3"]
 private let losslessTypes: Set = ["flac", "alac", "wav", "aiff", "aif", "ape", "wv", "wavpack", "dsd", "dsf", "dff"]
 
 /// What the server would do with the chosen copies.

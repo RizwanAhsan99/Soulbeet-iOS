@@ -73,6 +73,25 @@ struct ReplacementReviewTests {
         #expect(bodies(bench, "start").count == 1 && started.asks == 1 && review.files.isEmpty && review.problem != nil)
     }
 
+    /// The server names only so many files at once.
+    @Test func aLongListComesInParts() async throws {
+        let bench = try await ServerBench()
+        let long = Self.files.replacing(#""total":2"#, with: #""total":5"#)
+        bench.replies["/api/library-care/replace/review"] = long
+        let review = review(bench)
+        await review.check()
+        #expect(review.range == 1...2 && review.next == 2 && review.previous == nil)
+        review.ticked = ["1"]
+        bench.replies["/api/library-care/replace/review"] = long.replacing(#""offset":0"#, with: #""offset":2"#)
+        await review.show(from: 2)
+        #expect(review.range == 3...4 && review.next == 4 && review.previous == 0 && review.ticked.isEmpty)
+        // After a refusal, the same part is read again.
+        bench.replies.set("/api/library-care/replace/start", .refusal("delete_changed_since_preview"))
+        review.ticked = ["1"]
+        await review.replace()
+        #expect(bodies(bench, "review").compactMap { ($0["req"] as? [String: Any])?["offset"] as? Int } == [0, 2, 2])
+    }
+
     @Test func nothingChosenAsksNothing() async throws {
         let bench = try await ServerBench()
         let review = review(bench)

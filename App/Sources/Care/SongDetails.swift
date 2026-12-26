@@ -118,6 +118,7 @@ final class SongDetails {
     private(set) var isFinding = false
     private(set) var isSaving = false
     private(set) var hasSaved = false
+    private(set) var savedText = "Details saved."
     private let songID: String
     private let server: any CareEditing
     private let onSaved: () -> Void
@@ -226,6 +227,8 @@ final class SongDetails {
                 problem = "The song could not be changed. It may be in use by a download, or its file can’t be written."
                 return
             }
+            let failed = answer.entries.count(where: \.isWrong)
+            if failed > 0 { savedText = "Details saved, but \(many(failed, "song")) could not be changed." }
             hasSaved = true
             onSaved()
         } catch {
