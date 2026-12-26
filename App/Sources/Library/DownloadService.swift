@@ -281,7 +281,7 @@ final class DownloadService {
         do {
             // "pinned" would keep the song by itself, also after its album is removed.
             _ = try await core.downloadTrack(
-                trackId: entry.id, profile: entry.isConverted ? mp3Fallback(isLimited: false, mobile: .original) : .losslessFlac,
+                trackId: entry.id, profile: entry.isConverted ? mp3Fallback(.original) : .losslessFlac,
                 pinned: false, pinSource: nil)
         } catch {
             return await failed(entry, in: round)

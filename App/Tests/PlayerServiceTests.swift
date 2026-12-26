@@ -512,10 +512,19 @@ final class PlayerServiceTests {
     @Test func onMobileDataLargeSongsAreConverted() async throws {
         connection.update(isOnline: true, isLimited: true)
         await player.play([.fake("big", suffix: "flac", bitRate: 900, isLossless: true)], at: 0, shuffled: false)
-        #expect(engine.loaded == ["big/mp3192"])
+        #expect(engine.loaded == ["big/mp3320"])
         connection.settings.mobileQuality = .original
         await player.play([.fake("big", suffix: "flac", bitRate: 900, isLossless: true)], at: 0, shuffled: false)
-        #expect(engine.loaded == ["big/mp3192", "big/original"])
+        #expect(engine.loaded == ["big/mp3320", "big/original"])
+    }
+
+    @Test func wiFiHasItsOwnQuality() async throws {
+        connection.settings.mobileQuality = .low
+        let big = [FfiTrack.fake("big", suffix: "flac", bitRate: 900, isLossless: true)]
+        await player.play(big, at: 0, shuffled: false)
+        connection.settings.wifiQuality = .medium
+        await player.play(big, at: 0, shuffled: false)
+        #expect(engine.loaded == ["big/original", "big/mp3192"])
     }
 
     private func arriving(at index: Int) -> PlayQueue {

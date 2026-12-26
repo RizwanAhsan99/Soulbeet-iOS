@@ -11,6 +11,8 @@ final class Connection {
     private var hasNetwork = true
     /// Mobile data, a hotspot or Low Data Mode.
     private(set) var isLimited = false
+    /// For what is streamed now.
+    var quality: StreamQuality { isLimited ? settings.mobileQuality : settings.wifiQuality }
     private let monitor = NWPathMonitor()
 
     init(settings: AppSettings = AppSettings()) { self.settings = settings }

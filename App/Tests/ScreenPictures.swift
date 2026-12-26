@@ -810,6 +810,17 @@ struct SheetPictures {
         try stage.save("license-\(look)")
     }
 
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func settings(look: Look, size: DynamicTypeSize) async throws {
+        let stage = try await Stage(look: look)
+        try await stage.show(SettingsScreen(account: stage.account), size: size)
+        #expect(try stage.overflow().width <= 0.5)
+        try stage.save("settings-\(look)-\(size)")
+        _ = try stage.coveredAtTheEnd()
+        try await stage.settle()
+        try stage.save("settings-end-\(look)-\(size)")
+    }
+
     /// A line that wraps needs the same room above and below as a short one.
     @Test(arguments: [DynamicTypeSize.large, .accessibility3])
     func lyricsLinesAreEvenlyApart(size: DynamicTypeSize) {
