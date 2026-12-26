@@ -16,7 +16,7 @@ A native iPhone app for [Soulbeet](https://github.com/terry90/soulbeet), the sel
 On iOS 26 and later you choose between two looks: **Liquid Glass**, made for the newest iPhones, and **Classic**, which looks like Soulbeet on Android. iOS 18 always shows Classic.
 
 [![Latest release](https://img.shields.io/github/v/release/RizwanAhsan99/Soulbeet-iOS)](https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/latest)
-[![Main check](https://img.shields.io/github/actions/workflow/status/RizwanAhsan99/Soulbeet-iOS/main.yml?branch=main&label=tests)](https://github.com/RizwanAhsan99/Soulbeet-iOS/actions/workflows/main.yml)
+[![Tests](https://img.shields.io/github/actions/workflow/status/RizwanAhsan99/Soulbeet-iOS/main.yml?branch=main&label=tests)](https://github.com/RizwanAhsan99/Soulbeet-iOS/actions/workflows/main.yml)
 ![iOS 18 or later](https://img.shields.io/badge/iOS-18%2B-blue)
 [![License](https://img.shields.io/github/license/RizwanAhsan99/Soulbeet-iOS)](LICENSE)
 [![Stars](https://img.shields.io/github/stars/RizwanAhsan99/Soulbeet-iOS)](https://github.com/RizwanAhsan99/Soulbeet-iOS)

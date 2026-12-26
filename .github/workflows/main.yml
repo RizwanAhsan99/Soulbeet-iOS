@@ -1,5 +1,5 @@
 # Tests main and pull requests. A new version on main becomes a release.
-name: Main check
+name: iOS
 
 on:
   push:
@@ -20,7 +20,7 @@ env:
 
 jobs:
   core:
-    name: Soulbeet's core
+    name: Build core
     runs-on: xcode-27
     timeout-minutes: 60
     outputs:
@@ -113,7 +113,7 @@ jobs:
           retention-days: 7
 
   app:
-    name: Build the app file
+    name: Build app
     needs: core
     runs-on: xcode-27
     timeout-minutes: 30
@@ -162,7 +162,7 @@ jobs:
 
   # Only when every test passed.
   release:
-    name: Release
+    name: Publish release
     needs: [core, test, app]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.core.outputs.is-new == 'true'
     runs-on: ubuntu-latest
