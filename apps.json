@@ -17,9 +17,19 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "0.6.10",
+          "buildVersion": "18",
+          "date": "2026-12-26T19:08:16Z",
+          "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.10/soulbeet-v0.6.10.ipa",
+          "size": 13648754,
+          "sha256": "9304dca681099905d36a126a181d5988eff85a0fa16c357a0b0146a6b6e87f5f",
+          "minOSVersion": "18.0",
+          "localizedDescription": "• fix(design): draw menus, questions and switches without glass in classic\n• fix(queue): show the check mark while editing in classic\n• fix(player): change between play and pause without overlap\n• ci: leave every version commit out of the release notes\n• test(player): measure the real wait before expecting no spinner"
+        },
+        {
           "version": "0.6.9",
           "buildVersion": "17",
-          "date": "2026-12-26T06:42:04Z",
+          "date": "2026-12-26T06:42:20Z",
           "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.9/soulbeet-v0.6.9.ipa",
           "size": 13497821,
           "sha256": "c7fe518ee51eca6d691b7e1a0ee0b233e01812e10b8a6845befbb2ef9f75d37c",
@@ -83,11 +93,11 @@
           "NSLocalNetworkUsageDescription": "Soulbeet connects to your music server at home and finds speakers on your Wi-Fi."
         }
       },
-      "version": "0.6.9",
-      "versionDate": "2026-12-26T06:42:04Z",
-      "versionDescription": "• feat(player): show media controls while music plays elsewhere\n• docs: mention media controls for speakers and devices\n• feat(player): show the audio quality of the playing song\n• feat(library): add stats\n• feat(playlists): create, edit and import playlists\n• feat(care): find and fix library issues\n• fix(care): page long file lists and report songs that failed\n• docs: describe playlists, care, stats and audio quality\n• ci: give the checks shorter names",
-      "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.9/soulbeet-v0.6.9.ipa",
-      "size": 13497821
+      "version": "0.6.10",
+      "versionDate": "2026-12-26T19:08:16Z",
+      "versionDescription": "• fix(design): draw menus, questions and switches without glass in classic\n• fix(queue): show the check mark while editing in classic\n• fix(player): change between play and pause without overlap\n• ci: leave every version commit out of the release notes\n• test(player): measure the real wait before expecting no spinner",
+      "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.10/soulbeet-v0.6.10.ipa",
+      "size": 13648754
     }
   ],
   "news": []
