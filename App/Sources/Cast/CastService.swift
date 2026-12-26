@@ -21,6 +21,15 @@ final class CastService {
     var isInFront = false
     /// How often `pressed` changed the volume.
     private(set) var presses = 0
+    /// It did not answer for minutes while nobody looked. It is looked for again when the app is opened.
+    private(set) var isGivenUp = false
+    /// The silent track plays, so the app does not sleep in the background.
+    @ObservationIgnored var staysAwake = false {
+        didSet {
+            guard staysAwake != oldValue, !isOnScreen, case .reconnecting(let speaker) = state else { return }
+            if staysAwake { tryAgain(speaker) } else { waiting?.cancel() }
+        }
+    }
     let finder: CastFinder
 
     /// The speaker with the music.
@@ -39,6 +48,7 @@ final class CastService {
     @ObservationIgnored private var isLost = false
     @ObservationIgnored private var waiting: Task<Void, Never>?
     @ObservationIgnored private var isOnScreen = true
+    private var isAwake: Bool { isOnScreen || staysAwake }
 
     @ObservationIgnored private let player: PlayerService
     @ObservationIgnored private let connection: Connection
@@ -109,6 +119,7 @@ final class CastService {
         new.onVolume = { [weak self] in self?.volume = $0 }
         volume = new.volume
         isLost = false
+        isGivenUp = false
         state = .on(speaker)
         remember()
     }
@@ -173,7 +184,7 @@ final class CastService {
     private func stay(on speaker: CastSpeaker?) {
         guard let speaker else { return state = .none }
         state = isLost ? .reconnecting(speaker) : .on(speaker)
-        if isLost, isOnScreen { tryAgain(speaker) }
+        if isLost, isAwake { tryAgain(speaker) }
     }
 
     /// Another Soulbeet device has the music now.
@@ -190,6 +201,7 @@ final class CastService {
         state = .none
         volume = nil
         isLost = false
+        isGivenUp = false
         memory.clear()
         guard let old = engine else { return }
         engine = nil
@@ -214,7 +226,7 @@ final class CastService {
             // Another one is asked right now. Or it is looked for already.
             guard state == .on(speaker) else { return }
             state = .reconnecting(speaker)
-            if isOnScreen { tryAgain(speaker) }
+            if isAwake { tryAgain(speaker) }
         case .takenOver:
             leave(paused: true)
             player.tell("\(name) is playing something else.")
@@ -226,7 +238,9 @@ final class CastService {
 
     private func tryAgain(_ speaker: CastSpeaker) {
         waiting?.cancel()
-        let end = ContinuousClock.now + limits.again
+        isGivenUp = false
+        // Outside of the app, nobody waits for it.
+        let end = ContinuousClock.now + limits.again * (isOnScreen ? 1 : 8)
         waiting = Task {
             while ContinuousClock.now < end {
                 guard let engine else { return }
@@ -234,6 +248,7 @@ final class CastService {
                 do { try await Task.sleep(for: limits.pause * 5) } catch { return }
             }
             guard !Task.isCancelled else { return }
+            guard isOnScreen else { return isGivenUp = true }
             leave(paused: true)
             player.tell("Lost the connection to \(shortName(speaker.name)). It may still be playing.")
         }
@@ -241,19 +256,23 @@ final class CastService {
 
     private func back(on speaker: CastSpeaker) {
         isLost = false
+        isGivenUp = false
         // Another one is asked right now.
         guard state == .reconnecting(speaker) else { return }
         waiting?.cancel()
         state = .on(speaker)
     }
 
-    /// iOS closes the line while the iPhone is locked. That is not the speaker's fault.
+    /// Call when somebody waits for the speaker.
+    func lookAgain() { if case .reconnecting(let speaker) = state { tryAgain(speaker) } }
+
+    /// iOS closes the line while the app sleeps. That is not the speaker's fault.
     func screenChanged(isOnScreen: Bool) {
         guard self.isOnScreen != isOnScreen else { return }
         self.isOnScreen = isOnScreen
         if !isOnScreen { remember() }
         guard case .reconnecting(let speaker) = state else { return isOnScreen ? engine?.look() ?? () : () }
-        if isOnScreen { tryAgain(speaker) } else { waiting?.cancel() }
+        if isAwake { tryAgain(speaker) } else { waiting?.cancel() }
     }
 
     func setVolume(_ level: Double) {

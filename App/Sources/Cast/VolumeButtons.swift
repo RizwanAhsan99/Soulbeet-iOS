@@ -8,6 +8,8 @@ protocol PhoneVolume: AnyObject {
     var level: Float { get }
     /// Tells the level soon after `start`, and then of every change, also after `set`.
     var onChange: ((Float) -> Void)? { get set }
+    /// The audio session belongs to the silent track, which iOS shows as music.
+    var isSessionTaken: () -> Bool { get set }
     func start()
     func stop()
     func set(_ level: Float)
@@ -85,6 +87,7 @@ final class VolumeButtons {
 /// Only Apple's own slider can set the volume. While it is in the window, iOS does not draw the volume itself.
 final class SystemVolume: PhoneVolume {
     var onChange: ((Float) -> Void)?
+    var isSessionTaken: () -> Bool = { false }
     var level: Float { audio.outputVolume }
 
     private let audio = AVAudioSession.sharedInstance()
@@ -101,8 +104,10 @@ final class SystemVolume: PhoneVolume {
         leaving?.cancel()
         frontWindow()?.addSubview(view)
         // Without a session, iOS tells of no change. This kind does not stop the music of other apps.
-        try? audio.setCategory(.ambient)
-        try? audio.setActive(true)
+        if !isSessionTaken() {
+            try? audio.setCategory(.ambient)
+            try? audio.setActive(true)
+        }
         // Looks by itself: the simulator changes the volume, but tells nobody.
         watching?.cancel()
         watching = Task { [weak self] in

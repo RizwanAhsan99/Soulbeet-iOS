@@ -269,6 +269,83 @@ final class CastServiceTests {
         try await eventually { cast.state == .on(kitchen) }
     }
 
+    /// The silent track keeps the app awake.
+    @Test func aLostSpeakerIsLookedForWhileAwake() async throws {
+        await player.play(bench.songs, at: 0, shuffled: false)
+        try await moveToKitchen()
+        try await answerLoad(at: 30)
+        cast.staysAwake = true
+        cast.screenChanged(isOnScreen: false)
+        channel.breakDown()
+        try await eventually { channels.count == 2 }
+        channel.status(channel.last("GET_STATUS")!.request)
+        try await eventually { cast.state == .on(kitchen) }
+        #expect(!cast.isGivenUp)
+    }
+
+    /// Outside of the app the speaker stays chosen, and opening the app looks for it again.
+    @Test func outsideItGivesUpWithoutLeaving() async throws {
+        await player.play(bench.songs, at: 0, shuffled: false)
+        try await moveToKitchen()
+        try await answerLoad(at: 30)
+        cast.staysAwake = true
+        cast.screenChanged(isOnScreen: false)
+        channel.breakDown()
+        for _ in 0..<500 where !cast.isGivenUp { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(cast.isGivenUp && cast.state == .reconnecting(kitchen) && player.isElsewhere)
+        cast.screenChanged(isOnScreen: true)
+        #expect(!cast.isGivenUp)
+    }
+
+    // MARK: Pressed outside of the app
+
+    private func outside() async throws -> (press: OutsidePress, all: DeviceBench) {
+        let all = try await DeviceBench()
+        let press = OutsidePress(
+            player: player, cast: cast, devices: all.devices, remote: all.remote, silent: SilentTrack(silence: FakeSilence()),
+            limits: (.milliseconds(20), .milliseconds(1500), .milliseconds(10)))
+        press.isOnScreen = false
+        return (press, all)
+    }
+
+    @Test func aPressLooksForTheLostSpeaker() async throws {
+        await player.play(bench.songs, at: 0, shuffled: false)
+        try await moveToKitchen()
+        try await answerLoad(at: 30)
+        player.pause()
+        let (press, _) = try await outside()
+        cast.screenChanged(isOnScreen: false)
+        channel.breakDown()
+        try await eventually { cast.state == .reconnecting(kitchen) }
+        #expect(channels.count == 1)
+        press.run { [player] in player.setPlaying(true) }
+        try await eventually { channels.count == 2 }
+        #expect(player.state == .paused)
+        channel.status(channel.last("GET_STATUS")!.request)
+        try await eventually { player.isActive }
+    }
+
+    @Test func aPressForASpeakerThatIsGoneChangesNothing() async throws {
+        await player.play(bench.songs, at: 0, shuffled: false)
+        try await moveToKitchen()
+        try await answerLoad(at: 30)
+        player.pause()
+        let (press, _) = try await outside()
+        cast.screenChanged(isOnScreen: false)
+        channel.breakDown()
+        try await eventually { cast.state == .reconnecting(kitchen) }
+        press.run { [player] in player.setPlaying(true) }
+        for _ in 0..<150 where player.notice == nil { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(player.notice == "Couldn’t reach Kitchen. Nothing was changed." && player.state == .paused)
+    }
+
+    @Test func pressesOnScreenAndForTheIPhoneActAtOnce() async throws {
+        await player.play(bench.songs, at: 0, shuffled: false)
+        let (press, _) = try await outside()
+        press.run { [player] in player.setPlaying(false) }
+        #expect(player.state == .paused)
+    }
+
     @Test func itNeverTakesTheSpeakerFromOthers() async throws {
         await player.play(bench.songs, at: 0, shuffled: false)
         try await moveToKitchen()

@@ -11,6 +11,7 @@ final class Stage {
     let engine = FakeEngine()
     let speaker = FakeCastChannel()
     let phone = FakePhoneVolume()
+    let silence = FakeSilence()
     let services: AppServices
     let account: Account
     private let folder = URL.temporaryDirectory.appending(path: "Stage-\(UUID().uuidString)")
@@ -36,7 +37,7 @@ final class Stage {
                 client: { _ in SignInClient(server: website.url, configuration: StubServer.configuration) },
                 stepLimit: .milliseconds(200)), settings: settings, choices: nil,
             engine: engine, finder: CastFinder(looks: false),
-            speaker: { [speaker] _ in speaker }, picked: PickedLyrics(), phone: phone)
+            speaker: { [speaker] _ in speaker }, picked: PickedLyrics(), phone: phone, silence: silence)
         await services.session.start()
         // A sync that is held never ends.
         if answers.holdsSync { Task { [services] in await services.sync.syncNow() } } else { await services.sync.syncNow() }

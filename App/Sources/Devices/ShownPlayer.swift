@@ -18,6 +18,8 @@ protocol ShownPlayer: AnyObject {
     func isInLibrary(_ songID: String) -> Bool
 
     func togglePlay()
+    /// Nothing happens when it is so already.
+    func setPlaying(_ on: Bool)
     func next()
     func previous()
     func jump(to id: UUID)
@@ -44,6 +46,7 @@ extension PlayerService: ShownPlayer {
     var canReorder: Bool { true }
     var isOrderKnown: Bool { true }
     func isInLibrary(_ songID: String) -> Bool { true }
+    func setPlaying(_ on: Bool) { if on { resume() } else { pause() } }
 }
 
 func notReachedText(_ name: String) -> String { "Couldn’t reach \(name). Nothing was changed." }

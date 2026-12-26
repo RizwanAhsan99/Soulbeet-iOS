@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import Observation
 import SoulbeetCore
@@ -35,6 +36,8 @@ final class AppServices {
     private let arriving: ArrivingMusic
     private let keeper: QueueKeeper
     private let controls: SystemControls
+    private let silent: SilentTrack
+    private let outside: OutsidePress
     private let buttons: VolumeButtons
     private let volumeNote = VolumeNote()
 
@@ -44,7 +47,8 @@ final class AppServices {
         session: SessionService = SessionService(), settings: AppSettings = AppSettings(defaults: .standard),
         choices defaults: UserDefaults? = .standard, engine: any AudioEngine = QueueEngine(),
         finder: CastFinder = CastFinder(), speaker: @escaping (CastSpeaker) -> any CastChannel = { $0.open() },
-        picked: PickedLyrics = PickedLyrics(file: CoreStore().lyrics), phone: any PhoneVolume = SystemVolume()
+        picked: PickedLyrics = PickedLyrics(file: CoreStore().lyrics), phone: any PhoneVolume = SystemVolume(),
+        silence: any Silence = SystemSilence()
     ) {
         self.session = session
         let connection = Connection(settings: settings)
@@ -87,7 +91,9 @@ final class AppServices {
         }
         let reporter = PlayReporter(player: player) { session.core }
         keeper = QueueKeeper(player: player, reporter: reporter, library: library) { session.core }
-        controls = SystemControls(player: player, artwork: artwork)
+        let silent = SilentTrack(silence: silence) { [player] in !player.isElsewhere && player.isActive }
+        self.silent = silent
+        phone.isSessionTaken = { silent.ownsSession }
         let cast = CastService(player: player, connection: connection, memory: CastMemory(defaults: defaults), finder: finder, open: speaker)
         self.cast = cast
         let buttons = VolumeButtons(phone: phone)
@@ -107,6 +113,19 @@ final class AppServices {
         let remote = RemotePlayer(devices: devices, arriving: arriving, mover: mover, player: player, library: library)
         self.remote = remote
         follow({ remote.device != nil }) { isThere in if isThere { cast.release() } }
+        let outside = OutsidePress(player: player, cast: cast, devices: devices, remote: remote, silent: silent)
+        self.outside = outside
+        controls = SystemControls(
+            player: player, artwork: artwork,
+            shown: { [player] () -> any ShownPlayer in if remote.device == nil { player } else { remote } },
+            silent: silent, run: { outside.run($0) })
+        follow({ [player] () -> SilentTrack.Need in
+            if remote.device != nil { return remote.isActive && !remote.isLost ? .playing : .paused }
+            guard player.isElsewhere else { return .none }
+            return player.isActive && !cast.isGivenUp ? .playing : .paused
+        }) { silent.set($0) }
+        follow({ silent.isPlaying }) { cast.staysAwake = $0 }
+        follow({ remote.device != nil && remote.isActive && !remote.isLost }) { devices.isControlling = $0 }
         let requests = MusicRequests(
             server: CatalogServer(session: session, connection: connection), connection: connection, owned: { catalog.owned },
             choices: { arriving.turn + remote.starts }
@@ -292,6 +311,8 @@ final class AppServices {
         cast.screenChanged(isOnScreen: isOnScreen)
         devices.screenChanged(isOnScreen: isOnScreen)
         edits.isOnScreen = isOnScreen
+        outside.isOnScreen = isOnScreen
+        if isOnScreen, !AVAudioSession.sharedInstance().isOtherAudioPlaying { silent.cameToFront() }
         guard !isOnScreen else { return }
         keeper.save()
         Task { await recorder.flush() }
