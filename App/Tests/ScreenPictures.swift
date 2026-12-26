@@ -737,6 +737,68 @@ struct SheetPictures {
         try stage.save("player-\(song)-\(size)-playing")
     }
 
+    /// Without playlists, the forms, and a new playlist without songs.
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func playlists(look: Look, size: DynamicTypeSize) async throws {
+        let stage = try await Stage(look: look) {
+            $0.playlists = [.own("Late Drive", songs: 0)]
+            $0.members[.playlist(id: "Late Drive")] = []
+        }
+        func page(_ name: String, _ view: some View) async throws {
+            try await stage.show(view, size: size, most: 8)
+            #expect(try stage.overflow().width <= 0.5, "\(name)")
+            try stage.save("playlists-\(name)-\(look)-\(size)")
+        }
+        let playlist = stage.core.answers.playlists[0]
+        #expect(stage.services.playlists.canEdit(playlist))
+        try await page("no-songs", NavigationStack { PlaylistScreen(id: playlist.id, name: playlist.name) })
+        try await page("create", PlaylistDetails(playlist: nil) { _ in })
+        try await page("change", PlaylistDetails(playlist: playlist) { _ in })
+        stage.core.answers.playlists = []
+        try await page("none", NavigationStack { PlaylistsList().pageTop("Playlists") })
+    }
+
+    /// Choosing a playlist for songs, and one with songs that can be taken out.
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func playlistSongs(look: Look, size: DynamicTypeSize) async throws {
+        let stage = try await Stage(look: look)
+        func page(_ name: String, _ view: some View) async throws {
+            try await stage.show(view, size: size, most: 8)
+            #expect(try stage.overflow().width <= 0.5, "\(name)")
+            try stage.save("playlists-\(name)-\(look)-\(size)")
+        }
+        stage.services.choices.setPinned(true, playlist: "For the Long Way Home")
+        let song = stage.core.answers.songs[0]
+        try await page("picker", PlaylistPicker(adding: SongsToAdd(songs: [song], name: song.title)))
+        try await page("songs", NavigationStack { PlaylistScreen(id: "Road Trip", name: "Road Trip") })
+    }
+
+    /// Every step of an import.
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func playlistImport(look: Look, size: DynamicTypeSize) async throws {
+        let stage = try await Stage(
+            look: look,
+            pages: [
+                "/api/playlists/import/preview": PlaylistImporterTests.preview, "/api/playlists/import/commit": PlaylistImporterTests.result,
+            ])
+        let importer = stage.services.importer
+        // Closing the page would forget everything, so it stays.
+        try await stage.show(PlaylistImportScreen { _ in }, size: size, most: 8)
+        func picture(_ name: String) async throws {
+            try await stage.settle(most: 8)
+            #expect(try stage.overflow().width <= 0.5, "\(name)")
+            try stage.save("import-\(name)-\(look)-\(size)")
+        }
+        importer.link = "https://example.org/a-playlist-with-a-long-address"
+        try await picture("link")
+        await importer.look()
+        #expect(importer.preview != nil)
+        try await picture("review")
+        await importer.start()
+        #expect(importer.result != nil)
+        try await picture("done")
+    }
+
     /// With figures, before anything was played, and with a tap on a song.
     @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
     func stats(look: Look, size: DynamicTypeSize) async throws {

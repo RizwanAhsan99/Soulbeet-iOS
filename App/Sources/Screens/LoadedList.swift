@@ -56,9 +56,11 @@ struct Loaded<Value, Content: View>: View {
 }
 
 /// Why a list is empty.
-struct NothingHere: View {
+struct NothingHere<Actions: View>: View {
     let text: String
     let icon: String
+    var explanation: String?
+    @ViewBuilder var actions: Actions
     @Environment(AppServices.self) private var services
 
     var body: some View {
@@ -74,7 +76,11 @@ struct NothingHere: View {
                 title: "Not on Your iPhone Yet", icon: "wifi.slash",
                 text: "Your library appears here once the server can be reached.")
         case .empty, .ready:
-            Message(title: text, icon: icon)
+            Message(title: text, icon: icon, text: explanation) { actions }
         }
     }
+}
+
+extension NothingHere where Actions == EmptyView {
+    init(text: String, icon: String) { self.init(text: text, icon: icon) {} }
 }

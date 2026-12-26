@@ -880,7 +880,7 @@ extension FfiPlaylist {
     static func own(_ name: String, songs: Int64 = 25, cover: String? = nil) -> FfiPlaylist {
         FfiPlaylist(
             id: name, name: name, comment: nil, owner: nil, songCount: songs, durationSecs: songs * 200, coverArtId: cover,
-            isSmart: false, kind: "playlist", slug: nil, changedAt: nil, offlinePriority: false, updatedAt: 0)
+            isSmart: false, kind: "user", slug: nil, changedAt: nil, offlinePriority: false, updatedAt: 0)
     }
 }
 

@@ -116,8 +116,8 @@ final class SessionService {
     }
 
     /// Asks the server to do what the core does not offer.
-    func post(_ path: String, body: Data) async throws -> Data {
-        try await ask { try await $0.post(path, body: body, token: $1) }
+    func post(_ path: String, body: Data, patience: TimeInterval = 30) async throws -> Data {
+        try await ask { try await $0.post(path, body: body, token: $1, patience: patience) }
     }
 
     private func ask(_ request: (SignInClient, String) async throws -> Data) async throws -> Data {

@@ -18,6 +18,8 @@ final class AppServices {
     let player: PlayerService
     private let soundDetails: SoundDetailsFinder
     let edits: EditService
+    let playlists: PlaylistEditor
+    let importer: PlaylistImporter
     let discoveryPlays: DiscoveryPlays
     let recorder: ListenRecorder
     let transfers: TransferStore
@@ -90,6 +92,14 @@ final class AppServices {
             Task { if let heard = await player.heardSource() { await soundDetails.find(heard.song, heard.source) } }
         }
         edits = EditService(library: library, tell: { [player] in player.tell($0) }) { session.core }
+        let playlistServer = PlaylistServer(writer: ServerWriter(session: session, connection: connection))
+        importer = PlaylistImporter(
+            server: playlistServer, userID: { if case .signedIn(let account) = session.state { account.userID } else { nil } },
+            sync: { await sync.syncNow() })
+        playlists = PlaylistEditor(
+            server: playlistServer,
+            username: { if case .signedIn(let account) = session.state { account.username } else { nil } }, sync: { await sync.syncNow() })
+        playlists.order = { [library] in await library.order(ofPlaylist: $0) }
         catalog.tell = { [player] in player.tell($0) }
         downloads.onSaved = { [artwork, library] song in Task { await artwork.keepCovers(of: song, from: library) } }
         recorder = ListenRecorder(player: player, library: library) { session.core }
@@ -150,6 +160,7 @@ final class AppServices {
         sync.onSongNews = { requests.received($0) }
         sync.onAlbumNews = { requests.received($0) }
         requests.tell = { [player] in player.tell($0) }
+        playlists.onDeleted = { [weak self] in self?.playlistDeleted($0) }
         requests.play = { [weak self] song in
             self?.library.changed()
             self?.play([song])
@@ -172,7 +183,7 @@ final class AppServices {
         }
         player.isDownloaded = { downloads.songIDs.contains($0) }
         follow({ connection.isOnline }) { isOnline in if isOnline { sync.syncSoon() } }
-        session.beforeClosing = { [keeper, edits, recorder] in
+        session.beforeClosing = { [keeper, edits, recorder, playlists, importer, library] in
             cast.close()
             remote.close()
             await devices.close()
@@ -182,6 +193,9 @@ final class AppServices {
             inbox.close()
             activity.close()
             lyrics.close()
+            playlists.close()
+            importer.close()
+            library.deletedPlaylists = []
             soundDetails.close()
             catalog.close()
             requests.close()
@@ -298,6 +312,23 @@ final class AppServices {
                 player.tell(plainText(error))
             }
         }
+    }
+
+    func delete(_ playlist: FfiPlaylist) {
+        Task { if await !playlists.delete(playlist), let failure = playlists.failure { player.tell(failure) } }
+    }
+
+    func remove(_ song: FfiTrack, occurrence: Int, from playlist: String) {
+        Task {
+            if await playlists.remove(song.id, occurrence: occurrence, from: playlist) { return player.tell("Removed from the playlist.") }
+            if let failure = playlists.failure { player.tell(failure) }
+        }
+    }
+
+    private func playlistDeleted(_ id: String) {
+        library.deletedPlaylists.insert(id)
+        choices.setPinned(false, playlist: id)
+        if downloads.collections[.playlist(id: id)] != nil { removeDownload(.playlist(id: id)) }
     }
 
     func setKeepsFavorites(_ on: Bool) {

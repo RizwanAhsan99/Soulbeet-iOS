@@ -65,6 +65,14 @@ func moved(_ pins: [String], from: IndexSet, to: Int) -> [String] {
         + pins.indices.dropFirst(to).filter(isLeft).map { pins[$0] }
 }
 
+/// Which of the same songs in a playlist stands at `index` of the sorted list, counted from the playlist's start.
+func occurrence(at index: Int, in shown: [String], sorted order: ListOrder) -> Int {
+    let before = shown[..<index].count { $0 == shown[index] }
+    // Only these two turn the whole playlist around. Otherwise the same songs keep their order.
+    let isTurned = order.key == .custom ? order.isReversed : order.key == .recentlyAdded && !order.isReversed
+    return isTurned ? shown.count { $0 == shown[index] } - 1 - before : before
+}
+
 /// How the songs came from the core.
 enum GivenOrder { case oldestFirst, newestFirst }
 

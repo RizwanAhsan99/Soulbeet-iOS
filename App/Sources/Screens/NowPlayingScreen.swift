@@ -64,6 +64,7 @@ struct NowPlayingScreen: View {
         }
         .overlay(alignment: .bottom) { NoticeView() }
         .editQuestions(isInFront: !isShowingQueue && !isShowingLyrics && !isShowingDevices)
+        .playlistForms(isInFront: !isShowingQueue && !isShowingLyrics && !isShowingDevices, opens: open)
         .presentationDragIndicator(.visible)
         .sheet(isPresented: $isShowingQueue) { QueueScreen() }
         .sheet(isPresented: $isShowingLyrics) { LyricsScreen() }

@@ -6,6 +6,7 @@ func plainText(_ error: any Error) -> String {
     switch error {
     case let error as SignInError: plainText(error)
     case let error as FfiError: plainText(error)
+    case let error as ServerRefusal: plainText(error)
     case LrclibError.busy(let seconds?): "LRCLIB is busy. Try again in \(duration(seconds))."
     case LrclibError.busy: "LRCLIB is busy. Wait a while, then try again."
     case is LrclibError: "LRCLIB could not be reached. Try again later."

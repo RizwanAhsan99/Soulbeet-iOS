@@ -47,6 +47,8 @@ struct SongRow: View {
     /// Nil: whether this song plays now.
     var isCurrent: Bool?
     var hasMenu = true
+    /// Takes the song out of the playlist on the screen.
+    var remove: (() -> Void)?
     let play: () -> Void
     @Environment(AppServices.self) private var services
     @Environment(Navigator.self) private var navigator
@@ -66,6 +68,7 @@ struct SongRow: View {
             if hasMenu {
                 Menu {
                     SongMenu(song: song) { navigator.open($0) }
+                    if let remove { removeButton(remove) }
                 } label: {
                     Image(systemName: "ellipsis").font(.system(size: 17)).foregroundStyle(Palette.textSecondary).frame(width: 44, height: 44)
                         .contentShape(.rect)
@@ -74,6 +77,11 @@ struct SongRow: View {
                 .accessibilityLabel("More for \(song.title)")
             }
         }
+        .swipeActions(edge: .trailing) { if let remove { removeButton(remove) } }
+    }
+
+    private func removeButton(_ remove: @escaping () -> Void) -> some View {
+        Button("Remove from Playlist", systemImage: "minus.circle", role: .destructive, action: remove)
     }
 
     private var content: some View {
@@ -120,6 +128,7 @@ struct SongMenu: View {
 
     var body: some View {
         QueueActions(songs: [song])
+        AddToPlaylistButton(songs: [song], name: song.title)
         EditActions(song: song)
         if let id = song.albumId { Button("Go to Album", systemImage: "square.stack") { open(.album(id: id)) } }
         if let id = song.artistId {

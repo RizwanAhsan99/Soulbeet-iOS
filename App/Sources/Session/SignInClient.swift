@@ -93,8 +93,8 @@ struct SignInClient {
     }
 
     /// The answer to a request that changes something. It is sent once.
-    func post(_ path: String, body: Data, token: String) async throws -> Data {
-        let answer = try await send("POST", path, body: body, token: token)
+    func post(_ path: String, body: Data, token: String, patience: TimeInterval = 30) async throws -> Data {
+        let answer = try await send("POST", path, body: body, token: token, patience: patience)
         if answer.status == 401 { throw SignInError.sessionEnded }
         guard answer.status == 200 else { throw ServerRefusal(status: answer.status, body: answer.body) }
         return answer.body
@@ -128,9 +128,9 @@ struct SignInClient {
 
     private func send(
         _ method: String, _ path: String, query: [URLQueryItem] = [], fields: [String: String?] = [:],
-        body: Data? = nil, token: String? = nil
+        body: Data? = nil, token: String? = nil, patience: TimeInterval = 30
     ) async throws -> Answer {
-        var request = URLRequest(url: address(path, query), timeoutInterval: 30)
+        var request = URLRequest(url: address(path, query), timeoutInterval: patience)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if method == "POST" {
