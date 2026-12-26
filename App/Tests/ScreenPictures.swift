@@ -10,6 +10,7 @@ final class Stage {
     let core = FakeCore()
     let engine = FakeEngine()
     let speaker = FakeCastChannel()
+    let phone = FakePhoneVolume()
     let services: AppServices
     let account: Account
     private let folder = URL.temporaryDirectory.appending(path: "Stage-\(UUID().uuidString)")
@@ -35,7 +36,7 @@ final class Stage {
                 client: { _ in SignInClient(server: website.url, configuration: StubServer.configuration) },
                 stepLimit: .milliseconds(200)), settings: settings, choices: nil,
             engine: engine, finder: CastFinder(looks: false),
-            speaker: { [speaker] _ in speaker })
+            speaker: { [speaker] _ in speaker }, picked: PickedLyrics(), phone: phone)
         await services.session.start()
         // A sync that is held never ends.
         if answers.holdsSync { Task { [services] in await services.sync.syncNow() } } else { await services.sync.syncNow() }
@@ -110,8 +111,8 @@ final class Stage {
         return CGSize(width: page.contentSize.width - room.width, height: page.contentSize.height - room.height)
     }
 
-    /// The color at the left edge in the middle of the page, and how wide everything in another color is there.
-    func middle() throws -> (edge: [UInt8], width: Int) {
+    /// At one pixel per point, four bytes each.
+    private func pixels() throws -> (bytes: [UInt8], width: Int, height: Int) {
         let image = try #require(picture(scale: 1)?.cgImage)
         let (width, height) = (image.width, image.height)
         var bytes = [UInt8](repeating: 0, count: width * height * 4)
@@ -121,6 +122,19 @@ final class Stage {
                 data: &bytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: space,
                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return (bytes, width, height)
+    }
+
+    /// How many points at the bottom, where the tabs are, have this color.
+    func pointsInTheTabs(where matches: (_ red: Int, _ green: Int, _ blue: Int) -> Bool) throws -> Int {
+        let (bytes, width, height) = try pixels()
+        return stride(from: (height - 110) * width * 4, to: bytes.count, by: 4)
+            .count { matches(Int(bytes[$0]), Int(bytes[$0 + 1]), Int(bytes[$0 + 2])) }
+    }
+
+    /// The color at the left edge in the middle of the page, and how wide everything in another color is there.
+    func middle() throws -> (edge: [UInt8], width: Int) {
+        let (bytes, width, height) = try pixels()
         func color(_ x: Int, _ y: Int) -> [UInt8] { Array(bytes[(y * width + x) * 4..<(y * width + x) * 4 + 3]) }
         let edge = color(4, height / 2)
         let columns = (0..<width).filter { x in
@@ -294,6 +308,20 @@ struct ScreenPictures {
         for _ in 0..<200 where !services.downloads.loading.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
     }
 
+    /// iOS would draw it red.
+    @Test(arguments: Look.allCases)
+    func theCountIsGreen(look: Look) async throws {
+        let stage = try await Stage(look: look) {
+            ($0.songs, $0.albums, $0.artists, $0.playlists, $0.tiles) = ([], [], [], [], [])
+            $0.transfers = .many
+        }
+        try await stage.show(MainScreen(account: stage.account))
+        #expect(stage.services.activityCount > 0)
+        try stage.save("tab-count-color-\(look)")
+        #expect(try stage.pointsInTheTabs { $0 > 200 && $1 < 110 && $2 < 110 } == 0)
+        #expect(try stage.pointsInTheTabs { $0 < 25 && abs($1 - 0xE5) < 15 && abs($2 - 0x8D) < 15 } > 60)
+    }
+
     @Test(arguments: Look.allCases)
     func collections(look: Look) async throws {
         let stage = try await Stage(look: look) {
@@ -422,6 +450,13 @@ struct ScreenPictures {
         try await page("on")
         try await page("bar", MainScreen(account: stage.account))
         try await page("player", NowPlayingScreen(tint: RGB(0x30B0C7)) { _ in }.padding(.top, 12))
+        stage.window?.makeKey()
+        services.cast.isInFront = true
+        for _ in 0..<100 where !stage.phone.isWatched { try await Task.sleep(for: .milliseconds(10)) }
+        stage.phone.press(3)
+        #expect(abs((services.cast.volume ?? 0) - 0.55) < 0.001 && stage.phone.level == 0.5)
+        try await stage.settle(most: 4)
+        try stage.save("speakers-volume-\(look)-\(size)")
         services.connection.settings.isOfflineOnly = true
         for _ in 0..<100 where services.cast.state != .none { try await Task.sleep(for: .milliseconds(10)) }
         try await page("offline")
@@ -783,6 +818,17 @@ struct SheetPictures {
         try stage.save("license-\(look)")
     }
 
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func settings(look: Look, size: DynamicTypeSize) async throws {
+        let stage = try await Stage(look: look)
+        try await stage.show(SettingsScreen(account: stage.account), size: size)
+        #expect(try stage.overflow().width <= 0.5)
+        try stage.save("settings-\(look)-\(size)")
+        _ = try stage.coveredAtTheEnd()
+        try await stage.settle()
+        try stage.save("settings-end-\(look)-\(size)")
+    }
+
     /// A line that wraps needs the same room above and below as a short one.
     @Test(arguments: [DynamicTypeSize.large, .accessibility3])
     func lyricsLinesAreEvenlyApart(size: DynamicTypeSize) {
@@ -811,6 +857,41 @@ struct SheetPictures {
             try await stage.show(LyricsScreen(), size: size)
             #expect(try stage.overflow().width <= 0.5, "\(name)")
             try stage.save("lyrics-\(name)-\(look)-\(size)")
+            guard name == "none" else { continue }
+            try stage.services.lyrics.use(words.joined(separator: "\n"), for: stage.core.answers.songs[0])
+            try await stage.settle()
+            #expect(stage.services.lyrics.isPicked)
+            try stage.save("lyrics-picked-\(look)-\(size)")
+        }
+    }
+
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func lyricsSearch(look: Look, size: DynamicTypeSize) async throws {
+        func entry(_ id: Int, _ title: String, _ album: String, _ seconds: Int, _ text: String) -> String {
+            #"{"id":\#(id),"trackName":"\#(title)","artistName":"Static Harbor","albumName":"\#(album)","duration":\#(seconds),"plainLyrics":"\#(text)"}"#
+        }
+        let found = [
+            entry(1, "Morning Tide", "Glass Atlas", 151, "[00:01.00] low water"),
+            entry(2, "Morning Tide", "A Very Long Album Name That Does Not Fit on One Line at All", 158, "low water\\n\\nslow light"),
+            entry(3, "Morning Tide (Live at the Old Harbor With Everybody Singing)", "Night Owls", 3725, "[00:02.00] low water"),
+        ]
+        let answers: [(String, StubServer.Reply)] = [
+            ("found", .init(body: "[\(found.joined(separator: ","))]")), ("nothing", .init(body: "[]")), ("failed", .init(status: 500)),
+        ]
+        let stage = try await Stage(look: look)
+        let song = stage.core.answers.songs[0]
+        for (name, answer) in answers {
+            let search = LyricsSearch(
+                song: song, server: Lrclib(server: StubServer(answer).url, configuration: StubServer.configuration),
+                connection: stage.services.connection)
+            await search.search()
+            try await stage.show(LyricsSearchScreen(search: search), size: size)
+            #expect(try stage.overflow().width <= 0.5, "\(name)")
+            try stage.save("lyrics-search-\(name)-\(look)-\(size)")
+            guard case .found(let list) = search.state else { continue }
+            try await stage.show(NavigationStack { LyricsPreview(found: list[1], song: song) {} }, size: size)
+            #expect(try stage.overflow().width <= 0.5)
+            try stage.save("lyrics-search-preview-\(look)-\(size)")
         }
     }
 

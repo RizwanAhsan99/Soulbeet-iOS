@@ -91,21 +91,24 @@ struct SettingsScreen: View {
 
     private var playback: some View {
         Section {
-            Picker(
-                "Mobile Data Quality",
-                selection: Binding { services.connection.settings.mobileQuality } set: {
-                    services.connection.settings.mobileQuality = $0
-                }
-            ) {
-                ForEach(MobileQuality.allCases, id: \.self) { Text($0.name).tag($0) }
-            }
+            qualityPicker("Wi-Fi Quality", \.wifiQuality)
+            qualityPicker("Mobile Data Quality", \.mobileQuality)
             Toggle(
                 "Offline Only",
                 isOn: Binding { services.connection.settings.isOfflineOnly } set: { services.sync.setOfflineOnly($0) })
         } header: {
             ListHeading("Playback")
         } footer: {
-            ListNote("Offline Only plays only what is on your iPhone. Changes wait until you turn this off.")
+            ListNote(
+                "Personal hotspots and Low Data Mode count as mobile data. Offline Only plays only what is on your iPhone. Changes wait until you turn this off."
+            )
+        }
+    }
+
+    private func qualityPicker(_ title: String, _ setting: ReferenceWritableKeyPath<AppSettings, StreamQuality>) -> some View {
+        let settings = services.connection.settings
+        return Picker(title, selection: Binding { settings[keyPath: setting] } set: { settings[keyPath: setting] = $0 }) {
+            ForEach(StreamQuality.allCases, id: \.self) { Text($0.name).tag($0) }
         }
     }
 
@@ -175,7 +178,7 @@ struct SettingsScreen: View {
     }
 }
 
-extension MobileQuality {
+extension StreamQuality {
     fileprivate var name: String { bitRate.map { "MP3, \($0) kbps" } ?? "Original" }
 }
 

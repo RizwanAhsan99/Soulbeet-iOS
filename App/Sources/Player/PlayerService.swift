@@ -475,15 +475,14 @@ final class PlayerService {
     private func find(_ entry: PlayQueue.Entry, isFallback: Bool) async throws -> FfiPlaybackSource {
         guard let core = session.core, let song = songs[entry.songID] else { throw PlaybackError.unusableAddress }
         if isElsewhere {
-            let profile = isFallback ? mp3Fallback(isLimited: false, mobile: .original) : castFormat(for: song).profile
+            let profile = isFallback ? mp3Fallback(.original) : castFormat(for: song).profile
             return try await core.resolveStreamSource(trackId: song.id, profile: profile)
         }
-        let isLimited = connection.isLimited
-        let mobile = connection.settings.mobileQuality
+        let quality = connection.quality
         return isFallback
-            ? try await core.resolveStreamSource(trackId: song.id, profile: mp3Fallback(isLimited: isLimited, mobile: mobile))
+            ? try await core.resolveStreamSource(trackId: song.id, profile: mp3Fallback(quality))
             : try await core.resolvePlaybackSourceWithOffline(
-                trackId: song.id, profile: songFormat(for: song, isLimited: isLimited, mobile: mobile),
+                trackId: song.id, profile: songFormat(for: song, quality: quality),
                 offlineOnly: isOffline && isDownloaded(song.id))
     }
 

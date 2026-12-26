@@ -17,6 +17,10 @@ final class CastService {
     private(set) var state = State.none
     /// Of the speaker, between 0 and 1.
     private(set) var volume: Double?
+    /// The app is open, with nothing of iOS over it.
+    var isInFront = false
+    /// How often `pressed` changed the volume.
+    private(set) var presses = 0
     let finder: CastFinder
 
     /// The speaker with the music.
@@ -255,5 +259,18 @@ final class CastService {
     func setVolume(_ level: Double) {
         volume = level
         engine?.setVolume(level)
+    }
+
+    /// Whether the iPhone's volume buttons belong to the speaker now.
+    var takesButtons: Bool {
+        guard isInFront, volume != nil, case .on = state else { return false }
+        return true
+    }
+
+    /// The iPhone's volume buttons: 20 steps from silent to loud.
+    func pressed(_ steps: Int) {
+        guard let volume else { return }
+        setVolume(min(max((volume * 20).rounded() + Double(steps), 0), 20) / 20)
+        presses += 1
     }
 }

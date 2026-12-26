@@ -27,21 +27,21 @@ You need
 
 - an iPhone with iOS 18 or later,
 - a running [Soulbeet server](https://github.com/terry90/soulbeet#quick-start) (the app is built for version 1.0.0) and an account on it that is linked to Navidrome,
-- an app that signs and installs `.ipa` files, such as FlareStore or SideStore. The app is not in the App Store.
+- an app that signs and installs `.ipa` files, such as [SideStore](https://sidestore.io). The app is not in the App Store.
 
-1. **Add the source** to your signing app. New versions then show up there by themselves.
+1. **Add the source** to SideStore. New versions then show up there by themselves.
    ```text
    https://raw.githubusercontent.com/RizwanAhsan99/Soulbeet-iOS/source/apps.json
    ```
-   This is tested with FlareStore. Other apps that read AltStore sources should work too. You can also download the `.ipa` from the [latest release](https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/latest) and open it in your signing app.
+   This was tested on SideStore. Other apps that read AltStore sources should work too. You can also download the `.ipa` from the [latest release](https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/latest) and open it in SideStore.
 
-2. **Install Soulbeet.** Apps signed with a free Apple account stop opening after 7 days, until your signing app signs them again.
+2. **Install Soulbeet.** Apps signed with a free Apple account stop opening after 7 days, until SideStore signs them again.
 
 3. **Sign in.** Enter the address of your server and sign in with your password or your server's single sign-on. Or open **Settings > Account > Link a Device** on the Soulbeet website and scan the QR code.
 
 ## Screenshots
 
-The main pages in both looks. The music in the pictures is made up.
+The tabs in both looks, and the player, which is nearly the same in both. The music in the pictures is made up.
 
 ### Tabs
 
@@ -67,21 +67,12 @@ The main pages in both looks. The music in the pictures is made up.
 ### Player
 
 <table>
-  <tr><th colspan="2">Now Playing</th><th colspan="2">Lyrics</th></tr>
-  <tr><td align="center"><sub>Liquid Glass</sub></td><td align="center"><sub>Classic</sub></td><td align="center"><sub>Liquid Glass</sub></td><td align="center"><sub>Classic</sub></td></tr>
+  <tr><th>Now Playing</th><th>Lyrics</th><th>Queue</th><th>Devices</th></tr>
   <tr>
-    <td><a href="screenshots/player-glass.jpg"><img src="screenshots/player-glass.jpg" alt="Now Playing in Liquid Glass" width="200" /></a></td>
-    <td><a href="screenshots/player-classic.jpg"><img src="screenshots/player-classic.jpg" alt="Now Playing in Classic" width="200" /></a></td>
-    <td><a href="screenshots/lyrics-glass.jpg"><img src="screenshots/lyrics-glass.jpg" alt="Lyrics in Liquid Glass" width="200" /></a></td>
-    <td><a href="screenshots/lyrics-classic.jpg"><img src="screenshots/lyrics-classic.jpg" alt="Lyrics in Classic" width="200" /></a></td>
-  </tr>
-  <tr><th colspan="2">Queue</th><th colspan="2">Devices</th></tr>
-  <tr><td align="center"><sub>Liquid Glass</sub></td><td align="center"><sub>Classic</sub></td><td align="center"><sub>Liquid Glass</sub></td><td align="center"><sub>Classic</sub></td></tr>
-  <tr>
-    <td><a href="screenshots/queue-glass.jpg"><img src="screenshots/queue-glass.jpg" alt="Queue in Liquid Glass" width="200" /></a></td>
-    <td><a href="screenshots/queue-classic.jpg"><img src="screenshots/queue-classic.jpg" alt="Queue in Classic" width="200" /></a></td>
-    <td><a href="screenshots/devices-glass.jpg"><img src="screenshots/devices-glass.jpg" alt="Devices in Liquid Glass" width="200" /></a></td>
-    <td><a href="screenshots/devices-classic.jpg"><img src="screenshots/devices-classic.jpg" alt="Devices in Classic" width="200" /></a></td>
+    <td><a href="screenshots/player.jpg"><img src="screenshots/player.jpg" alt="Now Playing" width="200" /></a></td>
+    <td><a href="screenshots/lyrics.jpg"><img src="screenshots/lyrics.jpg" alt="Lyrics" width="200" /></a></td>
+    <td><a href="screenshots/queue.jpg"><img src="screenshots/queue.jpg" alt="Queue" width="200" /></a></td>
+    <td><a href="screenshots/devices.jpg"><img src="screenshots/devices.jpg" alt="Devices" width="200" /></a></td>
   </tr>
 </table>
 
@@ -92,8 +83,8 @@ The main pages in both looks. The music in the pictures is made up.
 - **Discover**: Daily Mixes, moments and seasonal mixes. Go through new picks and keep or drop them.
 - **Search**: your library, the online catalog and MusicBrainz in one place. Request songs and albums for your server, choose the source yourself, or search the download services directly.
 - **Activity**: follow downloads to your iPhone, transfers on the server, imports, upgrades and history. Pick the right release when a download needs a match.
-- **Speakers and devices**: play over AirPlay, Bluetooth and Google Cast. Move the music to another phone, computer or TV that runs Soulbeet, or control what plays there.
-- **Player**: lyrics that follow the song, a queue you can rearrange, and controls on the Lock Screen. Choose the quality for mobile data.
+- **Speakers and devices**: play over AirPlay, Bluetooth and Google Cast. While the app is open, the iPhone's volume buttons control the Cast speaker. Move the music to another phone, computer or TV that runs Soulbeet, or control what plays there.
+- **Player**: lyrics that follow the song, with a search in LRCLIB for songs that have none, a queue you can rearrange, and controls on the Lock Screen. Choose the quality for Wi-Fi and for mobile data.
 - **Sharing**: see music that others on your server share with you.
 - **Accessibility**: made for large text and VoiceOver.
 

@@ -35,13 +35,16 @@ final class AppServices {
     private let arriving: ArrivingMusic
     private let keeper: QueueKeeper
     private let controls: SystemControls
+    private let buttons: VolumeButtons
+    private let volumeNote = VolumeNote()
 
     private var hasSongs = false
 
     init(
         session: SessionService = SessionService(), settings: AppSettings = AppSettings(defaults: .standard),
         choices defaults: UserDefaults? = .standard, engine: any AudioEngine = QueueEngine(),
-        finder: CastFinder = CastFinder(), speaker: @escaping (CastSpeaker) -> any CastChannel = { $0.open() }
+        finder: CastFinder = CastFinder(), speaker: @escaping (CastSpeaker) -> any CastChannel = { $0.open() },
+        picked: PickedLyrics = PickedLyrics(file: CoreStore().lyrics), phone: any PhoneVolume = SystemVolume()
     ) {
         self.session = session
         let connection = Connection(settings: settings)
@@ -68,7 +71,7 @@ final class AppServices {
         let reader = ServerReader(session: session, connection: connection)
         let activity = ServerActivity(reader: reader)
         self.activity = activity
-        let lyrics = LyricsStore(reader: reader)
+        let lyrics = LyricsStore(reader: reader, picked: picked)
         self.lyrics = lyrics
         sync.onInboxChanged = { Task { await inbox.refresh() } }
         let downloads = DownloadService(session: session, connection: connection, library: library)
@@ -87,6 +90,13 @@ final class AppServices {
         controls = SystemControls(player: player, artwork: artwork)
         let cast = CastService(player: player, connection: connection, memory: CastMemory(defaults: defaults), finder: finder, open: speaker)
         self.cast = cast
+        let buttons = VolumeButtons(phone: phone)
+        self.buttons = buttons
+        buttons.onPress = { cast.pressed($0) }
+        follow({ cast.takesButtons }) { buttons.set(isOn: $0) }
+        follow({ cast.presses }) { [volumeNote] _ in
+            if let speaker = cast.speaker, let volume = cast.volume { volumeNote.show(shortName(speaker.name), volume) }
+        }
         let devices = DeviceService(
             session: session, sync: sync, player: player, reporter: reporter, connection: connection)
         self.devices = devices

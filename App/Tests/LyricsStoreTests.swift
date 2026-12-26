@@ -81,4 +81,83 @@ struct LyricsStoreTests {
         await store.show(.fake("a"))
         #expect(bench.server.requests.count == 2)
     }
+
+    // MARK: Picked by the user
+
+    @Test func pickedLyricsWinAndNeedNoServer() async throws {
+        let bench = try await ServerBench()
+        let picked = PickedLyrics()
+        try picked.set("[00:01.00] low water", for: "a")
+        let store = LyricsStore(reader: bench.reader, picked: picked)
+        bench.connection.settings.isOfflineOnly = true
+        await store.show(.fake("a"))
+        #expect(words(store) == ["low water"] && store.isPicked && bench.server.requests.isEmpty)
+        await store.show(.fake("b"))
+        #expect(!store.isPicked)
+    }
+
+    /// The next song can start while the user still looks for lyrics.
+    @Test func picksBelongToTheirSong() async throws {
+        let (_, store) = try await start()
+        await store.show(.fake("b"))
+        try store.use("low water", for: .fake("a"))
+        #expect(words(store) == ["Hello"] && !store.isPicked)
+        await store.show(.fake("a"))
+        #expect(words(store) == ["low water"] && store.isPicked)
+    }
+
+    @Test func aLateServerAnswerDoesNotReplaceAPick() async throws {
+        let (bench, store) = try await start()
+        let asking = Task { await store.show(.fake("a")) }
+        while bench.server.requests.isEmpty { await Task.yield() }
+        try store.use("low water", for: .fake("a"))
+        await asking.value
+        #expect(words(store) == ["low water"] && store.isPicked)
+    }
+
+    @Test func removingAsksTheServerAgain() async throws {
+        let (bench, store) = try await start()
+        bench.replies["/api/client/lyrics"] = "[]"
+        await store.show(.fake("a"))
+        try store.use("low water", for: .fake("a"))
+        #expect(words(store) == ["low water"])
+        bench.replies["/api/client/lyrics"] = Self.text("Hello")
+        await store.removePicked()
+        #expect(words(store) == ["Hello"] && !store.isPicked)
+    }
+
+    @Test func tryingAgainAsksAgain() async throws {
+        let (bench, store) = try await start()
+        bench.replies["/api/client/lyrics"] = "[]"
+        await store.show(.fake("a"))
+        #expect(store.state == .missing)
+        bench.replies["/api/client/lyrics"] = Self.text("Hello")
+        await store.retry()
+        #expect(words(store) == ["Hello"])
+    }
+
+    @Test func whatCannotBeSavedIsNotShown() async throws {
+        let bench = try await ServerBench()
+        bench.replies["/api/client/lyrics"] = "[]"
+        let nowhere = URL.temporaryDirectory.appending(path: "none-\(UUID().uuidString)/lyrics.json")
+        let store = LyricsStore(reader: bench.reader, picked: PickedLyrics(file: nowhere))
+        await store.show(.fake("a"))
+        #expect(throws: (any Error).self) { try store.use("low water", for: .fake("a")) }
+        #expect(store.state == .missing && !store.isPicked)
+    }
+
+    @Test func theNextAccountHasItsOwnPicks() async throws {
+        let bench = try await ServerBench()
+        bench.replies["/api/client/lyrics"] = Self.text("Hello")
+        let file = URL.temporaryDirectory.appending(path: "lyrics-\(UUID().uuidString).json")
+        let store = LyricsStore(reader: bench.reader, picked: PickedLyrics(file: file))
+        await store.show(.fake("a"))
+        try store.use("low water", for: .fake("a"))
+        store.close()
+        #expect(!store.isPicked)
+        // Signing out deletes the folder of the library.
+        try FileManager.default.removeItem(at: file)
+        await store.show(.fake("a"))
+        #expect(words(store) == ["Hello"] && !store.isPicked)
+    }
 }

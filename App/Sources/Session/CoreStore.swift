@@ -157,6 +157,9 @@ struct CoreStore: CoreOpening {
     /// The name of the settings to use, or nil for the app's own.
     var settings: String?
 
+    /// Lyrics the user picked. In `data`, so that signing out deletes them, too.
+    var lyrics: URL { data.appending(path: "lyrics.json", directoryHint: .notDirectory) }
+
     var storage: DownloadStorage {
         DownloadStorage(folder: data.appending(path: "Audio", directoryHint: .isDirectory), songs: songs)
     }
