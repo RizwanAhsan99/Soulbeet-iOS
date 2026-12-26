@@ -63,6 +63,18 @@ final class QueueEngineTests {
         #expect(!events.contains(.started(two)) && engine.position < 2)
     }
 
+    @Test func theNextSongHasItsOwnVolume() async throws {
+        engine.load(try sound(seconds: 1), id: one, at: 0, volume: 0.5)
+        engine.setNext(try sound(seconds: 20), id: two, volume: 0.25)
+        // Not when it is prepared.
+        #expect(abs(engine.volume - 0.5) < 0.01)
+        engine.play()
+        try await eventually { events.contains(.started(two)) }
+        #expect(abs(engine.volume - 0.25) < 0.01)
+        engine.setVolume(1, of: two)
+        #expect(abs(engine.volume - 1) < 0.01)
+    }
+
     @Test func startsInTheMiddle() async throws {
         engine.load(try sound(seconds: 20), id: one, at: 12)
         engine.play()

@@ -154,6 +154,12 @@ struct PlayQueue: Equatable {
 
     func isEndless(_ id: UUID) -> Bool { reasons[id] != nil }
 
+    /// Whether an entry is part of an album that plays in its order.
+    func isAlbum(_ entry: Entry, albumOf: (String) -> String?) -> Bool {
+        guard !isShuffled, !isEndless(entry.id), let album = albumOf(entry.songID) else { return false }
+        return entries.allSatisfy { isEndless($0.id) || albumOf($0.songID) == album }
+    }
+
     /// Where the songs of Endless that did not play yet begin.
     var endlessStart: Int { entries.indices.dropFirst((currentIndex ?? -1) + 1).first { isEndless(entries[$0].id) } ?? entries.count }
 

@@ -91,6 +91,10 @@ struct SettingsScreen: View {
         Section {
             qualityPicker("Wi-Fi Quality", \.wifiQuality)
             qualityPicker("Mobile Data Quality", \.mobileQuality)
+            ChoiceRow(
+                title: "Balance Volume",
+                selection: Binding { services.connection.settings.balance } set: { services.connection.settings.balance = $0 },
+                options: Balance.allCases.map { ($0, $0.name) })
             Switch(
                 "Offline Only",
                 isOn: Binding { services.connection.settings.isOfflineOnly } set: { services.sync.setOfflineOnly($0) })
@@ -98,7 +102,7 @@ struct SettingsScreen: View {
             ListHeading("Playback")
         } footer: {
             ListNote(
-                "Personal hotspots and Low Data Mode count as mobile data. Offline Only plays only what is on your iPhone. Changes wait until you turn this off."
+                "Personal hotspots and Low Data Mode count as mobile data. Balance Volume makes loud songs quieter, if their files say how loud they are. Not on Google Cast speakers. Offline Only plays only what is on your iPhone. Changes wait until you turn this off."
             )
         }
     }

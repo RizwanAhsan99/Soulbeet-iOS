@@ -19,6 +19,9 @@ final class FakeEngine: AudioEngine {
     var next: (name: String, id: UUID)? { upcoming.first }
     var ahead = 1
     private(set) var places: [Int] = []
+    private var volumes: [UUID: Float] = [:]
+    var volume: Float? { currentID.flatMap { volumes[$0] } }
+    func setVolume(_ volume: Float, of id: UUID) { volumes[id] = volume }
     /// Whether a song plays as soon as it is loaded.
     var playsAtOnce = true
 
@@ -30,6 +33,7 @@ final class FakeEngine: AudioEngine {
         loaded.append(try name(song))
         starts.append(seconds)
         currentID = song.id
+        volumes[song.id] = song.volume
         position = seconds
         upcoming = []
     }
@@ -37,6 +41,7 @@ final class FakeEngine: AudioEngine {
     func setUpcoming(_ songs: [EngineSong]) throws {
         upcoming = try songs.map { (try name($0), $0.id) }
         places = songs.map(\.place)
+        for song in songs { volumes[song.id] = song.volume }
     }
 
     func skipToNext() {

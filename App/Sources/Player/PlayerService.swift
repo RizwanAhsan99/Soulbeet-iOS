@@ -107,6 +107,7 @@ final class PlayerService {
         self.undoTime = undoTime
         engine.onEvent = { [weak self] in self?.received($0) }
         follow({ [weak self] in self?.isOffline }) { [weak self] _ in self?.prepareNext() }
+        follow({ connection.settings.balance }) { [weak self] _ in self?.balanceVolume() }
         follow({ connection.settings.isOfflineOnly }) { [weak self] isOn in if isOn { self?.leaveStream() } }
         follow({ [weak self] in self?.library.hidden }) { [weak self] _ in self?.passOverHidden() }
         follow({ [weak self] in self?.library.version }) { [weak self] _ in Task { await self?.refreshSongs() } }
@@ -563,7 +564,27 @@ final class PlayerService {
     }
 
     private func engineSong(_ attempt: Attempt, _ source: FfiPlaybackSource, at place: Int?) -> EngineSong? {
-        songs[attempt.entry.songID].map { EngineSong(id: attempt.id, source: source, song: $0, place: place ?? 0) }
+        songs[attempt.entry.songID].map {
+            EngineSong(id: attempt.id, source: source, song: $0, place: place ?? 0, volume: volume(of: $0, attempt.entry))
+        }
+    }
+
+    private func volume(of song: FfiTrack, _ entry: PlayQueue.Entry) -> Float {
+        Soulbeet.volume(of: song, connection.settings.balance, isAlbum: queue.isAlbum(entry) { songs[$0]?.albumId })
+    }
+
+    /// The setting has changed.
+    private func balanceVolume() {
+        func balanced(_ attempt: Attempt) -> Attempt {
+            guard var song = attempt.song else { return attempt }
+            song.volume = volume(of: song.song, attempt.entry)
+            var new = attempt
+            new.song = song
+            return new
+        }
+        current = current.map(balanced)
+        upcoming = upcoming.map(balanced)
+        for song in ([current] + upcoming).compactMap({ $0?.song }) { engine.setVolume(song.volume, of: song.id) }
     }
 
     private func source(for entry: PlayQueue.Entry, isFallback: Bool) async throws -> FfiPlaybackSource {

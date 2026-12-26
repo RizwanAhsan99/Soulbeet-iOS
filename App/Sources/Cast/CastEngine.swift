@@ -27,6 +27,8 @@ final class CastEngine: AudioEngine {
         let isPlaying: Bool
     }
     let ahead = 50
+    /// A speaker plays every song as it is. Its own volume belongs to the listener.
+    func setVolume(_ volume: Float, of id: UUID) {}
     private(set) var volume: Double?
     /// The speaker's own name for what this app opened on it.
     private(set) var session: String?
