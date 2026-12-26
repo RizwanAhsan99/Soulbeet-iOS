@@ -66,6 +66,9 @@ protocol SessionCore: AnyObject, Sendable {
     func refreshDiscoveryHistory() async throws -> FfiDiscoveryHistory?
     /// For the whole account, on every device.
     func setDiscoveryHistory(expected: FfiDiscoveryHistory, enabled: Bool) async throws -> FfiDiscoveryHistory
+    /// Nil when the server cannot change them safely.
+    func discoveryMixSettings() async throws -> FfiDiscoveryMixSettings?
+    func setDiscoveryMixSettings(expected: FfiDiscoveryMixSettings, updated: FfiDiscoveryMixSettings) async throws -> FfiDiscoveryMixSettings
     func enqueueMutation(mutation: FfiOutboxMutation) async throws -> Int64
     /// Similar songs. From the library on this phone when the server does not answer in time.
     func endlessNextWithOffline(req: FfiEndlessRequest, offlineOnly: Bool) async throws -> FfiEndlessResponse

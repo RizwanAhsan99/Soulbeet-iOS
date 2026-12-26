@@ -833,6 +833,21 @@ struct SheetPictures {
         }
     }
 
+    /// One mix of new songs, and the rows in Settings.
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func mixSettings(look: Look, size: DynamicTypeSize) async throws {
+        let stage = try await Stage(look: look) { $0.mixSettings = .fake() }
+        await stage.services.mixSettings.load()
+        let mix = try #require(stage.services.mixSettings.known?.mixes.first)
+        func page(_ name: String, _ view: some View) async throws {
+            try await stage.show(NavigationStack { view }, size: size, most: 8)
+            #expect(try stage.overflow().width <= 0.5, "\(name)")
+            try stage.save("mixes-\(name)-\(look)-\(size)")
+        }
+        try await page("rows", CardList { Section { MixSettingsRows() } })
+        try await page("one", MixPage(mix: mix))
+    }
+
     /// Choosing a playlist for songs, and one with songs that can be taken out.
     @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
     func playlistSongs(look: Look, size: DynamicTypeSize) async throws {

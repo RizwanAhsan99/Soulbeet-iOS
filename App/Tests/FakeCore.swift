@@ -40,6 +40,9 @@ final class FakeCore: SessionCore {
         var saved: FfiPersistedPlaybackSession?
         var isDiscovery: Bool? = false
         var history: FfiDiscoveryHistory?
+        var mixSettings: FfiDiscoveryMixSettings?
+        var mixError: FfiError?
+        var sentMixes: [(expected: FfiDiscoveryMixSettings, updated: FfiDiscoveryMixSettings)] = []
         var historyError: FfiError?
         var waiting: [FfiOutboxRow] = []
         var tiles: [FfiResumeTile] = []
@@ -411,6 +414,15 @@ final class FakeCore: SessionCore {
     func retryDeadLetters() async throws -> UInt64 {
         journal.add("retry")
         return 0
+    }
+
+    func discoveryMixSettings() async throws -> FfiDiscoveryMixSettings? { answers.mixSettings }
+
+    func setDiscoveryMixSettings(expected: FfiDiscoveryMixSettings, updated: FfiDiscoveryMixSettings) async throws -> FfiDiscoveryMixSettings {
+        state.withLock { $0.sentMixes.append((expected, updated)) }
+        if let error = answers.mixError { throw error }
+        state.withLock { $0.mixSettings = updated }
+        return updated
     }
 
     func refreshDiscoveryHistory() async throws -> FfiDiscoveryHistory? {
@@ -1010,6 +1022,18 @@ extension FfiTransferSnapshot {
         FfiTransferSnapshot(
             connected: true, freshness: freshness, items: groups.flatMap(\.items), groups: groups, history: history,
             activeCount: active, needsAttentionCount: attention, lists: 1, onItsWay: nil, holdsRequests: false)
+    }
+}
+
+extension FfiDiscoveryMixSettings {
+    static func fake(isOn: Bool = true) -> FfiDiscoveryMixSettings {
+        FfiDiscoveryMixSettings(
+            enabled: isOn, skipLive: true, seasonal: true,
+            mixes: [
+                FfiDiscoveryMix(profile: "conservative", enabled: true, name: "Comfort Zone", trackCount: 10, days: 21),
+                FfiDiscoveryMix(profile: "balanced", enabled: true, name: "Fresh Mix", trackCount: 10, days: 14),
+                FfiDiscoveryMix(profile: "adventurous", enabled: false, name: "Far Out", trackCount: 5, days: 7),
+            ], userId: "u1", sessionId: "x", playlistRepairNeeded: false)
     }
 }
 

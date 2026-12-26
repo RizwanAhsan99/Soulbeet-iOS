@@ -130,6 +130,7 @@ struct SettingsScreen: View {
     private var discovery: some View {
         let plays = services.discoveryPlays
         return Section {
+            MixSettingsRows()
             Switch("Count Plays", isOn: Binding { plays.isOn ?? false } set: { countPlays($0) })
                 .disabled(plays.isOn == nil || plays.isSaving || !services.connection.isOnline)
             if let playsError { Text(playsError).role(.small).foregroundStyle(Palette.gold) }
@@ -138,7 +139,11 @@ struct SettingsScreen: View {
         } footer: {
             ListNote("For your whole account, on every device.")
         }
-        .task(id: services.connection.isOnline) { await plays.load() }
+        .task(id: services.connection.isOnline) {
+            async let mixes: Void = services.mixSettings.load()
+            await plays.load()
+            await mixes
+        }
     }
 
     private var version: String {

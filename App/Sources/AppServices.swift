@@ -29,6 +29,7 @@ final class AppServices {
     let importer: PlaylistImporter
     let care: CareStore
     let discoveryPlays: DiscoveryPlays
+    let mixSettings: MixSettings
     let recorder: ListenRecorder
     let transfers: TransferStore
     let inbox: Inbox
@@ -78,6 +79,7 @@ final class AppServices {
         library = LibraryStore(choices: choices) { session.core }
         artwork = ArtworkStore { session.core }
         discoveryPlays = DiscoveryPlays { session.core }
+        mixSettings = MixSettings(connection: connection) { session.core }
         let transfers = TransferStore { session.core }
         self.transfers = transfers
         let inbox = Inbox(connection: connection) { session.core }
@@ -210,7 +212,7 @@ final class AppServices {
         }
         player.isDownloaded = { downloads.songIDs.contains($0) }
         follow({ connection.isOnline }) { isOnline in if isOnline { sync.syncSoon() } }
-        session.beforeClosing = { [weak self, radio, keeper, edits, deleting, recorder, playlists, importer, care, library, endless, moods] in
+        session.beforeClosing = { [weak self, radio, keeper, edits, deleting, recorder, playlists, importer, care, library, endless, moods, mixSettings] in
             cast.close()
             remote.close()
             await devices.close()
@@ -231,6 +233,7 @@ final class AppServices {
             direct.close()
             radio?.close()
             moods.close()
+            mixSettings.close()
             self?.openedSong = nil
             // The last changes can still go out, and the next account must be able to sign in.
             if connection.settings.isOfflineOnly { sync.setOfflineOnly(false) }
