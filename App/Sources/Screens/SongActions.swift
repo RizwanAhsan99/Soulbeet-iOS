@@ -106,7 +106,9 @@ func starCount(_ stars: Int) -> String { stars == 1 ? "1 star" : "\(stars) stars
 
 extension View {
     /// Asks before a change that the user may not expect. Only the screen in front can show it.
-    func editQuestions(isInFront: Bool = true) -> some View { modifier(EditQuestions(isInFront: isInFront)) }
+    func editQuestions(isInFront: Bool = true) -> some View {
+        modifier(EditQuestions(isInFront: isInFront)).modifier(DeleteQuestion(isInFront: isInFront))
+    }
 }
 
 private struct EditQuestions: ViewModifier {
@@ -141,6 +143,25 @@ private struct EditQuestions: ViewModifier {
         case .oneStar(let song, _): "Rate “\(song.title)” One Star?"
         case .keepsSong(let song): "Favorite “\(song.title)”?"
         case nil: ""
+        }
+    }
+}
+
+private struct DeleteQuestion: ViewModifier {
+    let isInFront: Bool
+    @Environment(AppServices.self) private var services
+
+    func body(content: Content) -> some View {
+        let deleting = services.deleting
+        content.question(
+            deleting.question.map { deleteTexts($0).title } ?? "",
+            isPresented: Binding { isInFront && deleting.question != nil } set: { _ in }, presenting: deleting.question
+        ) { question in
+            // Every way out is one of these buttons.
+            Button("Cancel", role: .cancel) { deleting.answer(false) }
+            Button(deleteTexts(question).button, role: .destructive) { deleting.answer(true) }
+        } message: { question in
+            Text(deleteTexts(question).message)
         }
     }
 }

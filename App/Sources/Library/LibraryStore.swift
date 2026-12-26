@@ -11,6 +11,8 @@ final class LibraryStore {
     private(set) var version = 0
     /// Songs that are about to be dropped. They are left out of every list.
     var hidden: Set<String> = [] { didSet { if hidden != oldValue { changed() } } }
+    /// Albums of which every song is about to be deleted, or is gone.
+    var hiddenAlbums: Set<String> = [] { didSet { if hiddenAlbums != oldValue { changed() } } }
     /// They stay in the copy on this phone until the next sync.
     var deletedPlaylists: Set<String> = [] { didSet { if deletedPlaylists != oldValue { changed() } } }
     private let choices: ListChoices
@@ -23,8 +25,11 @@ final class LibraryStore {
 
     func changed() { version += 1 }
     private func shown(_ songs: [FfiTrack]) -> [FfiTrack] { hidden.isEmpty ? songs : songs.filter { !hidden.contains($0.id) } }
+    private func shown(_ albums: [FfiAlbum]) -> [FfiAlbum] {
+        hiddenAlbums.isEmpty ? albums : albums.filter { !hiddenAlbums.contains($0.id) }
+    }
 
-    func albums() async throws -> [FfiAlbum] { try await core()?.listAlbums(artistId: nil) ?? [] }
+    func albums() async throws -> [FfiAlbum] { shown(try await core()?.listAlbums(artistId: nil) ?? []) }
     func stats() async throws -> FfiLibraryInsights { try await core()?.libraryInsights() ?? .empty }
     func artists() async throws -> [FfiArtist] { try await core()?.listArtists() ?? [] }
     /// Those without a cover, such as mixes, get the one of their first song.
@@ -61,7 +66,7 @@ final class LibraryStore {
     }
 
     func album(id: String) async throws -> (album: FfiAlbum, songs: [FfiTrack])? {
-        guard let core = core(), let album = try await core.getAlbum(albumId: id) else { return nil }
+        guard !hiddenAlbums.contains(id), let core = core(), let album = try await core.getAlbum(albumId: id) else { return nil }
         return (album, shown(try await core.listTracksByAlbum(albumId: id)))
     }
 
@@ -73,7 +78,7 @@ final class LibraryStore {
             artist = try await core.getArtist(artistId: owner)
         }
         guard let artist else { return nil }
-        return (artist, try await core.listAlbums(artistId: artist.id))
+        return (artist, shown(try await core.listAlbums(artistId: artist.id)))
     }
 
     func playlist(id: String) async throws -> (playlist: FfiPlaylist?, songs: [FfiTrack]) {
@@ -101,11 +106,11 @@ final class LibraryStore {
 
     func home() async throws -> HomeContent {
         guard let core = core() else { return HomeContent() }
-        let albums = try await core.listAlbums(artistId: nil)
+        let albums = try await albums()
         // The dates are written so that their text sorts by time. Without one, an album comes last.
         let newest = albums.sorted { ($0.createdAt ?? "") > ($1.createdAt ?? "") }
         return HomeContent(
-            tiles: Array(try await core.resumeTiles().prefix(6)), albums: Array(newest.prefix(12)),
+            tiles: Array(try await core.resumeTiles().filter { $0.playlist || !hiddenAlbums.contains($0.collectionId) }.prefix(6)), albums: Array(newest.prefix(12)),
             mixes: MixSections(try await playlists()))
     }
 
@@ -148,7 +153,7 @@ final class LibraryStore {
         var songIDs: [String] = []
         for target in targets {
             switch target {
-            case .album(let id): if let album = try await core.getAlbum(albumId: id) { kept.albums.append(album) }
+            case .album(let id): if let album = try await core.getAlbum(albumId: id) { kept.albums += shown([album]) }
             case .playlist(let id): kept.playlists += playlists.filter { $0.id == id }
             case .track(let id): songIDs.append(id)
             default: break
@@ -170,6 +175,7 @@ final class LibraryStore {
         guard !text.isEmpty, let core = core() else { return .empty(text) }
         var found = try await core.searchLocal(query: text, limit: 50)
         found.localTracks = shown(found.localTracks)
+        found.localAlbums = shown(found.localAlbums)
         return found
     }
 

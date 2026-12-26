@@ -149,6 +149,7 @@ struct SongMenu: View {
         } else if !services.downloads.songIDs.contains(song.id) {
             Button("Download", systemImage: "arrow.down.circle") { services.download(target) }
         }
+        if services.offersDelete(of: song) { DeleteButton { services.deleting.ask(song) } }
     }
 }
 
@@ -165,6 +166,13 @@ struct DiscoveryLabel: View {
             }
         }
     }
+}
+
+/// Only looks at first, and asks before anything is deleted.
+struct DeleteButton: View {
+    let ask: () -> Void
+
+    var body: some View { Button("Delete from Library", systemImage: "trash", role: .destructive, action: ask) }
 }
 
 struct StartRadioButton: View {

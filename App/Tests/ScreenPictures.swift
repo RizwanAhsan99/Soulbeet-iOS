@@ -776,6 +776,41 @@ struct SheetPictures {
         try await page("none", NavigationStack { PlaylistsList().pageTop("Playlists") })
     }
 
+    /// The questions before a file is deleted, and Undo after it.
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func deleting(look: Look, size: DynamicTypeSize) async throws {
+        let stage = try await Stage(
+            look: look,
+            pages: [
+                "/api/curation/album-guard-preview/album0": DeletingTests.album(free: 8, shared: 2),
+                "/api/curation/guard-preview/s1": DeletingTests.shared,
+            ])
+        let song = try #require(stage.core.answers.songs.first { $0.id == "s1" })
+        let album = try #require(stage.core.answers.albums.first)
+        let deleting = stage.services.deleting
+        func question() async throws {
+            for _ in 0..<100 where deleting.question == nil { try await Task.sleep(for: .milliseconds(20)) }
+            #expect(deleting.question != nil)
+        }
+        func page(_ name: String) async throws {
+            let page = NavigationStack { AlbumScreen(id: album.id) }.overlay(alignment: .bottom) { NoticeView() }.editQuestions()
+            try await stage.show(page, size: size, most: 8)
+            #expect(try stage.overflow().width <= 0.5, "\(name)")
+            try stage.save("deleting-\(name)-\(look)-\(size)")
+        }
+        deleting.ask(album)
+        try await question()
+        try await page("album")
+        deleting.answer(true)
+        try await page("undo")
+        #expect(deleting.leaving != nil)
+        deleting.undo()
+        deleting.ask(song)
+        try await question()
+        try await page("hide")
+        deleting.answer(false)
+    }
+
     /// Choosing a playlist for songs, and one with songs that can be taken out.
     @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
     func playlistSongs(look: Look, size: DynamicTypeSize) async throws {

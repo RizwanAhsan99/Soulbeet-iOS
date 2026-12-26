@@ -117,6 +117,11 @@ struct MainScreen: View {
                 AccessibilityNotification.Announcement(droppedText(song) + " Undo is possible for 5 seconds.").post()
             }
         }
+        .onChange(of: services.deleting.leaving) {
+            if let leaving = services.deleting.leaving {
+                AccessibilityNotification.Announcement(leavingText(leaving) + " Undo is possible for 5 seconds.").post()
+            }
+        }
         .editQuestions(isInFront: !isShowingPlayer)
         .playlistForms(isInFront: !isShowingPlayer) { navigator.open($0) }
         .songDetails(isInFront: !isShowingPlayer)

@@ -293,7 +293,9 @@ private struct ListLength: View {
 
 extension View {
     /// In the bar at the top.
-    fileprivate func queueMenu(_ songs: [FfiTrack], name: String, sorted list: SortedList? = nil, of playlist: FfiPlaylist? = nil) -> some View {
+    fileprivate func queueMenu(
+        _ songs: [FfiTrack], name: String, sorted list: SortedList? = nil, of playlist: FfiPlaylist? = nil, delete: (() -> Void)? = nil
+    ) -> some View {
         pageActions {
             ActionMenu("More", systemImage: "ellipsis") {
                 if !songs.isEmpty {
@@ -302,6 +304,7 @@ extension View {
                     if let list { SortOptions(list: list) }
                 }
                 PlaylistActions(playlist: playlist)
+                if let delete { DeleteButton(ask: delete) }
             }
         }
     }
@@ -360,7 +363,9 @@ struct AlbumScreen: View {
                         }
                     }
                 }
-                .queueMenu(found.songs, name: found.album.name)
+                .queueMenu(
+                    found.songs, name: found.album.name,
+                    delete: services.deleting.isPossible ? { services.deleting.ask(found.album) } : nil)
             }
         }
         .pageTop("")

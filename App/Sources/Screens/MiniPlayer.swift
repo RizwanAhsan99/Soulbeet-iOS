@@ -122,7 +122,9 @@ struct NoticeView: View {
     var body: some View {
         ZStack {
             // Undo is there for a short time only, so it comes first.
-            if let song = services.edits.dropped {
+            if let leaving = services.deleting.leaving {
+                undoable(leavingText(leaving)) { services.deleting.undo() }
+            } else if let song = services.edits.dropped {
                 undoable(droppedText(song)) { services.edits.undoDrop() }
             } else if let count = services.player.cleared {
                 undoable(clearedText(count)) { services.player.undoClear() }
@@ -131,6 +133,7 @@ struct NoticeView: View {
             }
         }
         .animation(.default, value: services.player.notice)
+        .animation(.default, value: services.deleting.leaving)
         .animation(.default, value: services.edits.dropped?.id)
         .animation(.default, value: services.player.cleared)
     }

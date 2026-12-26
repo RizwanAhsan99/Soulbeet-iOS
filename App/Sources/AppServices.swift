@@ -23,6 +23,7 @@ final class AppServices {
     var openedSong: OpenedSong?
     private let soundDetails: SoundDetailsFinder
     let edits: EditService
+    let deleting: Deleting
     let playlists: PlaylistEditor
     let importer: PlaylistImporter
     let care: CareStore
@@ -104,6 +105,9 @@ final class AppServices {
         }
         edits = EditService(library: library, tell: { [player] in player.tell($0) }) { session.core }
         let writer = ServerWriter(session: session, connection: connection)
+        deleting = Deleting(
+            server: DeleteServer(reader: reader, writer: writer), library: library, edits: edits, connection: connection,
+            tell: { [player] in player.tell($0) }, sync: { await sync.syncNow() })
         care = CareStore(server: CareServer(reader: reader, writer: writer))
         let playlistServer = PlaylistServer(writer: writer)
         importer = PlaylistImporter(
@@ -193,6 +197,7 @@ final class AppServices {
             await sync.syncNow()
             await catalog.refreshOwned()
         }
+        deleting.onDeleted = { [weak self] in self?.deleted($0, $1) }
         edits.onDropped = { [player] id in
             player.forget(id)
             remote.forget(id)
@@ -200,7 +205,7 @@ final class AppServices {
         }
         player.isDownloaded = { downloads.songIDs.contains($0) }
         follow({ connection.isOnline }) { isOnline in if isOnline { sync.syncSoon() } }
-        session.beforeClosing = { [weak self, radio, keeper, edits, recorder, playlists, importer, care, library, endless] in
+        session.beforeClosing = { [weak self, radio, keeper, edits, deleting, recorder, playlists, importer, care, library, endless] in
             cast.close()
             remote.close()
             await devices.close()
@@ -224,6 +229,7 @@ final class AppServices {
             // The last changes can still go out, and the next account must be able to sign in.
             if connection.settings.isOfflineOnly { sync.setOfflineOnly(false) }
             await edits.close()
+            await deleting.close()
             downloads.stop()
             await keeper.close()
             // Only now, so that the saved queue keeps its songs.
@@ -279,7 +285,18 @@ final class AppServices {
 
     /// The server only knows the files of its own library, and a new song is still outside of it.
     func offersDetails(of song: FfiTrack) -> Bool { edits.pick(for: song) == nil && !remote.isUnknown(song.id) }
+    func offersDelete(of song: FfiTrack) -> Bool { deleting.isPossible && deleting.isOffered(for: song) && !remote.isUnknown(song.id) }
     func openDetails(of song: FfiTrack) { openedSong = OpenedSong(id: song.id) }
+
+    private func deleted(_ target: Deleting.Target, _ songIDs: [String]) {
+        for id in songIDs {
+            player.forget(id)
+            remote.forget(id)
+        }
+        var pins = songIDs.map { FfiPinTarget.track(id: $0) }
+        if case .album(let album) = target, library.hiddenAlbums.contains(album.id) { pins.append(.album(id: album.id)) }
+        for pin in pins where downloads.collections[pin] != nil { removeDownload(pin) }
+    }
 
     func startRadio(from song: FfiTrack) { radio?.start(from: .song(song)) }
     func startRadio(from artist: FfiArtist) { radio?.start(from: .artist(artist.name)) }
@@ -403,6 +420,7 @@ final class AppServices {
         keeper.save()
         Task { await recorder.flush() }
         Task { await edits.sendDrop() }
+        Task { await deleting.send() }
     }
 
     /// Call when a library was opened.
