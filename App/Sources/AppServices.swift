@@ -27,6 +27,7 @@ final class AppServices {
     let deleting: Deleting
     let playlists: PlaylistEditor
     let importer: PlaylistImporter
+    let imports: ImportActions
     let care: CareStore
     let discoveryPlays: DiscoveryPlays
     let mixSettings: MixSettings
@@ -113,6 +114,7 @@ final class AppServices {
         deleting = Deleting(
             server: DeleteServer(reader: reader, writer: writer), library: library, edits: edits, connection: connection,
             tell: { [player] in player.tell($0) }, sync: { await sync.syncNow() })
+        imports = ImportActions(server: ImportServer(reader: reader, writer: writer), activity: activity)
         care = CareStore(server: CareServer(reader: reader, writer: writer))
         let playlistServer = PlaylistServer(writer: writer)
         importer = PlaylistImporter(
@@ -214,7 +216,7 @@ final class AppServices {
         }
         player.isDownloaded = { downloads.songIDs.contains($0) }
         follow({ connection.isOnline }) { isOnline in if isOnline { sync.syncSoon() } }
-        session.beforeClosing = { [weak self, radio, keeper, edits, deleting, recorder, playlists, importer, care, library, endless, moods, mixSettings] in
+        session.beforeClosing = { [weak self, radio, keeper, edits, deleting, recorder, playlists, importer, imports, care, library, endless, moods, mixSettings] in
             cast.close()
             remote.close()
             await devices.close()
@@ -226,6 +228,7 @@ final class AppServices {
             lyrics.close()
             playlists.close()
             importer.close()
+            imports.close()
             care.close()
             library.deletedPlaylists = []
             soundDetails.close()

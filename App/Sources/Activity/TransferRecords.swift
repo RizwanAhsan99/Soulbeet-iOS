@@ -41,16 +41,6 @@ struct TransferRecords {
     private struct Record: Decodable {
         let state: String
         let continuedBy: String?
-        let failure: Failure?
-    }
-
-    private struct Failure: Codable {
-        let code, stage, message, retry: String
-
-        /// The core knows the problem by the server's code, but only reads it from a refusal.
-        var problem: FfiTransferProblem? {
-            guard let body = try? JSONEncoder().encode(["data": ["ServerError": ["details": self]]]) else { return nil }
-            return downloadRefusal(body: String(decoding: body, as: UTF8.self))?.problem
-        }
+        let failure: ServerFailure?
     }
 }

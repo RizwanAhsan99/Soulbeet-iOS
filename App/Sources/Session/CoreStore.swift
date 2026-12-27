@@ -126,6 +126,8 @@ protocol SessionCore: AnyObject, Sendable {
     func waitingSources(jobId: String) async throws -> FfiPickFound?
     func dismissWaiting(jobId: String) async throws
     func fetchImportChoices(item: String) async throws -> FfiMatchChoices
+    /// What the server recorded about a download.
+    func jobDiagnosis(jobId: String) async throws -> FfiDiagnosis
     func resolveImportChoice(item: String, choice: FfiImportChoice, job: String?) async throws
 
     func listDiscoveryTriage(pendingOnly: Bool) async throws -> [FfiDiscoveryTrack]

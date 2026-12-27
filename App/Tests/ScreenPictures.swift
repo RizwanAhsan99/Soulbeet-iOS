@@ -896,6 +896,50 @@ struct SheetPictures {
         try await page("songs", NavigationStack { PlaylistScreen(id: "Road Trip", name: "Road Trip") })
     }
 
+    /// The page with all imports, one of them, a song's details, and a new one.
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func imports(look: Look, size: DynamicTypeSize) async throws {
+        typealias Example = ImportExamples
+        let songs = Example.detail(
+            [
+                Example.item("a", "failed", "01 Kestrel.flac", failure: Example.failure("import_target_unwritable", "import", "Permission denied")),
+                Example.item("b", "needs_decision", "02 Echo.flac"),
+            ], mode: "tag_in_place")
+        let stage = try await Stage(
+            look: look,
+            pages: [
+                "/api/library-import/batches": "[\(Example.batch(mode: "tag_in_place")),\(Example.batch("i2", status: "running", failed: 0, open: 0))]",
+                "/api/playlists/import/jobs": Example.jobs, "/api/library-import/batches/i1": songs, "/api/library-import/scan": Example.scan,
+            ]
+        ) {
+            $0.diagnoses["j3"] = FfiDiagnosis(
+                failure: .init(stage: .sourceSearch, code: "x", said: "No results", advice: .otherQuery, action: nil, actionPlace: nil),
+                attempts: [.init(attempt: 1, source: "peer", service: "Soulseek", seconds: 4, outcome: "failed", said: "Timed out")],
+                search: .init(query: "Static Harbor Echo", responses: 3, files: 12, locked: 0, belowFloor: 0, notAudio: 0, rejected: [], closest: []),
+                timeline: [])
+        }
+        func page(_ name: String, _ view: some View) async throws {
+            try await stage.show(view, size: size, most: 12)
+            #expect(try stage.overflow().width <= 0.5, "\(name)")
+            try stage.save("imports-\(name)-\(look)-\(size)")
+        }
+        let services = stage.services
+        await services.activity.load(.imports)
+        try await page("list", NavigationStack { ImportsList().pageTop("Activity", .first) })
+        let rows = try #require(services.activity.imports.rows)
+        await services.imports.loadSongs(of: rows[0])
+        try await page("one", ImportScreen(opened: rows[0]))
+        try await page("running", ImportScreen(opened: rows[1]))
+        try await page("details", PlaylistSongScreen(song: try #require(services.activity.playlistSongs?.first { $0.id == "j3" })))
+        let new = services.imports.newImport(userID: "u1")
+        await new.scan()
+        new.mode = .tagAndOrganize
+        try await page("new", NewImportScreen(new: new))
+        let other = services.imports.newImport(userID: "u1")
+        other.usesOtherFolder = true
+        try await page("other", NewImportScreen(new: other))
+    }
+
     /// Every step of an import.
     @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
     func playlistImport(look: Look, size: DynamicTypeSize) async throws {
