@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Writes the source that SideStore, LiveContainer and other signing apps read: every release with its app file.
 
-usage: scripts/make-source.py <app file> <tag> <notes file> > apps.json
+usage: scripts/make-source.py <app file> <tag> <notes file> [--beta] > apps.json
+Betas are only in the source made with --beta. It has the finished versions too, so testers get those as well.
 Run it before publishing <tag>, with the whole history and GitHub's gh. The releases before come from GitHub.
 """
 import datetime
@@ -44,13 +45,18 @@ def entry(version, build, minimum, date, url, size, sha256, notes):
 
 
 def setting(project, name):
-    return re.search(rf'^ *{name}: "?([0-9.]+)', project, re.MULTILINE).group(1)
+    return re.search(rf'^ *{name}: "?([0-9.]+(?:-b[0-9]+)?)', project, re.MULTILINE).group(1)
 
 
-def earlier(tag):
+def is_beta(tag):
+    return "-b" in tag
+
+
+def earlier(tag, betas):
     """The published releases other than this one, the newest first."""
     lines = output("gh", "api", "--paginate", f"repos/{REPO}/releases?per_page=100", "--jq", ".[]").splitlines()
-    releases = [release for release in map(json.loads, lines) if not release["draft"] and release["tag_name"] != tag]
+    releases = [release for release in map(json.loads, lines) if not release["draft"]
+                and release["tag_name"] != tag and (betas or not is_beta(release["tag_name"]))]
     for release in sorted(releases, key=lambda release: release["published_at"], reverse=True):
         for asset in release["assets"]:
             if asset["name"].endswith(".ipa"):
@@ -61,7 +67,9 @@ def earlier(tag):
                     asset["digest"].removeprefix("sha256:"), release["body"] or "")
 
 
-def main(ipa, tag, notes):
+def main(ipa, tag, notes, betas):
+    if is_beta(tag) and not betas:
+        sys.exit(f"{tag} is a beta. Add --beta.")
     with zipfile.ZipFile(ipa) as file:
         [plist] = [name for name in file.namelist() if re.fullmatch(r"Payload/[^/]+\.app/Info\.plist", name)]
         info = plistlib.loads(file.read(plist))
@@ -72,7 +80,7 @@ def main(ipa, tag, notes):
     versions = [entry(
         info["CFBundleShortVersionString"], info["CFBundleVersion"], info["MinimumOSVersion"], now,
         f"{SITE}/releases/download/{tag}/{ipa.name}", len(data), hashlib.sha256(data).hexdigest(), notes.read_text(),
-    ), *earlier(tag)]
+    ), *earlier(tag, betas)]
     newest = versions[0]
     app = {
         "name": info["CFBundleDisplayName"],
@@ -97,9 +105,9 @@ def main(ipa, tag, notes):
         "size": newest["size"],
     }
     source = {
-        "name": "Soulbeet",
-        "identifier": info["CFBundleIdentifier"] + ".source",
-        "subtitle": SUBTITLE,
+        "name": "Soulbeet Beta" if betas else "Soulbeet",
+        "identifier": info["CFBundleIdentifier"] + (".source.beta" if betas else ".source"),
+        "subtitle": "New versions of Soulbeet, before they are finished." if betas else SUBTITLE,
         "iconURL": ICON,
         "website": SITE,
         "tintColor": TINT,
@@ -111,6 +119,7 @@ def main(ipa, tag, notes):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4:
-        sys.exit("usage: scripts/make-source.py <app file> <tag> <notes file> > apps.json")
-    main(pathlib.Path(sys.argv[1]), sys.argv[2], pathlib.Path(sys.argv[3]))
+    files = [argument for argument in sys.argv[1:] if argument != "--beta"]
+    if len(files) != 3:
+        sys.exit("usage: scripts/make-source.py <app file> <tag> <notes file> [--beta] > apps.json")
+    main(pathlib.Path(files[0]), files[1], pathlib.Path(files[2]), "--beta" in sys.argv)

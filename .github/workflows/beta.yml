@@ -1,0 +1,138 @@
+# A new beta version on the branch beta becomes a pre-release. The tests run on a Mac before the version is raised.
+name: iOS Beta
+
+on:
+  push:
+    branches: [beta]
+    # The version is in here, so other changes start nothing.
+    paths: [App/project.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: beta-release
+  cancel-in-progress: false
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+
+jobs:
+  core:
+    name: Build core
+    runs-on: xcode-27
+    timeout-minutes: 60
+    outputs:
+      key: ${{ steps.core.outputs.cache-primary-key }}
+      tag: ${{ steps.version.outputs.tag }}
+      build: ${{ steps.version.outputs.build }}
+      is-beta: ${{ steps.version.outputs.is-beta }}
+      is-new: ${{ steps.version.outputs.is-new }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+          persist-credentials: false
+
+      - name: Read the version
+        id: version
+        shell: bash # stops when the script fails, not only tee
+        run: scripts/read-version.sh | tee -a "$GITHUB_OUTPUT"
+
+      # The script names Soulbeet's commit, so a new one gets a new core.
+      - name: Look for the finished core
+        id: core
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            SoulbeetCore/client_coreFFI.xcframework
+            SoulbeetCore/Sources/SoulbeetCore/Generated
+          key: core-xcode-27.3-${{ hashFiles('scripts/build-core.sh') }}
+          lookup-only: true
+
+      - name: Build Soulbeet's core
+        if: steps.version.outputs.is-new == 'true' && steps.core.outputs.cache-hit != 'true'
+        run: |
+          rustup toolchain install 1.91 --profile minimal --target aarch64-apple-ios,aarch64-apple-ios-sim
+          scripts/build-core.sh
+
+      - name: Keep the core
+        if: steps.version.outputs.is-new == 'true' && steps.core.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            SoulbeetCore/client_coreFFI.xcframework
+            SoulbeetCore/Sources/SoulbeetCore/Generated
+          key: ${{ steps.core.outputs.cache-primary-key }}
+
+  app:
+    name: Build app
+    needs: core
+    if: needs.core.outputs.is-new == 'true' && needs.core.outputs.is-beta == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+          persist-credentials: false
+
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            SoulbeetCore/client_coreFFI.xcframework
+            SoulbeetCore/Sources/SoulbeetCore/Generated
+          key: ${{ needs.core.outputs.key }}
+          fail-on-cache-miss: true
+
+      - name: Install XcodeGen
+        run: brew install --quiet xcodegen
+
+      - name: Build the app file
+        env:
+          TAG: ${{ needs.core.outputs.tag }}
+          BUILD: ${{ needs.core.outputs.build }}
+        run: |
+          scripts/build-ipa.sh "$BUILD"
+          mkdir release
+          mv "build/Soulbeet-${TAG#v}-$BUILD.ipa" "release/soulbeet-$TAG.ipa"
+          cd release
+          shasum -a 256 *.ipa | tee SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: release/
+          if-no-files-found: error
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: logs-app
+          path: build/*.log
+          retention-days: 7
+
+  release:
+    name: Publish release
+    needs: [core, app]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: release
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.core.outputs.tag }}
+        run: scripts/publish.sh "$TAG" "$GITHUB_SHA"

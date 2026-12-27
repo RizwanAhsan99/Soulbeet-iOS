@@ -1,5 +1,6 @@
 #!/bin/bash
 # Writes the text of a release: every change since the release before, and a link to compare both.
+# A beta counts from the beta before, a finished version from the finished version before.
 # usage: scripts/release-notes.sh <tag> <commit>, with the whole history and GitHub's gh
 set -euo pipefail
 [ $# = 2 ] || { echo "usage: scripts/release-notes.sh <tag> <commit>" >&2; exit 2; }
@@ -7,7 +8,9 @@ tag="$1" commit="$(git rev-parse --verify "$2^{commit}")"
 repo="${GITHUB_REPOSITORY:-RizwanAhsan99/Soulbeet-iOS}"
 site="https://github.com/$repo"
 
-if ! previous="$(git describe --tags --abbrev=0 --match 'v*' --exclude "$tag" "$commit" 2>/dev/null)"; then
+skip=(--exclude "$tag")
+[[ "$tag" == *-b* ]] || skip+=(--exclude 'v*-b*')
+if ! previous="$(git describe --tags --abbrev=0 --match 'v*' "${skip[@]}" "$commit" 2>/dev/null)"; then
     echo "**Full Changelog**: $site/commits/$tag"
     exit
 fi
