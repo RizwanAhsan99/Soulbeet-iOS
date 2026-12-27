@@ -2,7 +2,8 @@
 """Writes the source that SideStore, LiveContainer and other signing apps read: every release with its app file.
 
 usage: scripts/make-source.py <app file> <tag> <notes file> [--beta] > apps.json
-Betas are only in the source made with --beta. It has the finished versions too, so testers get those as well.
+Betas are only in the source made with --beta. It starts with the first beta and has the finished versions since then,
+so testers get those as well.
 Run it before publishing <tag>, with the whole history and GitHub's gh. The releases before come from GitHub.
 """
 import datetime
@@ -57,7 +58,11 @@ def earlier(tag, betas):
     lines = output("gh", "api", "--paginate", f"repos/{REPO}/releases?per_page=100", "--jq", ".[]").splitlines()
     releases = [release for release in map(json.loads, lines) if not release["draft"]
                 and release["tag_name"] != tag and (betas or not is_beta(release["tag_name"]))]
-    for release in sorted(releases, key=lambda release: release["published_at"], reverse=True):
+    releases.sort(key=lambda release: release["published_at"], reverse=True)
+    if betas:
+        while releases and not is_beta(releases[-1]["tag_name"]):
+            releases.pop()
+    for release in releases:
         for asset in release["assets"]:
             if asset["name"].endswith(".ipa"):
                 project = output("git", "show", f"{release['tag_name']}:App/project.yml")
