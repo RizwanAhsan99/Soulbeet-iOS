@@ -10,7 +10,9 @@ struct SavedPlaylist: Decodable, Equatable, Sendable {
 protocol PlaylistAsking {
     func create(name: String, comment: String, isPublic: Bool, songIDs: [String]) async throws -> SavedPlaylist
     /// Nil leaves something as it is.
-    func update(id: String, name: String?, comment: String?) async throws
+    func update(id: String, name: String?, comment: String?, isPublic: Bool?) async throws
+    /// Whether other listeners see it.
+    func isPublic(id: String) async throws -> Bool
     func delete(id: String) async throws
     /// At the end. At most 1000.
     func add(songIDs: [String], to id: String) async throws
@@ -20,6 +22,7 @@ protocol PlaylistAsking {
 
 struct PlaylistServer: PlaylistAsking {
     let writer: ServerWriter
+    private var reader: ServerReader { ServerReader(session: writer.session, connection: writer.connection) }
 
     func create(name: String, comment: String, isPublic: Bool, songIDs: [String]) async throws -> SavedPlaylist {
         struct Fields: Encodable {
@@ -33,12 +36,42 @@ struct PlaylistServer: PlaylistAsking {
             Fields(name: name, comment: comment.unlessBlank, public: isPublic, song_ids: songIDs))
     }
 
-    func update(id: String, name: String?, comment: String?) async throws {
+    func update(id: String, name: String?, comment: String?, isPublic: Bool?) async throws {
         struct Fields: Encodable {
             let playlist_id: String
             let name, comment: String?
+            let `public`: Bool?
         }
-        _ = try await writer.post(SavedPlaylist.self, "api/playlists/update", Fields(playlist_id: id, name: name, comment: comment))
+        _ = try await writer.post(
+            SavedPlaylist.self, "api/playlists/update",
+            Fields(playlist_id: id, name: name, comment: comment, public: isPublic))
+    }
+
+    /// The core does not tell, and Soulbeet itself does not either. The music server behind it does.
+    func isPublic(id: String) async throws -> Bool {
+        struct Start: Decodable {
+            struct Access: Decodable { let username, subsonicSalt, subsonicToken, apiVersion, clientName: String }
+            let navidrome: Access?
+        }
+        struct Answer: Decodable {
+            struct Content: Decodable { let playlists: Playlists? }
+            struct Playlists: Decodable { let playlist: [Playlist]? }
+            struct Playlist: Decodable {
+                let id: String
+                let `public`: Bool?
+            }
+            let content: Content
+            enum CodingKeys: String, CodingKey { case content = "subsonic-response" }
+        }
+        guard let access = try await reader.read(Start.self, "api/client/bootstrap").navidrome else { throw SignInError.noMusicServer }
+        let answer = try await reader.read(
+            Answer.self, "api/navidrome-proxy/rest/getPlaylists",
+            [
+                "u": access.username, "s": access.subsonicSalt, "t": access.subsonicToken, "v": access.apiVersion,
+                "c": access.clientName, "f": "json",
+            ])
+        guard let playlist = answer.content.playlists?.playlist?.first(where: { $0.id == id }) else { throw SignInError.notOffered }
+        return playlist.public ?? false
     }
 
     func delete(id: String) async throws {

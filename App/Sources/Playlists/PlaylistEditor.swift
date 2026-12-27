@@ -92,13 +92,17 @@ final class PlaylistEditor {
 
     // MARK: The playlist itself
 
-    func change(_ playlist: FfiPlaylist, name: String, comment: String) async -> Bool {
+    /// Nil when nobody could tell.
+    func isPublic(_ playlist: FfiPlaylist) async -> Bool? { try? await server.isPublic(id: playlist.id) }
+
+    /// `isPublic` is nil when it stays as it is.
+    func change(_ playlist: FfiPlaylist, name: String, comment: String, isPublic: Bool? = nil) async -> Bool {
         guard isUsable(name: name), isUsable(comment: comment), let name = name.unlessBlank else { return false }
         let comment = comment.unlessBlank ?? ""
         let newName = name == playlist.name ? nil : name
         let newComment = comment == (playlist.comment?.unlessBlank ?? "") ? nil : comment
-        guard newName != nil || newComment != nil else { return true }
-        return await send { try await $0.update(id: playlist.id, name: newName, comment: newComment) } != nil
+        guard newName != nil || newComment != nil || isPublic != nil else { return true }
+        return await send { try await $0.update(id: playlist.id, name: newName, comment: newComment, isPublic: isPublic) } != nil
     }
 
     func delete(_ playlist: FfiPlaylist) async -> Bool {

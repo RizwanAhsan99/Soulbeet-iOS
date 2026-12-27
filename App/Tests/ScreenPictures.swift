@@ -789,7 +789,10 @@ struct SheetPictures {
     /// Without playlists, the forms, and a new playlist without songs.
     @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
     func playlists(look: Look, size: DynamicTypeSize) async throws {
-        let stage = try await Stage(look: look) {
+        let access = #"{"navidrome":{"username":"alice","subsonic_salt":"a","subsonic_token":"b","api_version":"1","client_name":"c"}}"#
+        let known = #"{"subsonic-response":{"playlists":{"playlist":[{"id":"Late Drive","public":true}]}}}"#
+        let pages = ["/api/client/bootstrap": access, "/api/navidrome-proxy/rest/getPlaylists": known]
+        let stage = try await Stage(look: look, pages: pages) {
             $0.playlists = [.own("Late Drive", songs: 0)]
             $0.members[.playlist(id: "Late Drive")] = []
         }
@@ -803,6 +806,7 @@ struct SheetPictures {
         try await page("no-songs", NavigationStack { PlaylistScreen(id: playlist.id, name: playlist.name) })
         try await page("create", PlaylistDetails(playlist: nil) { _ in })
         try await page("change", PlaylistDetails(playlist: playlist) { _ in })
+        #expect(await stage.services.playlists.isPublic(playlist) == true)
         stage.core.answers.playlists = []
         try await page("none", NavigationStack { PlaylistsList().pageTop("Playlists") })
     }

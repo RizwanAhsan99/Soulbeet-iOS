@@ -20,8 +20,12 @@ private final class FakePlaylists: PlaylistAsking {
         try await ask("create \(name)|\(comment)|\(isPublic)|\(songIDs.joined(separator: ","))")
         return SavedPlaylist(id: "new", name: name, songCount: songIDs.count)
     }
-    func update(id: String, name: String?, comment: String?) async throws {
-        try await ask("update \(id) \(name ?? "nil")|\(comment ?? "nil")")
+    func update(id: String, name: String?, comment: String?, isPublic: Bool?) async throws {
+        try await ask("update \(id) \(name ?? "nil")|\(comment ?? "nil")\(isPublic.map { "|\($0)" } ?? "")")
+    }
+    func isPublic(id: String) async throws -> Bool {
+        try await ask("public \(id)")
+        return true
     }
     func delete(id: String) async throws { try await ask("delete \(id)") }
     func add(songIDs: [String], to id: String) async throws { try await ask("add \(songIDs.count) \(songIDs[0]) to \(id)") }
@@ -108,6 +112,16 @@ struct PlaylistEditorTests {
         #expect(await editor.change(playlist, name: "Early Drive", comment: "Old"))
         #expect(await editor.change(playlist, name: "Late Drive", comment: ""))
         #expect(server.asked == ["update Late Drive Early Drive|nil", "update Late Drive nil|"])
+    }
+
+    @Test func aPlaylistBecomesPublicAfterwards() async {
+        var syncs = 0
+        let editor = editor { syncs += 1 }
+        #expect(await editor.isPublic(Self.playlist()) == true)
+        #expect(await editor.change(Self.playlist(), name: "Late Drive", comment: "", isPublic: false))
+        #expect(server.asked == ["public Late Drive", "update Late Drive nil|nil|false"] && syncs == 1)
+        server.error = URLError(.notConnectedToInternet)
+        #expect(await editor.isPublic(Self.playlist()) == nil && editor.failure == nil)
     }
 
     @Test func aDeletedPlaylistIsGoneAtOnce() async {
