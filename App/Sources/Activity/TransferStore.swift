@@ -3,6 +3,7 @@ import Observation
 import SoulbeetCore
 
 /// What the server downloads into the library. The core keeps the list up to date over the live connection.
+/// Of what is over, only `memory` knows after a restart.
 @MainActor
 @Observable
 final class TransferStore {
@@ -13,9 +14,22 @@ final class TransferStore {
     /// Counts the lists, so that a late answer does not replace a newer one.
     @ObservationIgnored private var lists = 0
 
+    /// The complete list of the connection that the others were last asked for after.
+    @ObservationIgnored private var askedAfter: UInt32?
+    @ObservationIgnored private var asking: Task<Void, Never>?
+
+    private let memory: TransferMemory
+    private let end: @MainActor (String) async throws -> TransferEnd
     private let core: () -> (any SessionCore)?
 
-    init(core: @escaping () -> (any SessionCore)?) { self.core = core }
+    init(
+        memory: TransferMemory = TransferMemory(), end: @escaping @MainActor (String) async throws -> TransferEnd = { _ in .running },
+        core: @escaping () -> (any SessionCore)?
+    ) {
+        self.memory = memory
+        self.end = end
+        self.core = core
+    }
 
     /// What needs attention, or else what is running. As on Soulbeet's website.
     var badge: Int {
@@ -30,7 +44,25 @@ final class TransferStore {
     }
 
     func groups(in section: FfiTransferSection) -> [FfiTransferGroup] {
-        snapshot?.groups.filter { $0.section == section } ?? []
+        (snapshot?.groups.filter { $0.section == section } ?? []) + past.map(\.group).filter { $0.section == section }
+    }
+
+    var hasGroups: Bool { snapshot?.groups.isEmpty == false || !past.isEmpty }
+    var hasHistory: Bool { snapshot?.history.isEmpty == false || past.contains { $0.stage == .completed } }
+
+    /// The line under a download.
+    func text(of group: FfiTransferGroup) -> String { past.first { $0.id == group.groupId }?.text ?? transferText(group) }
+
+    func songs(of group: FfiTransferGroup) -> Int { past.first { $0.id == group.groupId }?.songs ?? group.items.count }
+
+    /// What is over and not in the core's list, the newest first.
+    private var past: [PastTransfer] { unlisted.filter { $0.stage != .running }.reversed() }
+
+    private var unlisted: [PastTransfer] {
+        let groups = snapshot?.groups ?? []
+        let ids = Set(groups.map(\.groupId))
+        let jobs = groups.reduce(into: Set<String>()) { $0.formUnion($1.jobs) }
+        return memory.all.filter { !ids.contains($0.id) && $0.jobs.isDisjoint(with: jobs) }
     }
 
     func isBusy(_ group: FfiTransferGroup) -> Bool { busy.contains(group.groupId) }
@@ -38,6 +70,47 @@ final class TransferStore {
     func received(_ snapshot: FfiTransferSnapshot) {
         lists += 1
         self.snapshot = snapshot
+        memory.open()
+        memory.remember(snapshot.groups)
+        askForTheRest()
+    }
+
+    /// The news of a download comes once. One that ended without the app is not in the next list.
+    private func askForTheRest() {
+        guard let snapshot, snapshot.freshness == .live, askedAfter != snapshot.lists else { return }
+        askedAfter = snapshot.lists
+        let missing = unlisted.filter { $0.stage == .running }
+        asking?.cancel()
+        guard !missing.isEmpty else { return }
+        asking = Task { [weak self, end] in
+            for past in missing {
+                // Without an answer, the next list asks again.
+                guard let ends = try? await Self.ends(of: past, end), !Task.isCancelled else { continue }
+                self?.settle(past, ends)
+            }
+        }
+    }
+
+    private static func ends(
+        of past: PastTransfer, _ end: @MainActor (String) async throws -> TransferEnd
+    ) async throws -> [TransferEnd] {
+        var ends: [TransferEnd] = []
+        for job in past.jobs.sorted() { ends.append(try await end(job)) }
+        return ends
+    }
+
+    private func settle(_ past: PastTransfer, _ ends: [TransferEnd]) {
+        // It can be back in the list by now.
+        guard !ends.contains(.running), unlisted.contains(past) else { return }
+        let failed = ends.compactMap { if case .failed(let text) = $0 { text } else { nil } }
+        let completed = ends.compactMap { if case .completed(let text) = $0 { text } else { nil } }
+        if let text = failed.first {
+            memory.end(past.id, as: .failed, ends.count == 1 ? text : "\(failed.count) failed")
+        } else if let text = completed.first {
+            memory.end(past.id, as: .completed, completed.contains("In library") ? "In library" : text)
+        } else {
+            memory.forget { $0.id == past.id }
+        }
     }
 
     func refresh() async {
@@ -56,7 +129,11 @@ final class TransferStore {
     }
 
     func remove(_ group: FfiTransferGroup) async {
-        await change(group) { _ = try await $0.dismissTransfers(items: group.removable) }
+        guard !past.contains(where: { $0.id == group.groupId }) else { return memory.forget { $0.id == group.groupId } }
+        await change(group) { [memory] in
+            _ = try await $0.dismissTransfers(items: group.removable)
+            memory.forget { $0.id == group.groupId }
+        }
     }
 
     /// Imports a finished download again, without choosing a match.
@@ -68,14 +145,21 @@ final class TransferStore {
     /// Without a download.
     func dismissWaiting(_ group: FfiTransferGroup) async {
         guard let waiting = group.waiting else { return }
-        await change(group) { try await $0.dismissWaiting(jobId: waiting.jobId) }
+        await change(group) { [memory] in
+            try await $0.dismissWaiting(jobId: waiting.jobId)
+            memory.forget { $0.id == group.groupId }
+        }
     }
 
     func matches(of item: String) -> MatchPicker { MatchPicker(item: item, core: core) }
 
     func clearHistory() async {
         let items = snapshot?.history ?? []
-        await change(nil) { _ = try await $0.clearTransferHistory(items: items) }
+        guard !items.isEmpty else { return memory.forget { $0.stage == .completed } }
+        await change(nil) { [memory] in
+            _ = try await $0.clearTransferHistory(items: items)
+            memory.forget { $0.stage == .completed }
+        }
     }
 
     /// Nothing of this account is left for the next one.
@@ -84,6 +168,9 @@ final class TransferStore {
         snapshot = nil
         failure = nil
         busy = []
+        asking?.cancel()
+        askedAfter = nil
+        memory.close()
     }
 
     private func change(

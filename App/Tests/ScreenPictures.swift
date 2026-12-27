@@ -37,7 +37,7 @@ final class Stage {
                 client: { _ in SignInClient(server: website.url, configuration: StubServer.configuration) },
                 stepLimit: .milliseconds(200)), settings: settings, choices: nil,
             engine: engine, finder: CastFinder(looks: false),
-            speaker: { [speaker] _ in speaker }, picked: PickedLyrics(), phone: phone, silence: silence,
+            speaker: { [speaker] _ in speaker }, picked: PickedLyrics(), past: TransferMemory(), phone: phone, silence: silence,
             network: StubServer.configuration)
         core.answers.streams = website.url
         await services.session.start()
@@ -312,6 +312,27 @@ struct ScreenPictures {
         navigator.select(.home)
         try await stage.settle()
         try stage.save("activity-home-\(look)-\(size)")
+    }
+
+    /// What the app remembers looks like what the core lists.
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func pastTransfers(look: Look, size: DynamicTypeSize) async throws {
+        let stage = try await Stage(look: look)
+        stage.services.transfers.received(
+            .fake([
+                .fake("1", .completed, title: "Night Owls", isAlbum: true, ending: .inLibrary, items: (0..<9).map { .fake("1-\($0)", .inLibrary) }),
+                .fake("2", .failed, title: "Kestrel", notes: [.problem(problem: .badFile)]),
+                .fake("3", .completed, title: "Under Glass", ending: .inLibrary),
+            ]))
+        let navigator = Navigator()
+        navigator.select(.activity)
+        try await stage.show(MainScreen(account: stage.account, navigator: navigator), size: size)
+        // The core knows none of them any more.
+        await stage.services.transfers.refresh()
+        try await stage.settle()
+        #expect(stage.services.transfers.snapshot?.groups.isEmpty == true && stage.services.transfers.badge == 0)
+        #expect(try stage.overflow().width <= 0.5)
+        try stage.save("activity-past-\(look)-\(size)")
     }
 
     /// The tab counts what comes to this iPhone and what the server does, and opens where something happens.

@@ -172,6 +172,9 @@ struct CoreStore: CoreOpening {
     /// Lyrics the user picked. In `data`, so that signing out deletes them, too.
     var lyrics: URL { data.appending(path: "lyrics.json", directoryHint: .notDirectory) }
 
+    /// Downloads of the server that are over. Deleted with the rest, too.
+    var transfers: URL { data.appending(path: "transfers.json", directoryHint: .notDirectory) }
+
     var storage: DownloadStorage {
         DownloadStorage(folder: data.appending(path: "Audio", directoryHint: .isDirectory), songs: songs)
     }

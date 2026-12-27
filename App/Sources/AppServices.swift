@@ -59,7 +59,8 @@ final class AppServices {
         session: SessionService = SessionService(), settings: AppSettings = AppSettings(defaults: .standard),
         choices defaults: UserDefaults? = .standard, engine: any AudioEngine = QueueEngine(),
         finder: CastFinder = CastFinder(), speaker: @escaping (CastSpeaker) -> any CastChannel = { $0.open() },
-        picked: PickedLyrics = PickedLyrics(file: CoreStore().lyrics), phone: any PhoneVolume = SystemVolume(),
+        picked: PickedLyrics = PickedLyrics(file: CoreStore().lyrics),
+        past: TransferMemory = TransferMemory(file: CoreStore().transfers), phone: any PhoneVolume = SystemVolume(),
         silence: any Silence = SystemSilence(), network: URLSessionConfiguration = .ephemeral,
         storage: DownloadStorage = CoreStore().storage
     ) {
@@ -80,7 +81,8 @@ final class AppServices {
         artwork = ArtworkStore { session.core }
         discoveryPlays = DiscoveryPlays { session.core }
         mixSettings = MixSettings(connection: connection) { session.core }
-        let transfers = TransferStore { session.core }
+        let records = TransferRecords(writer: ServerWriter(session: session, connection: connection))
+        let transfers = TransferStore(memory: past, end: { try await records.end(of: $0) }) { session.core }
         self.transfers = transfers
         let inbox = Inbox(connection: connection) { session.core }
         self.inbox = inbox
