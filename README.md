@@ -35,6 +35,11 @@ You need
    ```
    This was tested on SideStore. Other apps that read AltStore sources should work too. You can also download the `.ipa` from the [latest release](https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/latest) and open it in SideStore.
 
+   **Want to try new features early?** Add the beta source instead. Betas can have bugs. A beta replaces the normal app and keeps your sign-in and downloads, and you get every finished version too.
+   ```text
+   https://raw.githubusercontent.com/RizwanAhsan99/Soulbeet-iOS/source/beta.json
+   ```
+
 2. **Install Soulbeet.** Apps signed with a free Apple account stop opening after 7 days, until SideStore signs them again.
 
 3. **Sign in.** Enter the address of your server and sign in with your password or your server's single sign-on. Or open **Settings > Account > Link a Device** on the Soulbeet website and scan the QR code.
