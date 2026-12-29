@@ -87,30 +87,10 @@ struct TrailingMenu: UIViewRepresentable {
 }
 
 final class TrailingMenuButton: UIButton {
-    /// Where the arrow is. A closing menu shrinks to this point. Over the whole button, its glass would bend the words below.
-    private let end = UIView()
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        end.isUserInteractionEnabled = false
-        addSubview(end)
-    }
-
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        end.frame = CGRect(x: effectiveUserInterfaceLayoutDirection == .leftToRight ? bounds.maxX - 22 : 2, y: bounds.midY - 10, width: 20, height: 20)
-    }
-
+    /// Without a place to go, a closing menu fades where it is. Its glass would shrink into the button and bend the words there.
     override func contextMenuInteraction(
         _ interaction: UIContextMenuInteraction, previewForDismissingMenuWithConfiguration configuration: UIContextMenuConfiguration
-    ) -> UITargetedPreview? {
-        guard window != nil else { return nil }
-        let look = UIPreviewParameters()
-        look.backgroundColor = .clear
-        return UITargetedPreview(view: end, parameters: look)
-    }
+    ) -> UITargetedPreview? { nil }
 
     override func menuAttachmentPoint(for configuration: UIContextMenuConfiguration) -> CGPoint {
         CGPoint(x: effectiveUserInterfaceLayoutDirection == .leftToRight ? bounds.maxX : bounds.minX, y: bounds.maxY)
