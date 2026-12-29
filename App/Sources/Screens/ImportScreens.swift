@@ -22,15 +22,19 @@ struct ImportsList: View {
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-            } top: {
-                startButton("Import Music Files") { isStarting = true }
             }
             LoadedSection(.imports, title: "Playlist imports", list: songs, empty: "No playlist imports yet.") { song in
                 row(song)
-            } top: {
-                startButton("Import a Playlist") { services.playlists.form = .bring }
             } footer: {
                 if activity.playlistHistory > 0 { clearButton }
+            }
+        }
+        .pageActions {
+            if !services.connection.settings.isOfflineOnly {
+                ActionMenu("New Import", systemImage: "plus") {
+                    Button("Import Music Files", systemImage: "folder") { isStarting = true }
+                    Button("Import a Playlist", systemImage: "music.note.list") { services.playlists.form = .bring }
+                }
             }
         }
         .sheet(isPresented: $isStarting) { NewImportScreen(new: services.imports.newImport(userID: userID)) }
@@ -44,15 +48,6 @@ struct ImportsList: View {
     }
 
     private var userID: String? { if case .signedIn(let account) = services.session.state { account.userID } else { nil } }
-
-    private func startButton(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: "plus").role(.body, weight: .semibold).foregroundStyle(Palette.green)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .listRowSeparator(.hidden)
-    }
 
     private var clearButton: some View {
         let imports = services.imports
