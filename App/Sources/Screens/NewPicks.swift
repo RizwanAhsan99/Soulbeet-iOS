@@ -180,7 +180,7 @@ struct DecisionRow: View {
     }
 
     @ViewBuilder private func buttons(isBelow: Bool) -> some View {
-        button("Drop", "trash", Palette.red, Palette.redSurface, isBelow) { services.edits.drop(song) }
+        button("Drop", "hand.thumbsdown", Palette.red, Palette.redSurface, isBelow) { services.edits.drop(song) }
         button("Favorite & Keep", "heart", Palette.pink, Palette.pinkSurface, isBelow) {
             decide { await services.edits.favoriteAndKeep(song) }
         }
@@ -251,7 +251,7 @@ struct DecisionCircles: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            circle("Drop", "trash", Palette.red, Palette.redSurface) { services.edits.drop(song) }
+            circle("Drop", "hand.thumbsdown", Palette.red, Palette.redSurface) { services.edits.drop(song) }
             circle("Keep", "checkmark", Palette.green, Palette.greenSurface) {
                 isDeciding = true
                 Task {
