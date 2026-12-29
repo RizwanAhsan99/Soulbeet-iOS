@@ -11,8 +11,8 @@ protocol PlaylistAsking {
     func create(name: String, comment: String, isPublic: Bool, songIDs: [String]) async throws -> SavedPlaylist
     /// Nil leaves something as it is.
     func update(id: String, name: String?, comment: String?, isPublic: Bool?) async throws
-    /// Whether other listeners see it.
-    func isPublic(id: String) async throws -> Bool
+    /// By playlist, whether other listeners see it.
+    func visibility() async throws -> [String: Bool]
     func delete(id: String) async throws
     /// At the end. At most 1000.
     func add(songIDs: [String], to id: String) async throws
@@ -48,7 +48,7 @@ struct PlaylistServer: PlaylistAsking {
     }
 
     /// The core does not tell, and Soulbeet itself does not either. The music server behind it does.
-    func isPublic(id: String) async throws -> Bool {
+    func visibility() async throws -> [String: Bool] {
         struct Start: Decodable {
             struct Access: Decodable { let username, subsonicSalt, subsonicToken, apiVersion, clientName: String }
             let navidrome: Access?
@@ -70,8 +70,7 @@ struct PlaylistServer: PlaylistAsking {
                 "u": access.username, "s": access.subsonicSalt, "t": access.subsonicToken, "v": access.apiVersion,
                 "c": access.clientName, "f": "json",
             ])
-        guard let playlist = answer.content.playlists?.playlist?.first(where: { $0.id == id }) else { throw SignInError.notOffered }
-        return playlist.public ?? false
+        return (answer.content.playlists?.playlist ?? []).reduce(into: [:]) { $0[$1.id] = $1.public ?? false }
     }
 
     func delete(id: String) async throws {

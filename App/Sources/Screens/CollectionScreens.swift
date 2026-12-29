@@ -116,6 +116,7 @@ struct PlaylistsList: View {
         .onChange(of: canArrange) { if !canArrange { arrange(false) } }
     }
 
+        .task { await services.playlists.lookUpVisibility() }
     private func list(_ playlists: [FfiPlaylist]) -> some View {
         let pins = services.choices.pinnedPlaylists
         // Without those that are not in the library now.
@@ -436,6 +437,7 @@ struct PlaylistScreen: View {
     }
 
     private func remove(at index: Int, of songs: [FfiTrack]) {
+        .task { await services.playlists.lookUpVisibility() }
         let order = services.choices.order(of: .playlist(id: id, isMix: false))
         services.remove(songs[index], occurrence: occurrence(at: index, in: songs.map(\.id), sorted: order), from: id)
     }

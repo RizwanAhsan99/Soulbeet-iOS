@@ -39,18 +39,15 @@ struct PlaylistServerTests {
     }
 
     /// Only the music server knows it.
-    @Test func looksUpWhetherAPlaylistIsPublic() async throws {
+    @Test func looksUpWhichPlaylistsArePublic() async throws {
         let bench = try await ServerBench()
         bench.replies["/api/client/bootstrap"] = #"{"user_id":"u1","navidrome":{"base_url":"/api/navidrome-proxy","username":"alice","subsonic_salt":"salt","subsonic_token":"made+up","api_version":"1.16.1","client_name":"Soulbeet"}}"#
         bench.replies["/api/navidrome-proxy/rest/getPlaylists"] = #"{"subsonic-response":{"status":"ok","playlists":{"playlist":[{"id":"p1","name":"A","public":true},{"id":"p2","name":"B","public":false},{"id":"p3","name":"C"}]}}}"#
-        #expect(try await server(bench).isPublic(id: "p1"))
-        for id in ["p2", "p3"] { #expect(try await server(bench).isPublic(id: id) == false) }
+        #expect(try await server(bench).visibility() == ["p1": true, "p2": false, "p3": false])
         let query = try #require(bench.server.requests.last?.url.query(percentEncoded: false))
         #expect(query == "c=Soulbeet&f=json&s=salt&t=made+up&u=alice&v=1.16.1")
-        // A playlist nobody knows is not said to be private.
-        await #expect(throws: (any Error).self) { try await server(bench).isPublic(id: "p9") }
         bench.replies["/api/client/bootstrap"] = #"{"user_id":"u1","navidrome":null}"#
-        await #expect(throws: SignInError.noMusicServer) { try await server(bench).isPublic(id: "p1") }
+        await #expect(throws: SignInError.noMusicServer) { try await server(bench).visibility() }
     }
 
     @Test func deleteReadsNull() async throws {

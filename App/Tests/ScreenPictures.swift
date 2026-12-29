@@ -115,7 +115,7 @@ final class Stage {
     }
 
     /// At one pixel per point, four bytes each.
-    private func pixels() throws -> (bytes: [UInt8], width: Int, height: Int) {
+    func pixels() throws -> (bytes: [UInt8], width: Int, height: Int) {
         let image = try #require(picture(scale: 1)?.cgImage)
         let (width, height) = (image.width, image.height)
         var bytes = [UInt8](repeating: 0, count: width * height * 4)
@@ -806,7 +806,7 @@ struct SheetPictures {
         try await page("no-songs", NavigationStack { PlaylistScreen(id: playlist.id, name: playlist.name) })
         try await page("create", PlaylistDetails(playlist: nil) { _ in })
         try await page("change", PlaylistDetails(playlist: playlist) { _ in })
-        #expect(await stage.services.playlists.isPublic(playlist) == true)
+        #expect(stage.services.playlists.isPublic(playlist) == true)
         stage.core.answers.playlists = []
         try await page("none", NavigationStack { PlaylistsList().pageTop("Playlists") })
     }
