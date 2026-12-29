@@ -14,9 +14,11 @@ struct TransferStoreTests {
         return store
     }
 
-    @Test func showsWhatNeedsAttentionFirst() async {
+    @Test func countsWhatNeedsAttentionAndWhatIsRunning() async {
         let store = await open(.fake(active: 5, attention: 2))
-        #expect(store.badge == 2 && store.note == "2 need attention")
+        #expect(store.badge == 7 && store.note == "2 need attention · 5 in progress")
+        store.received(.fake(attention: 1))
+        #expect(store.badge == 1 && store.note == "1 needs attention")
         store.received(.fake(active: 5))
         #expect(store.badge == 5 && store.note == "5 in progress")
         store.received(.fake())

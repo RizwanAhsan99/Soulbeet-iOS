@@ -31,16 +31,15 @@ final class TransferStore {
         self.core = core
     }
 
-    /// What needs attention, or else what is running. As on Soulbeet's website.
-    var badge: Int {
-        guard let snapshot else { return 0 }
-        return Int(snapshot.needsAttentionCount > 0 ? snapshot.needsAttentionCount : snapshot.activeCount)
-    }
+    /// What needs attention and what is running. Soulbeet's website leaves out one of them.
+    var badge: Int { snapshot.map { Int($0.needsAttentionCount) + Int($0.activeCount) } ?? 0 }
 
     var note: String? {
         guard badge > 0, let snapshot else { return nil }
-        if snapshot.needsAttentionCount > 0 { return badge == 1 ? "1 needs attention" : "\(badge) need attention" }
-        return "\(badge) in progress"
+        let (waiting, active) = (snapshot.needsAttentionCount, snapshot.activeCount)
+        return [
+            waiting > 0 ? waiting == 1 ? "1 needs attention" : "\(waiting) need attention" : nil, active > 0 ? "\(active) in progress" : nil,
+        ].compactMap(\.self).joined(separator: " · ")
     }
 
     func groups(in section: FfiTransferSection) -> [FfiTransferGroup] {
