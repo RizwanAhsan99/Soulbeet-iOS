@@ -17,9 +17,19 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "0.6.12-b4",
+          "buildVersion": "23",
+          "date": "2026-12-29T11:54:22Z",
+          "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.12-b4/soulbeet-v0.6.12-b4.ipa",
+          "size": 14387653,
+          "sha256": "91f82d849516506bde22be831529c70f7f1260eb3fa23dbddc43cbe0b14316cd",
+          "minOSVersion": "18.0",
+          "localizedDescription": "• fix(playlists): show Remove from Playlist in red\n• feat(queue): swipe right to add a song and play added songs next\n• fix(player): keep queue messages out of the player\n• fix(player): remove redundant entries from the player's menu\n• feat(design): make the bottom bar of Classic lower\n• feat(player): show the current lyrics line below the cover\n• fix(player): keep the title and buttons in place when lyrics are on\n• feat(player): scroll smoothly to the next lyrics line"
+        },
+        {
           "version": "0.6.12-b3",
           "buildVersion": "22",
-          "date": "2026-12-29T08:01:58Z",
+          "date": "2026-12-29T08:02:02Z",
           "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.12-b3/soulbeet-v0.6.12-b3.ipa",
           "size": 14340795,
           "sha256": "db83386e9d9678802bdde287a2b5830b3bbfe9b5960c530e77d5f042634fe7b2",
@@ -54,11 +64,11 @@
           "NSLocalNetworkUsageDescription": "Soulbeet connects to your music server at home and finds speakers on your Wi-Fi."
         }
       },
-      "version": "0.6.12-b3",
-      "versionDate": "2026-12-29T08:01:58Z",
-      "versionDescription": "• revert(player): play complete silence again for other devices\n• fix(design): open and close dropdowns with the animation of iOS\n• fix(library): keep the page in place while a list loads\n• feat(library): add a Discovery section with the songs to review\n• fix(discovery): show a thumbs down for Drop instead of a bin\n• fix(sign-in): check the server before leaving the address page\n• feat(settings): add a Pure Black theme next to Midnight\n• fix(design): keep the player and the tabs black in Pure Black",
-      "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.12-b3/soulbeet-v0.6.12-b3.ipa",
-      "size": 14340795
+      "version": "0.6.12-b4",
+      "versionDate": "2026-12-29T11:54:22Z",
+      "versionDescription": "• fix(playlists): show Remove from Playlist in red\n• feat(queue): swipe right to add a song and play added songs next\n• fix(player): keep queue messages out of the player\n• fix(player): remove redundant entries from the player's menu\n• feat(design): make the bottom bar of Classic lower\n• feat(player): show the current lyrics line below the cover\n• fix(player): keep the title and buttons in place when lyrics are on\n• feat(player): scroll smoothly to the next lyrics line",
+      "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.12-b4/soulbeet-v0.6.12-b4.ipa",
+      "size": 14387653
     }
   ],
   "news": []
