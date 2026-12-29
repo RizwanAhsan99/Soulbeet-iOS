@@ -17,9 +17,19 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "0.6.12-b3",
+          "buildVersion": "22",
+          "date": "2026-12-29T08:01:58Z",
+          "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.12-b3/soulbeet-v0.6.12-b3.ipa",
+          "size": 14340795,
+          "sha256": "db83386e9d9678802bdde287a2b5830b3bbfe9b5960c530e77d5f042634fe7b2",
+          "minOSVersion": "18.0",
+          "localizedDescription": "• revert(player): play complete silence again for other devices\n• fix(design): open and close dropdowns with the animation of iOS\n• fix(library): keep the page in place while a list loads\n• feat(library): add a Discovery section with the songs to review\n• fix(discovery): show a thumbs down for Drop instead of a bin\n• fix(sign-in): check the server before leaving the address page\n• feat(settings): add a Pure Black theme next to Midnight\n• fix(design): keep the player and the tabs black in Pure Black"
+        },
+        {
           "version": "0.6.12-b2",
           "buildVersion": "21",
-          "date": "2026-12-29T06:08:17Z",
+          "date": "2026-12-29T06:08:20Z",
           "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.12-b2/soulbeet-v0.6.12-b2.ipa",
           "size": 14308759,
           "sha256": "b3d42812ce773347dbd429692889cf22e7cd0bae0e41b9c7ff545c3d670c7fd8",
@@ -44,11 +54,11 @@
           "NSLocalNetworkUsageDescription": "Soulbeet connects to your music server at home and finds speakers on your Wi-Fi."
         }
       },
-      "version": "0.6.12-b2",
-      "versionDate": "2026-12-29T06:08:17Z",
-      "versionDescription": "• fix(ci): start the beta source at the first beta\n• fix(design): keep a scrolled menu inside its card\n• fix(activity): count running transfers beside those that need attention\n• refactor(settings): remove the note about the classic look\n• perf(playlists): know early which playlists are public and save without a sync\n• fix(player): play a faint sound so that the wave can move for other devices\n• feat(library): sort albums, add sort options for songs and show the direction\n• fix(activity): keep the number in progress on one line\n• fix(design): shrink a closing dropdown into its arrow, not over its words\n• feat(activity): start imports from a button at the top\n• fix(design): let a closing dropdown fade in place",
-      "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.12-b2/soulbeet-v0.6.12-b2.ipa",
-      "size": 14308759
+      "version": "0.6.12-b3",
+      "versionDate": "2026-12-29T08:01:58Z",
+      "versionDescription": "• revert(player): play complete silence again for other devices\n• fix(design): open and close dropdowns with the animation of iOS\n• fix(library): keep the page in place while a list loads\n• feat(library): add a Discovery section with the songs to review\n• fix(discovery): show a thumbs down for Drop instead of a bin\n• fix(sign-in): check the server before leaving the address page\n• feat(settings): add a Pure Black theme next to Midnight\n• fix(design): keep the player and the tabs black in Pure Black",
+      "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.12-b3/soulbeet-v0.6.12-b3.ipa",
+      "size": 14340795
     }
   ],
   "news": []
