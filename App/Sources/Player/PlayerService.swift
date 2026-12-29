@@ -279,6 +279,10 @@ final class PlayerService {
     }
 
     func addToQueue(_ new: [FfiTrack]) {
+        add(new) { $0.addToQueue($1) }
+    }
+
+    func addAtTheEnd(_ new: [FfiTrack]) {
         add(new) { $0.append($1) }
     }
 

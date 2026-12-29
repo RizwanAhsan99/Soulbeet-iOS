@@ -82,6 +82,8 @@ struct SongRow: View {
                 .accessibilityLabel("More for \(song.title)")
             }
         }
+        // With buttons to decide, the row around it has the swipe.
+        .swipeToQueue(hasMenu && !decides ? song : nil)
         .swipeActions(edge: .trailing) { if let remove { removeButton(remove).tint(Palette.swipeRed) } }
     }
 
@@ -124,6 +126,22 @@ struct SongRow: View {
     private var length: some View {
         Text(playingTime(song.durationSecs)).role(.mono).foregroundStyle(Palette.textSecondary)
             .accessibilityLabel(spokenTime(song.durationSecs))
+    }
+}
+
+extension View {
+    /// Swiping the row to the right adds its song to the queue.
+    func swipeToQueue(_ song: FfiTrack?) -> some View { modifier(SwipeToQueue(song: song)) }
+}
+
+private struct SwipeToQueue: ViewModifier {
+    let song: FfiTrack?
+    @Environment(AppServices.self) private var services
+
+    func body(content: Content) -> some View {
+        content.swipeActions(edge: .leading, allowsFullSwipe: true) {
+            if let song { AddToQueueButton(songs: [song]).tint(Palette.swipeGreen) }
+        }
     }
 }
 
@@ -194,9 +212,16 @@ struct QueueActions: View {
         Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") {
             services.add(songs, asNext: true)
         }
-        Button("Add to Queue", systemImage: "text.line.last.and.arrowtriangle.forward") {
-            services.add(songs, asNext: false)
-        }
+        AddToQueueButton(songs: songs)
+    }
+}
+
+private struct AddToQueueButton: View {
+    let songs: [FfiTrack]
+    @Environment(AppServices.self) private var services
+
+    var body: some View {
+        Button("Add to Queue", systemImage: "text.line.last.and.arrowtriangle.forward") { services.add(songs, asNext: false) }
     }
 }
 

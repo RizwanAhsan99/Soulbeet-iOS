@@ -33,7 +33,8 @@ enum Palette {
     static let gold = Color(rgb: 0xFFD166)
     static let goldSurface = Color(rgb: 0xFFD166, opacity: 0.13)
     static let red = Color(rgb: 0xFF668C)
-    /// Behind the white sign of a swipe.
+    /// Behind the white signs of a swipe.
+    static let swipeGreen = Color(rgb: 0x00A868)
     static let swipeRed = Color(rgb: 0xE5304F)
     static let redSurface = Color(rgb: 0xFF668C, opacity: 0.14)
 

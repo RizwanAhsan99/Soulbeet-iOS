@@ -234,6 +234,7 @@ struct WaitingSongsList: View {
                             SongRow(song: pick.song, decides: true) { services.play(songs, at: deck.firstIndex(of: pick)) }
                             if textSize.isAccessibilitySize { DecisionRow(song: pick.song) }
                         }
+                        .swipeToQueue(pick.song)
                     }
                 }
             }
