@@ -135,6 +135,13 @@ final class Stage {
             .count { matches(Int(bytes[$0]), Int(bytes[$0 + 1]), Int(bytes[$0 + 2])) }
     }
 
+    /// The color at the left edge, this far down the page.
+    func edge(at part: Double) throws -> [UInt8] {
+        let (bytes, width, height) = try pixels()
+        let start = (Int(Double(height) * part) * width + 4) * 4
+        return Array(bytes[start..<start + 3])
+    }
+
     /// The color at the left edge in the middle of the page, and how wide everything in another color is there.
     func middle() throws -> (edge: [UInt8], width: Int) {
         let (bytes, width, height) = try pixels()
@@ -414,9 +421,13 @@ struct ScreenPictures {
         ]
         for (name, page) in pages {
             try await stage.show(page)
-            // The cover colors the player, and a question darkens the page.
-            if !["player", "question"].contains(name) {
+            // The cover colors the player in Midnight, and a question darkens the page.
+            if name != "question", name != "player" || theme == .pureBlack {
                 #expect(zip(try stage.middle().edge, canvas).allSatisfy { abs(Int($0) - Int($1)) <= 1 }, "\(name)")
+            }
+            // The player above the tabs of Classic.
+            if name == "songs", look == .classic {
+                #expect((try stage.edge(at: 0.88) == [0, 0, 0]) == (theme == .pureBlack))
             }
             if name == "settings" { _ = try stage.coveredAtTheEnd(); try await stage.settle() }
             try stage.save("theme-\(name)-\(theme)-\(look)")

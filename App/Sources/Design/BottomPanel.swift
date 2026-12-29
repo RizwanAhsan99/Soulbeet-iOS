@@ -33,14 +33,14 @@ struct BottomPanel: View {
     }
 }
 
-/// The color of the cover, running out towards the bottom.
+/// The color of the cover, running out towards the bottom. Pure Black stays black.
 struct PanelGradient: View {
     let tint: RGB
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     @Environment(\.theme) private var theme
 
     var body: some View {
-        let colors = panelColors(tint: tint, theme: theme).map(\.color)
+        let colors = panelColors(tint: tint).map(\.color)
         GeometryReader { space in
             let (width, height) = (space.size.width, space.size.height)
             // Slightly tilted, and long enough to end in the last corner.
@@ -54,6 +54,7 @@ struct PanelGradient: View {
                 startPoint: .topLeading,
                 endPoint: UnitPoint(x: run * slope / max(width, 1), y: run / max(height, 1)))
         }
+        .opacity(theme == .pureBlack ? 0 : 1)
         .animation(reducesMotion ? nil : .easeInOut(duration: 0.32), value: tint)
     }
 }
