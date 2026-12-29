@@ -38,7 +38,7 @@ final class TransferStore {
         guard badge > 0, let snapshot else { return nil }
         let (waiting, active) = (snapshot.needsAttentionCount, snapshot.activeCount)
         return [
-            waiting > 0 ? waiting == 1 ? "1 needs attention" : "\(waiting) need attention" : nil, active > 0 ? "\(active) in progress" : nil,
+            waiting > 0 ? waiting == 1 ? "1 needs attention" : "\(waiting) need attention" : nil, active > 0 ? "\(active)\u{A0}in\u{A0}progress" : nil,
         ].compactMap(\.self).joined(separator: " · ")
     }
 
