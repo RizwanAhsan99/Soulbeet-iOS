@@ -138,7 +138,7 @@ struct NowPlayingScreen: View {
             RatingStars(song: song)
             Spacer(minLength: 0)
             ActionMenu {
-                SongMenu(song: song, open: open)
+                SongMenu(song: song, isInPlayer: true, open: open)
             } label: {
                 Image(systemName: "ellipsis").font(.system(size: 20, weight: .medium)).foregroundStyle(Palette.textOnTint)
                     .frame(width: 48, height: 48).contentShape(.rect)

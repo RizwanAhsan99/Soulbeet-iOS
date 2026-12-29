@@ -148,15 +148,17 @@ private struct SwipeToQueue: ViewModifier {
 /// Everything that can be done with a song.
 struct SongMenu: View {
     let song: FfiTrack
+    /// The song plays already, and its heart, stars and decision have their own buttons there.
+    var isInPlayer = false
     let open: (Route) -> Void
     @Environment(AppServices.self) private var services
 
     var body: some View {
-        QueueActions(songs: [song])
+        if !isInPlayer { QueueActions(songs: [song]) }
         // A new song may be gone tomorrow, and the library knows nothing similar yet.
         if services.edits.pick(for: song) == nil { StartRadioButton { services.startRadio(from: song) } }
         AddToPlaylistButton(songs: [song], name: song.title)
-        EditActions(song: song)
+        if !isInPlayer { EditActions(song: song) }
         if let id = song.albumId { Button("Go to Album", systemImage: "square.stack") { open(.album(id: id)) } }
         if let id = song.artistId {
             Button("Go to Artist", systemImage: "music.mic") { open(.artist(id: id, albumID: song.albumId)) }

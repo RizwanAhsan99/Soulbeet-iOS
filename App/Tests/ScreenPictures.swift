@@ -1433,6 +1433,25 @@ struct SheetPictures {
         }
     }
 
+    /// Play Next, Add to Queue, Favorite and Rate make no sense there, or have their own buttons.
+    @Test func thePlayersMenuIsShorter() async throws {
+        let stage = try await Stage(look: .classic)
+        let song = stage.core.answers.songs[7]
+        func height(_ name: String, @ViewBuilder _ entries: () -> some View) async throws -> CGFloat {
+            try await stage.show(FloatingMenu(button: CGRect(x: 340, y: 620, width: 44, height: 44)) { entries() })
+            func all(_ view: UIView) -> [UIView] { [view] + view.subviews.flatMap(all) }
+            try stage.save("menu-\(name)")
+            let window = try #require(stage.window)
+            let menu = try #require(all(window).compactMap { $0 as? UIScrollView }.first)
+            return menu.contentSize.height
+        }
+        let everywhere = try await height("of-a-song") { SongMenu(song: song) { _ in } }
+        let inPlayer = try await height("in-the-player") { SongMenu(song: song, isInPlayer: true) { _ in } }
+        let one = try await height("one") { Button("One", systemImage: "star") {} }
+        let five = try await height("five") { ForEach(0..<5) { _ in Button("One", systemImage: "star") {} } }
+        #expect(abs(everywhere - inPlayer - (five - one)) < 1, "\(everywhere) \(inPlayer) \(five) \(one)")
+    }
+
     /// iOS lets a scrolling view near the top of the screen draw beyond its edge.
     @Test func aScrolledMenuStaysInItsCard() async throws {
         let stage = try await Stage(look: .classic)
