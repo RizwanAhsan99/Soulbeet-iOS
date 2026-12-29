@@ -936,6 +936,25 @@ struct SheetPictures {
         #expect(on.bytes[..<title] != off.bytes[..<title])
     }
 
+    /// Two rows at the usual size. The words that do not fit are left out, without dots.
+    @Test func aLongLineEndsAfterTwoRows() async throws {
+        let words = "Paper boats along the harbor wall, waiting for the evening tide and all the"
+        var pictures: [[UInt8]] = []
+        for text in [words, words + " lanterns on the water that nobody ever counted before the morning came"] {
+            let stage = try await Stage()
+            stage.load(song: 1)
+            let lyrics = try #require(Lyrics(text: "[00:00.00]\(text)"))
+            try await stage.show(PlayerLyricsLine(lyrics: lyrics) {}.padding(.horizontal, 24))
+            let (bytes, width, height) = try stage.pixels()
+            let rows = (0..<height).filter { y in (24..<width - 24).contains { bytes[(y * width + $0) * 4 + 1] > 160 } }
+            let (first, last) = (try #require(rows.first), try #require(rows.last))
+            #expect((30...50).contains(last - first), "\(last - first)")
+            pictures.append(bytes)
+            try stage.save("player-lyrics-cut-\(pictures.count)")
+        }
+        #expect(pictures[0] == pictures[1])
+    }
+
     /// The player tells its place only now and then. The line does not wait for that.
     @Test func theLineMovesOnWhileMusicPlays() async throws {
         let stage = try await Stage()
