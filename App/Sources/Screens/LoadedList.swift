@@ -85,5 +85,7 @@ struct NothingHere<Actions: View>: View {
 }
 
 extension NothingHere where Actions == EmptyView {
-    init(text: String, icon: String) { self.init(text: text, icon: icon) {} }
+    init(text: String, icon: String, explanation: String? = nil) {
+        self.init(text: text, icon: icon, explanation: explanation) {}
+    }
 }

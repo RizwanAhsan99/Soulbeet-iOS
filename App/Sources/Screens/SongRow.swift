@@ -49,6 +49,8 @@ struct SongRow: View {
     var hasMenu = true
     /// Below the artist, for example why Endless added the song.
     var note: String?
+    /// In a list of songs that wait for a decision: Drop and Keep. With large text, they stand below the row.
+    var decides = false
     /// Takes the song out of the playlist on the screen.
     var remove: (() -> Void)?
     let play: () -> Void
@@ -67,6 +69,7 @@ struct SongRow: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityHint(isDimmed ? "Not on your iPhone" : "")
                 .accessibilityAddTraits(isCurrent ? .isSelected : [])
+            if decides, !textSize.isAccessibilitySize { DecisionCircles(song: song) }
             if hasMenu {
                 ActionMenu {
                     SongMenu(song: song) { navigator.open($0) }
@@ -108,11 +111,12 @@ struct SongRow: View {
                     Text(song.artistName).role(.small).foregroundStyle(Palette.textSecondary).lineLimit(isLarge ? 2 : 1)
                 }
                 if let note { Text(note).role(.small).foregroundStyle(Palette.textMuted).lineLimit(isLarge ? 2 : 1) }
-                if song.isDiscovery { DiscoveryLabel(song: song) }
+                if song.isDiscovery { DiscoveryLabel(song: song, hasTag: !decides) }
                 if isLarge { length }
             }
             Spacer(minLength: 0)
-            if !isLarge { length }
+            // The buttons need the room.
+            if !isLarge, !decides { length }
         }
         .contentShape(.rect)
     }
@@ -156,11 +160,12 @@ struct SongMenu: View {
 /// With the days that are left to decide.
 struct DiscoveryLabel: View {
     let song: FfiTrack
+    var hasTag = true
     @Environment(AppServices.self) private var services
 
     var body: some View {
         HStack(spacing: 6) {
-            Tag(text: "DISCOVERY").accessibilityLabel("Discovery")
+            if hasTag { Tag(text: "DISCOVERY").accessibilityLabel("Discovery") }
             if let days = services.edits.pick(for: song).flatMap({ daysLeft($0) }) {
                 Text(daysText(days)).role(.mono).foregroundStyle(Palette.textSecondary)
             }

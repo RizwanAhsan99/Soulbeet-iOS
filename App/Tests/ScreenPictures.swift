@@ -392,6 +392,17 @@ struct ScreenPictures {
         }
     }
 
+    /// Every new song has its buttons, also with large text.
+    @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
+    func waitingSongs(look: Look, size: DynamicTypeSize) async throws {
+        let stage = try await Stage(look: look)
+        await stage.services.edits.refresh()
+        try await stage.show(NavigationStack { SectionList(section: .discovery).pageTop("Library") }, size: size)
+        #expect(stage.services.edits.deck.count == 3)
+        #expect(try stage.overflow().width <= 0.5)
+        try stage.save("waiting-\(look)-\(size)")
+    }
+
     /// Under the bars, there must be room for the last row of a page.
     @Test(arguments: Look.allCases, [Route.section(.songs), .album(id: "album1")])
     func theLastRowCanBeReached(look: Look, route: Route) async throws {
