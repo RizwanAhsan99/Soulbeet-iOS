@@ -40,6 +40,8 @@ final class PlayerService {
     var exactPosition: Double { state == .playing && current != nil ? engine.position : position }
     /// Something the listener should know. Goes away after a few seconds.
     private(set) var notice: String?
+    /// It says what can be seen in the player anyway.
+    private(set) var isNoticeForPages = false
     /// Whether a song is on this phone.
     @ObservationIgnored var isDownloaded: (String) -> Bool = { _ in false }
     var isOffline: Bool { !connection.isOnline || sync.isServerAway }
@@ -444,8 +446,9 @@ final class PlayerService {
         state = .stopped
     }
 
-    func tell(_ text: String?) {
+    func tell(_ text: String?, onPagesOnly: Bool = false) {
         hidingNotice?.cancel()
+        isNoticeForPages = onPagesOnly
         if notice != text { notice = text }
         guard text != nil else { return }
         hidingNotice = Task {

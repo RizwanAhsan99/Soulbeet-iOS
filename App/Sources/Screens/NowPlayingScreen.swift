@@ -62,7 +62,7 @@ struct NowPlayingScreen: View {
             }
             .ignoresSafeArea()
         }
-        .overlay(alignment: .bottom) { NoticeView() }
+        .overlay(alignment: .bottom) { NoticeView(isInPlayer: true) }
         .editQuestions(isInFront: !isShowingQueue && !isShowingLyrics && !isShowingDevices)
         .playlistForms(isInFront: !isShowingQueue && !isShowingLyrics && !isShowingDevices, opens: open)
         .songDetails(isInFront: !isShowingQueue && !isShowingLyrics && !isShowingDevices)

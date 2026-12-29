@@ -331,8 +331,11 @@ final class AppServices {
         if asNext { shown.playNext(songs) } else { shown.addToQueue(songs) }
         // Then it said already that nothing was changed.
         if remote.isAway { return }
-        player.tell(asNext ? "Plays next." : "Added to the queue.")
+        player.tell(asNext ? "Plays next." : "Added to the queue.", onPagesOnly: true)
     }
+
+    /// `inPlayer` also for what opens from the player.
+    func notice(inPlayer: Bool) -> String? { inPlayer && player.isNoticeForPages ? nil : player.notice }
 
     /// The one button of an album in the catalog.
     func press(_ album: FfiOnlineAlbumMatch) {

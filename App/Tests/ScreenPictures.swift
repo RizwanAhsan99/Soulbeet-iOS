@@ -399,6 +399,28 @@ struct ScreenPictures {
         }
     }
 
+    /// What was added to the queue is said on the pages only, and everything else in the player too.
+    @Test(arguments: [true, false])
+    func addingSaysNothingInThePlayer(asNext: Bool) async throws {
+        let stage = try await Stage(look: .glass)
+        stage.load(song: 1)
+        let services = stage.services
+        let song = try #require(services.shown.currentSong)
+        let text = asNext ? "Plays next." : "Added to the queue."
+        services.add([song], asNext: asNext)
+        #expect(services.notice(inPlayer: false) == text && services.notice(inPlayer: true) == nil)
+        services.player.tell(nil)
+        try await stage.show(NowPlayingScreen(tint: nil) { _ in })
+        let before = try stage.pixels().bytes
+        services.add([song], asNext: asNext)
+        try await stage.settle()
+        #expect(try stage.pixels().bytes == before)
+        services.player.tell("Your server cannot be reached.")
+        #expect(services.notice(inPlayer: true) == "Your server cannot be reached." && services.notice(inPlayer: false) != nil)
+        services.add([song], asNext: asNext)
+        #expect(services.notice(inPlayer: true) == nil)
+    }
+
     /// The page and everything that opens above it.
     @Test(arguments: Look.allCases, Theme.allCases)
     func themes(look: Look, theme: Theme) async throws {
