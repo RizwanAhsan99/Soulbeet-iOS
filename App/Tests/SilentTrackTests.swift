@@ -152,4 +152,22 @@ struct SilentTrackTests {
         #expect(!real.isPlaying)
         real.end(keepsSession: false)
     }
+
+    /// iOS draws its wave from this sound, so it must move, and nobody may hear it.
+    @Test func theSoundIsFaintButMoves() throws {
+        let sound = faintBeat()
+        #expect(sound.count == faintRate * 8)
+        let peak = sound.map { abs(Int($0)) }.max() ?? 0
+        #expect(peak >= 16 && peak <= 66)  // 54 to 66 decibels below the loudest
+        let loudness = stride(from: 0, to: sound.count, by: 800).map { start in
+            sound[start..<start + 800].reduce(0.0) { $0 + abs(Double($1)) } / 800
+        }
+        let (low, high) = (loudness.min() ?? 0, loudness.max() ?? 0)
+        #expect(low > 0 && high > low * 2)
+        // The end meets the beginning without a click.
+        let steps = zip(sound, sound.dropFirst()).map { abs(Int($0) - Int($1)) }.max() ?? 0
+        #expect(abs(Int(sound[sound.count - 1]) - Int(sound[0])) <= steps)
+        let player = try AVAudioPlayer(data: wavFile(sound, rate: faintRate))
+        #expect(player.duration == 8 && player.numberOfChannels == 1)
+    }
 }
