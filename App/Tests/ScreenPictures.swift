@@ -871,6 +871,76 @@ struct SheetPictures {
         try stage.save("player-\(song)-\(size)-playing")
     }
 
+    /// The line that is sung, between the cover and the title. Song 7 waits for a decision and needs more room.
+    @Test(arguments: [1, 7], [DynamicTypeSize.large, .accessibility5])
+    func lyricsInThePlayer(song: Int, size: DynamicTypeSize) async throws {
+        let lines = [(0, "The first words"), (50_000, "Paper boats along the harbor wall, waiting for the evening tide"), (70_000, "Short one"), (80_000, "")]
+        let answer = lines.map { #"{"start_ms":\#($0.0),"text":"\#($0.1)"}"# }.joined(separator: ",")
+        let stage = try await Stage(pages: ["/api/client/lyrics": #"[{"synced":true,"lines":[\#(answer)]}]"#])
+        await stage.services.edits.refresh()
+        stage.load(song: song)
+        let settings = stage.services.connection.settings
+        try await stage.show(NowPlayingScreen(tint: RGB(0x30B0C7)) { _ in }.padding(.top, 12), size: size, most: 10)
+        let id = try #require(stage.services.shown.currentSong?.id)
+        #expect(stage.services.lyrics.timed(for: id) != nil)
+        let without = try stage.pixels().bytes
+        settings.showsLyricsInPlayer = true
+        for (name, place) in [("long", 60.0), ("short", 71), ("music", 81)] {
+            stage.services.player.seek(to: place)
+            // The new line slides in.
+            try await Task.sleep(for: .milliseconds(700))
+            try await stage.settle(most: 6)
+            #expect(try stage.pixels().bytes != without)
+            let overflow = try stage.overflow()
+            #expect(overflow.width <= 0.5)
+            if size == .large { #expect(overflow.height <= 0.5, "It must fit without scrolling.") }
+            try stage.save("player-lyrics-\(song)-\(name)-\(size)")
+        }
+    }
+
+    /// The player tells its place only now and then. The line does not wait for that.
+    @Test func theLineMovesOnWhileMusicPlays() async throws {
+        let stage = try await Stage()
+        stage.load(song: 1)
+        let lyrics = try #require(Lyrics(text: "[00:00.00]One\n[01:05.00]Two\n[01:10.00]Three"))
+        // Outside of an app, a view is in the background.
+        try await stage.show(PlayerLyricsLine(lyrics: lyrics) {}.environment(\.scenePhase, .active))
+        let first = try stage.pixels().bytes
+        stage.services.player.resume()
+        try await stage.settle()
+        #expect(try stage.services.player.isActive && stage.pixels().bytes == first)
+        stage.engine.position = 66
+        try await Task.sleep(for: .milliseconds(600))
+        try await stage.settle()
+        let second = try stage.pixels().bytes
+        #expect(stage.services.player.state == .playing && stage.services.player.position < 65)
+        #expect(second != first)
+        stage.engine.position = 71
+        try await Task.sleep(for: .milliseconds(600))
+        try await stage.settle()
+        #expect(try ![first, second].contains(stage.pixels().bytes))
+    }
+
+    /// Only for songs that have times.
+    @Test(arguments: [true, false])
+    func theMenuOffersTimedLyrics(isTimed: Bool) async throws {
+        let line = isTimed ? #"{"start_ms":0,"text":"Hello"}"# : #"{"text":"Hello"}"#
+        let stage = try await Stage(look: .classic, pages: ["/api/client/lyrics": #"[{"synced":\#(isTimed),"lines":[\#(line)]}]"#])
+        let song = stage.core.answers.songs[1]
+        func height(isInPlayer: Bool = true) async throws -> CGFloat {
+            try await stage.show(
+                FloatingMenu(button: CGRect(x: 340, y: 620, width: 44, height: 44)) { SongMenu(song: song, isInPlayer: isInPlayer) { _ in } })
+            func all(_ view: UIView) -> [UIView] { [view] + view.subviews.flatMap(all) }
+            let window = try #require(stage.window)
+            return try #require(all(window).compactMap { $0 as? UIScrollView }.first).contentSize.height
+        }
+        let (before, elsewhere) = (try await height(), try await height(isInPlayer: false))
+        await stage.services.lyrics.show(song)
+        #expect((try await height() - before > 30) == isTimed)
+        #expect(try await height(isInPlayer: false) == elsewhere)
+        try stage.save("menu-lyrics-\(isTimed)")
+    }
+
     /// Without playlists, the forms, and a new playlist without songs.
     @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
     func playlists(look: Look, size: DynamicTypeSize) async throws {

@@ -31,6 +31,8 @@ final class AppSettings {
     var theme: Theme { didSet { defaults?.set(theme.rawValue, forKey: "theme") } }
     /// How many songs load at the same time.
     var concurrentDownloads: Int { didSet { defaults?.set(concurrentDownloads, forKey: "concurrentDownloads") } }
+    /// The line that is sung, between the cover and the title.
+    var showsLyricsInPlayer: Bool { didSet { defaults?.set(showsLyricsInPlayer, forKey: "lyricsInPlayer") } }
     static let downloadChoices = 1...4
     /// How other devices show this iPhone. iOS tells apps no better name.
     var deviceName: String { didSet { defaults?.set(deviceName, forKey: "deviceName") } }
@@ -46,6 +48,7 @@ final class AppSettings {
         lookChoice = defaults?.string(forKey: "look").flatMap(Look.init) ?? .glass
         theme = defaults?.string(forKey: "theme").flatMap(Theme.init) ?? .midnight
         deviceName = defaults.map(Self.deviceName) ?? "iPhone"
+        showsLyricsInPlayer = defaults?.bool(forKey: "lyricsInPlayer") ?? false
         let saved = defaults?.object(forKey: "concurrentDownloads") as? Int ?? 2
         concurrentDownloads = min(max(saved, Self.downloadChoices.lowerBound), Self.downloadChoices.upperBound)
     }

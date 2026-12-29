@@ -21,6 +21,8 @@ struct NowPlayingScreen: View {
         let player = services.shown
         // The buttons to decide need room too.
         let isPick = player.currentSong.flatMap { services.edits.pick(for: $0) } != nil
+        let lyrics = services.connection.settings.showsLyricsInPlayer ? services.lyrics.timed(for: player.currentSong?.id) : nil
+        let coverShare = textSize.isAccessibilitySize ? 0.25 : (isPick ? 0.36 : 0.48) - (lyrics == nil ? 0 : 0.08)
         VStack(spacing: 0) {
             topBar
             GeometryReader { space in
@@ -28,13 +30,16 @@ struct NowPlayingScreen: View {
                     VStack(spacing: 0) {
                         CoverView(
                             id: player.currentSong?.coverArtId,
-                            side: max(0, min(space.size.width - 48, space.size.height * (textSize.isAccessibilitySize ? 0.25 : isPick ? 0.36 : 0.48))),
+                            side: max(0, min(space.size.width - 48, space.size.height * coverShare)),
                             corner: Corner.lg
                         )
                         .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
                         .scaleEffect(coverScale(isActive: player.isActive, reducesMotion: reducesMotion))
                         .animation(.spring(duration: 0.45, bounce: 0.2), value: player.isActive)
                         Spacer(minLength: 12)
+                        if let lyrics {
+                            PlayerLyricsLine(lyrics: lyrics) { isShowingLyrics = true }.id(player.queue.current?.id).transition(.opacity)
+                        }
                         if let song = player.currentSong { about(song) }
                         // A new song ends a drag that began in the one before.
                         ProgressBar { if let song = player.currentSong { tags(song) } }.id(player.queue.current?.id)
@@ -51,6 +56,7 @@ struct NowPlayingScreen: View {
                     }
                     .padding(.horizontal, 24).padding(.top, 4).padding(.bottom, 8)
                     .frame(maxWidth: .infinity, minHeight: space.size.height)
+                    .animation(reducesMotion ? nil : .easeInOut(duration: 0.3), value: lyrics == nil)
                 }
                 .scrollBounceBehavior(.basedOnSize)
             }
@@ -66,6 +72,7 @@ struct NowPlayingScreen: View {
         .editQuestions(isInFront: !isShowingQueue && !isShowingLyrics && !isShowingDevices)
         .playlistForms(isInFront: !isShowingQueue && !isShowingLyrics && !isShowingDevices, opens: open)
         .songDetails(isInFront: !isShowingQueue && !isShowingLyrics && !isShowingDevices)
+        .loadsLyrics()
         .presentationDragIndicator(.visible)
         .sheet(isPresented: $isShowingQueue) { QueueScreen() }
         .sheet(isPresented: $isShowingLyrics) { LyricsScreen() }

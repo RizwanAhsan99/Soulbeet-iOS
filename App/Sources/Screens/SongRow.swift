@@ -163,6 +163,13 @@ struct SongMenu: View {
         if let id = song.artistId {
             Button("Go to Artist", systemImage: "music.mic") { open(.artist(id: id, albumID: song.albumId)) }
         }
+        // Its lyrics have their place there, if they can follow the song.
+        if isInPlayer, services.lyrics.timed(for: song.id) != nil {
+            let settings = services.connection.settings
+            Button(settings.showsLyricsInPlayer ? "Lyrics: On" : "Lyrics: Off", systemImage: "quote.bubble") {
+                settings.showsLyricsInPlayer.toggle()
+            }
+        }
         if services.offersDetails(of: song) {
             Button("Song Details", systemImage: "info.circle") { services.openDetails(of: song) }
         }

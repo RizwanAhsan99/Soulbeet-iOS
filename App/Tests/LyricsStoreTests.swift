@@ -48,6 +48,16 @@ struct LyricsStoreTests {
         #expect(store.state(of: "a") == store.state && store.state(of: "b") == .loading)
     }
 
+    /// Without times, nothing can follow the song.
+    @Test func knowsWhichSongsHaveTimes() async throws {
+        let (bench, store) = try await start()
+        await store.show(.fake("a"))
+        #expect(words(store) == ["Hello"] && store.timed(for: "a") == nil)
+        bench.replies["/api/client/lyrics"] = #"[{"synced":true,"lines":[{"start_ms":1000,"text":"One"}]}]"#
+        await store.show(.fake("b"))
+        #expect(store.timed(for: "b")?.lines.map(\.text) == ["One"] && store.timed(for: "a") == nil && store.timed(for: nil) == nil)
+    }
+
     @Test func asksOnceForASong() async throws {
         let (bench, store) = try await start()
         await store.show(.fake("a"))
