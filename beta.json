@@ -17,9 +17,19 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "0.6.12-b2",
+          "buildVersion": "21",
+          "date": "2026-12-29T06:08:17Z",
+          "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.12-b2/soulbeet-v0.6.12-b2.ipa",
+          "size": 14308759,
+          "sha256": "b3d42812ce773347dbd429692889cf22e7cd0bae0e41b9c7ff545c3d670c7fd8",
+          "minOSVersion": "18.0",
+          "localizedDescription": "• fix(ci): start the beta source at the first beta\n• fix(design): keep a scrolled menu inside its card\n• fix(activity): count running transfers beside those that need attention\n• refactor(settings): remove the note about the classic look\n• perf(playlists): know early which playlists are public and save without a sync\n• fix(player): play a faint sound so that the wave can move for other devices\n• feat(library): sort albums, add sort options for songs and show the direction\n• fix(activity): keep the number in progress on one line\n• fix(design): shrink a closing dropdown into its arrow, not over its words\n• feat(activity): start imports from a button at the top\n• fix(design): let a closing dropdown fade in place"
+        },
+        {
           "version": "0.6.12-b1",
           "buildVersion": "20",
-          "date": "2026-12-27T01:56:20Z",
+          "date": "2026-12-27T01:56:23Z",
           "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.12-b1/soulbeet-v0.6.12-b1.ipa",
           "size": 14292293,
           "sha256": "faa5b3642e3c28cc473a4da074f008122bff7cf5e3f9032256d9901d637ef1d8",
@@ -34,11 +44,11 @@
           "NSLocalNetworkUsageDescription": "Soulbeet connects to your music server at home and finds speakers on your Wi-Fi."
         }
       },
-      "version": "0.6.12-b1",
-      "versionDate": "2026-12-27T01:56:20Z",
-      "versionDescription": "• fix(activity): keep finished transfers after a restart\n• feat(playlists): make a playlist public after it is made\n• feat(activity): start, retry and remove imports\n• ci: release betas from the beta branch with their own source\n• docs(readme): add the source for betas",
-      "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.12-b1/soulbeet-v0.6.12-b1.ipa",
-      "size": 14292293
+      "version": "0.6.12-b2",
+      "versionDate": "2026-12-29T06:08:17Z",
+      "versionDescription": "• fix(ci): start the beta source at the first beta\n• fix(design): keep a scrolled menu inside its card\n• fix(activity): count running transfers beside those that need attention\n• refactor(settings): remove the note about the classic look\n• perf(playlists): know early which playlists are public and save without a sync\n• fix(player): play a faint sound so that the wave can move for other devices\n• feat(library): sort albums, add sort options for songs and show the direction\n• fix(activity): keep the number in progress on one line\n• fix(design): shrink a closing dropdown into its arrow, not over its words\n• feat(activity): start imports from a button at the top\n• fix(design): let a closing dropdown fade in place",
+      "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.12-b2/soulbeet-v0.6.12-b2.ipa",
+      "size": 14308759
     }
   ],
   "news": []
