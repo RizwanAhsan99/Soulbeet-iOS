@@ -480,6 +480,16 @@ struct ScreenPictures {
         try stage.save("end-\(look)-\(route == .section(.songs) ? "songs" : "album")")
     }
 
+    /// The page needs the room more. Buttons and tabs stay large enough for a finger.
+    @Test func theBarOfClassicIsLow() async throws {
+        let stage = try await Stage(look: .classic)
+        stage.load(song: 1)
+        let host = UIHostingController(rootView: BottomPanel(tint: nil) {}.environment(stage.services).environment(Navigator()))
+        host.safeAreaRegions = []
+        let height = host.sizeThatFits(in: CGSize(width: 402, height: 900)).height
+        #expect((122...132).contains(height), "\(height)")
+    }
+
     /// Every state of the page, and the player while another device plays.
     @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
     func devices(look: Look, size: DynamicTypeSize) async throws {
