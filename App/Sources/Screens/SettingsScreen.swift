@@ -123,8 +123,6 @@ struct SettingsScreen: View {
                     }, options: Look.allCases.map { ($0, $0.name) })
             } header: {
                 ListHeading("Appearance")
-            } footer: {
-                ListNote("Classic looks like Soulbeet on Android.")
             }
         }
     }
