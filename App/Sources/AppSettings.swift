@@ -28,6 +28,7 @@ final class AppSettings {
     var lookChoice: Look { didSet { defaults?.set(lookChoice.rawValue, forKey: "look") } }
     /// The look that applies on this phone.
     var look: Look { .shown(choice: lookChoice, supportsGlass: Look.supportsGlass) }
+    var theme: Theme { didSet { defaults?.set(theme.rawValue, forKey: "theme") } }
     /// How many songs load at the same time.
     var concurrentDownloads: Int { didSet { defaults?.set(concurrentDownloads, forKey: "concurrentDownloads") } }
     static let downloadChoices = 1...4
@@ -43,6 +44,7 @@ final class AppSettings {
         balance = defaults?.string(forKey: "balance").flatMap(Balance.init) ?? .automatic
         isOfflineOnly = defaults.map(Self.isOfflineOnly) ?? false
         lookChoice = defaults?.string(forKey: "look").flatMap(Look.init) ?? .glass
+        theme = defaults?.string(forKey: "theme").flatMap(Theme.init) ?? .midnight
         deviceName = defaults.map(Self.deviceName) ?? "iPhone"
         let saved = defaults?.object(forKey: "concurrentDownloads") as? Int ?? 2
         concurrentDownloads = min(max(saved, Self.downloadChoices.lowerBound), Self.downloadChoices.upperBound)

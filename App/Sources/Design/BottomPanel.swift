@@ -37,9 +37,10 @@ struct BottomPanel: View {
 struct PanelGradient: View {
     let tint: RGB
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
+    @Environment(\.theme) private var theme
 
     var body: some View {
-        let colors = panelColors(tint: tint).map(\.color)
+        let colors = panelColors(tint: tint, theme: theme).map(\.color)
         GeometryReader { space in
             let (width, height) = (space.size.width, space.size.height)
             // Slightly tilted, and long enough to end in the last corner.

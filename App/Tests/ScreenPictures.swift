@@ -54,7 +54,7 @@ final class Stage {
         let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let window = UIWindow(windowScene: scene)
         window.rootViewController = UIHostingController(
-            rootView: view.appStyle().environment(services).environment(Navigator()).environment(\.dynamicTypeSize, size))
+            rootView: view.modifier(AppStyle()).environment(services).environment(Navigator()).environment(\.dynamicTypeSize, size))
         window.isHidden = false
         self.window = window
         try await settle(most: most)
@@ -389,6 +389,37 @@ struct ScreenPictures {
             navigator.open(route)
             try await stage.show(MainScreen(account: stage.account, navigator: navigator))
             try stage.save("\(name)-\(look)")
+        }
+    }
+
+    /// The page and everything that opens above it.
+    @Test(arguments: Look.allCases, Theme.allCases)
+    func themes(look: Look, theme: Theme) async throws {
+        let stage = try await Stage(look: look)
+        stage.services.connection.settings.theme = theme
+        stage.load(song: 1)
+        await stage.services.edits.refresh()
+        let canvas: [UInt8] = theme == .pureBlack ? [0, 0, 0] : [0x0F, 0x05, 0x18]
+        let navigator = Navigator()
+        navigator.open(.section(.songs))
+        let pages: [(String, AnyView)] = [
+            ("songs", AnyView(MainScreen(account: stage.account, navigator: navigator))),
+            ("home", AnyView(MainScreen(account: stage.account))),
+            ("settings", AnyView(SettingsScreen(account: stage.account))),
+            ("player", AnyView(NowPlayingScreen(tint: RGB(0x30B0C7)) { _ in })),
+            ("question", AnyView(MainScreen(account: stage.account).question("Delete Playlist?", isPresented: .constant(true)) {
+                Button("Cancel", role: .cancel) {}
+                Button("Delete", role: .destructive) {}
+            } message: { Text("This cannot be undone.") })),
+        ]
+        for (name, page) in pages {
+            try await stage.show(page)
+            // The cover colors the player, and a question darkens the page.
+            if !["player", "question"].contains(name) {
+                #expect(zip(try stage.middle().edge, canvas).allSatisfy { abs(Int($0) - Int($1)) <= 1 }, "\(name)")
+            }
+            if name == "settings" { _ = try stage.coveredAtTheEnd(); try await stage.settle() }
+            try stage.save("theme-\(name)-\(theme)-\(look)")
         }
     }
 

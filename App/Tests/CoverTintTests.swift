@@ -23,10 +23,11 @@ struct CoverTintTests {
         #expect(mainColor(of: pixels) == RGB(detail))
     }
 
-    @Test func textStaysReadableOnEveryCover() {
+    @Test(arguments: Theme.allCases)
+    func textStaysReadableOnEveryCover(theme: Theme) {
         let grays = stride(from: UInt32(0), through: 255, by: 5).map { RGB($0 << 16 | $0 << 8 | $0) }
         for cover in grays + [RGB(0xFFFF_FF00), RGB(0xFF00_FF00), RGB(0xFF00_FFFF)] {
-            for stop in panelColors(tint: cover) {
+            for stop in panelColors(tint: cover, theme: theme) {
                 #expect(contrast(RGB(0xFFED_E6F5), stop) >= 4.5)
             }
         }

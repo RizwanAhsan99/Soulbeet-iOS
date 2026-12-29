@@ -75,11 +75,13 @@ func mainColor(of pixels: [UInt32]) -> RGB? {
 }
 
 /// The background of the player, from its start to its end. Text on it stays readable with every cover.
-func panelColors(tint: RGB) -> [RGB] {
-    let surface = RGB(0x1A102A)
+func panelColors(tint: RGB, theme: Theme) -> [RGB] {
+    let isBlack = theme == .pureBlack
+    let surface = isBlack ? RGB(0x140922) : RGB(0x1A102A)
     let brightness = min(max(2 * tint.luminance - 1, 0), 1)
     return [
-        tint.over(surface, strength: 0.33 + (0.26 - 0.33) * brightness), tint.over(surface, strength: 0.07), RGB(0x0F0518),
+        tint.over(surface, strength: 0.33 + (0.26 - 0.33) * brightness), tint.over(surface, strength: 0.07),
+        isBlack ? RGB(0x000000) : RGB(0x0F0518),
     ]
 }
 

@@ -1,21 +1,21 @@
 import SwiftUI
 
-/// The colors of Soulbeet's Android app. The app is always dark.
+/// The colors of Soulbeet's Android app, and of its website in Pure Black. The app is always dark.
 enum Palette {
-    static let sunken = Color(rgb: 0x0B0312)
-    static let canvas = Color(rgb: 0x0F0518)
-    static let surfaceLow = Color(rgb: 0x160A24)
-    static let surface = Color(rgb: 0x1C0D2E)
+    static let sunken = themed(Color(rgb: 0x0B0312), pureBlack: .black)
+    static let canvas = themed(Color(rgb: 0x0F0518), pureBlack: .black)
+    static let surfaceLow = themed(Color(rgb: 0x160A24), pureBlack: Color(rgb: 0x0C0614))
+    static let surface = themed(Color(rgb: 0x1C0D2E), pureBlack: Color(rgb: 0x140922))
     static let surfaceHigh = Color(rgb: 0x26133D)
     static let surfaceHighest = Color(rgb: 0x321A4F)
 
     /// The panel at the bottom of the Classic look, without a cover to color it.
-    static let panel = Color(rgb: 0x1B102B)
+    static let panel = themed(Color(rgb: 0x1B102B), pureBlack: Color(rgb: 0x140922))
     static let tab = Color(rgb: 0xC5BDD7)
     static let openTab = Color(rgb: 0x9FFBDD)
 
-    static let borderSubtle = Color(rgb: 0xD8C2F5, opacity: 0.08)
-    static let border = Color(rgb: 0xD8C2F5, opacity: 0.14)
+    static let borderSubtle = themed(Color(rgb: 0xD8C2F5, opacity: 0.08), pureBlack: Color(rgb: 0xD8C2F5, opacity: 0.12))
+    static let border = themed(Color(rgb: 0xD8C2F5, opacity: 0.14), pureBlack: Color(rgb: 0xD8C2F5, opacity: 0.2))
     static let borderStrong = Color(rgb: 0x4A2B6B)
 
     static let text = Color(rgb: 0xF6F2FB)
@@ -34,6 +34,10 @@ enum Palette {
     static let goldSurface = Color(rgb: 0xFFD166, opacity: 0.13)
     static let red = Color(rgb: 0xFF668C)
     static let redSurface = Color(rgb: 0xFF668C, opacity: 0.14)
+
+    private static func themed(_ midnight: Color, pureBlack: Color) -> Color {
+        Color(ThemeColor(midnight: midnight, pureBlack: pureBlack))
+    }
 }
 
 enum Corner {
