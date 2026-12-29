@@ -1263,13 +1263,18 @@ struct SheetPictures {
         let stage = try await Stage(look: look)
         stage.load(song: 1)
         let signIn = stage.services.signIn
+        let lost = SignInModel(session: stage.services.session) {
+            SignInClient(server: $0, configuration: StubServer.configuration)
+        }
+        await lost.choose(typed: "nobody.example.com")
+        #expect(lost.error != nil && lost.server == nil)
         let changes = [
             WaitingChange(id: 1, songID: "s1", text: "Added to favorites", hasFailed: true),
             WaitingChange(id: 2, songID: "s2", text: "Rated 4 stars", hasFailed: false),
         ]
         let pages: [(String, AnyView)] = [
             ("queue", AnyView(QueueScreen())), ("settings", AnyView(SettingsScreen(account: stage.account))),
-            ("signin", AnyView(SignInScreen(model: signIn))),
+            ("signin", AnyView(SignInScreen(model: signIn))), ("signin-error", AnyView(SignInScreen(model: lost))),
             ("who", AnyView(NavigationStack { SignInForm(model: signIn) })),
             ("scanner", AnyView(CodeScannerSheet { _ in })), ("broken", AnyView(CannotOpenScreen(text: "The file is damaged."))),
             ("changes", AnyView(NavigationStack { WaitingChangesScreen(changes: changes) {} })),
