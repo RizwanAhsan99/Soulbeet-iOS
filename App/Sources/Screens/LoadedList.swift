@@ -39,6 +39,9 @@ struct Loaded<Value, Content: View>: View {
                 Message(title: "Could Not Read Your Library", icon: "exclamationmark.triangle", text: error)
             } else if value != nil {
                 NothingHere(text: emptyText, icon: emptyIcon)
+            } else {
+                // Keeps the size of the page until there is something to show.
+                Color.clear
             }
         }
         .refreshable { await services.sync.syncNow() }
