@@ -235,6 +235,8 @@ struct FloatingMenu<Entries: View>: View {
                         .padding(.horizontal, 10).padding(.top, 10).padding(.bottom, 4)
                         .accessibilityAddTraits(.isHeader)
                 }
+                // Near the top of the screen, iOS draws a scrolling view beyond its own edge.
+                .clipShape(.rect(cornerRadius: Corner.md))
                 section.content
             }
         }

@@ -1353,6 +1353,29 @@ struct SheetPictures {
         }
     }
 
+    /// iOS lets a scrolling view near the top of the screen draw beyond its edge.
+    @Test func aScrolledMenuStaysInItsCard() async throws {
+        let stage = try await Stage(look: .classic)
+        let song = stage.core.answers.songs[7]
+        try await stage.show(FloatingMenu(button: CGRect(x: 340, y: 520, width: 44, height: 44)) { SongMenu(song: song) { _ in } })
+        func all(_ view: UIView) -> [UIView] { [view] + view.subviews.flatMap(all) }
+        let window = try #require(stage.window)
+        let menu = try #require(all(window).compactMap { $0 as? UIScrollView }.first)
+        #expect(menu.contentSize.height > menu.bounds.height + 20)
+        menu.contentOffset.y = 26
+        try await stage.settle()
+        try stage.save("menu-scrolled")
+        // Next to the bar at the top, iOS makes the view itself reach under it.
+        let card = menu.convert(menu.bounds.inset(by: menu.adjustedContentInset), to: window)
+        try #require(card.minY > 20, "\(card)")
+        let (bytes, width, _) = try stage.pixels()
+        // The shadow is darker than the page, never brighter.
+        let bright = (0..<Int(card.minY) - 2).reduce(0) { sum, y in
+            sum + (Int(card.minX)..<Int(card.maxX)).count { x in bytes[(y * width + x) * 4] > 90 }
+        }
+        #expect(bright == 0, "\(card)")
+    }
+
     /// One that iOS draws would be an alert.
     @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
     func questions(look: Look, size: DynamicTypeSize) async throws {
