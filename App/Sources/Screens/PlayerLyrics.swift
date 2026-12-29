@@ -12,10 +12,10 @@ struct PlayerLyricsLine: View {
         let words = current.map { lyrics.lines[$0].text } ?? ""
         Button(action: open) {
             // Always as high as two lines, so that nothing below moves.
-            Text("\n").role(.title).hidden()
+            Text("\n").role(.title, weight: .bold).hidden()
                 .frame(maxWidth: .infinity)
                 .overlay(alignment: .leading) {
-                    Text(words.isEmpty ? "♪" : words).role(.title).foregroundStyle(Palette.text)
+                    Text(words.isEmpty ? "♪" : words).role(.title, weight: .bold).foregroundStyle(Palette.text)
                         .lineLimit(2).minimumScaleFactor(0.6)
                         .multilineTextAlignment(.leading)
                         .id(current)

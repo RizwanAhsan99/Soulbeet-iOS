@@ -871,6 +871,23 @@ struct SheetPictures {
         try stage.save("player-\(song)-\(size)-playing")
     }
 
+    /// The cover and the lyrics need the room more.
+    @Test func thePlayerWastesNoRoom() async throws {
+        let stage = try await Stage()
+        stage.load(song: 1)
+        try await stage.show(NowPlayingScreen(tint: nil) { _ in }, most: 10)
+        let (bytes, width, height) = try stage.pixels()
+        // The song's name moves, so only what is below it counts.
+        func color(_ x: Int, _ y: Int) -> [Int] { (0..<3).map { Int(bytes[(y * width + x) * 4 + $0]) } }
+        let canvas = color(4, height - 4)
+        func hasSomething(_ y: Int) -> Bool { (24..<width - 24).contains { x in zip(color(x, y), canvas).contains { abs($0 - $1) > 60 } } }
+        let line = try #require((height / 2..<height).first { let c = color(30, $0); return c[1] > 180 && c[0] < 120 })
+        let artist = try #require((0..<line - 2).last(where: hasSomething))
+        let last = try #require((0..<height).last(where: hasSomething))
+        #expect(line - artist <= 30, "\(line - artist)")
+        #expect((30...40).contains(height - last), "\(height - last)")
+    }
+
     /// The line that is sung, between the cover and the title. Song 7 waits for a decision and needs more room.
     @Test(arguments: [1, 7], [DynamicTypeSize.large, .accessibility5])
     func lyricsInThePlayer(song: Int, size: DynamicTypeSize) async throws {
@@ -896,6 +913,27 @@ struct SheetPictures {
             if size == .large { #expect(overflow.height <= 0.5, "It must fit without scrolling.") }
             try stage.save("player-lyrics-\(song)-\(name)-\(size)")
         }
+    }
+
+    /// Only the cover makes room for the line. Song 7 waits for a decision.
+    @Test(arguments: [0, 7], [DynamicTypeSize.large, .accessibility2])
+    func turningLyricsOnMovesNothing(song: Int, size: DynamicTypeSize) async throws {
+        let answer = #"[{"synced":true,"lines":[{"start_ms":0,"text":"Paper boats along the harbor wall, waiting for the evening tide"}]}]"#
+        let stage = try await Stage(pages: ["/api/client/lyrics": answer]) { $0.songs[song].title = "Short" }
+        await stage.services.edits.refresh()
+        stage.load(song: song)
+        try await stage.show(NowPlayingScreen(tint: nil) { _ in }, size: size, most: 10)
+        let off = try stage.pixels()
+        stage.services.connection.settings.showsLyricsInPlayer = true
+        try await Task.sleep(for: .milliseconds(700))
+        try await stage.settle(most: 6)
+        let on = try stage.pixels()
+        // From the title to the last button. The green line of the song's progress is the landmark.
+        func color(_ x: Int, _ y: Int) -> [Int] { (0..<3).map { Int(off.bytes[(y * off.width + x) * 4 + $0]) } }
+        let line = try #require((off.height / 4..<off.height).first { let c = color(30, $0); return c[1] > 180 && c[0] < 120 && c[2] < 200 })
+        let title = (line - (size == .large ? 60 : 80)) * off.width * 4
+        #expect(on.bytes[title...] == off.bytes[title...], "Something moved.")
+        #expect(on.bytes[..<title] != off.bytes[..<title])
     }
 
     /// The player tells its place only now and then. The line does not wait for that.
