@@ -82,7 +82,7 @@ struct SongRow: View {
                 .accessibilityLabel("More for \(song.title)")
             }
         }
-        .swipeActions(edge: .trailing) { if let remove { removeButton(remove) } }
+        .swipeActions(edge: .trailing) { if let remove { removeButton(remove).tint(Palette.swipeRed) } }
     }
 
     private func removeButton(_ remove: @escaping () -> Void) -> some View {
