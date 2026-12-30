@@ -427,7 +427,8 @@ struct NewImportScreen: View {
                     found
                     if new.scan != nil {
                         ListHeading("Import mode")
-                        ForEach(ImportMode.all, id: \.self) { row($0) }
+                        // As one row, because the list puts much space between its rows.
+                        VStack(spacing: 10) { ForEach(ImportMode.all, id: \.self) { row($0) } }
                     }
                 }
                 .listRowSeparator(.hidden)
@@ -492,6 +493,7 @@ struct NewImportScreen: View {
                     if new.isRecommended(mode) { Text("Recommended").role(.small).foregroundStyle(Palette.green) }
                     Text(mode.text).role(.small).foregroundStyle(Palette.textSecondary)
                 }
+                .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }
             .multilineTextAlignment(.leading)
