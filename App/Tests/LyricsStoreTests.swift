@@ -136,6 +136,20 @@ struct LyricsStoreTests {
         #expect(words(store) == ["Hello"] && !store.isPicked)
     }
 
+    /// Lyrics without times can make place for some with times, and come back.
+    @Test func replacesThoseOfTheServer() async throws {
+        let (_, store) = try await start()
+        await store.show(.fake("a"))
+        #expect(words(store) == ["Hello"] && store.timed(for: "a") == nil)
+        try store.use("[00:01.00] low water", for: .fake("a"))
+        #expect(store.timed(for: "a")?.lines.map(\.text) == ["low water"] && store.isPicked)
+        await store.show(.fake("b"))
+        await store.show(.fake("a"))
+        #expect(words(store) == ["low water"])
+        await store.removePicked()
+        #expect(words(store) == ["Hello"] && !store.isPicked)
+    }
+
     @Test func tryingAgainAsksAgain() async throws {
         let (bench, store) = try await start()
         bench.replies["/api/client/lyrics"] = "[]"

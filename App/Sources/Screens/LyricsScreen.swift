@@ -38,10 +38,13 @@ struct LyricsScreen: View {
                 if services.lyrics.isPicked {
                     ActionMenu("Lyrics Options", systemImage: "ellipsis") {
                         Button("Choose Other Lyrics", systemImage: "magnifyingglass", action: openSearch)
-                        Button("Remove Lyrics", systemImage: "trash", role: .destructive) {
+                        // Those of the song's file come back, if it has some.
+                        Button("Undo My Choice", systemImage: "arrow.uturn.backward") {
                             Task { await services.lyrics.removePicked() }
                         }
                     }
+                } else if case .found(let lyrics) = services.lyrics.state(of: song?.id), !lyrics.isTimed {
+                    Button("Replace Lyrics", systemImage: "magnifyingglass", action: openSearch)
                 }
                 Button("Close", systemImage: "xmark") { dismiss() }
             }

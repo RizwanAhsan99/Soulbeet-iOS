@@ -1430,6 +1430,22 @@ struct SheetPictures {
         }
     }
 
+    /// The button stands left of Close, only for lyrics without times. Without lyrics, the page itself has one.
+    @Test(arguments: Look.allCases)
+    func lyricsCanBeReplaced(look: Look) async throws {
+        func corner(_ answer: String) async throws -> [UInt8] {
+            let stage = try await Stage(look: look, pages: ["/api/client/lyrics": answer])
+            stage.load(song: 0)
+            await stage.services.lyrics.show(stage.core.answers.songs[0])
+            try await stage.show(LyricsScreen())
+            let (bytes, width, _) = try stage.pixels()
+            return (56..<112).flatMap { row in bytes[(row * width + width - 104) * 4..<(row * width + width - 64) * 4] }
+        }
+        let none = try await corner("[]")
+        #expect(try await corner(#"[{"synced":false,"lines":[{"text":"Hello"}]}]"#) != none)
+        #expect(try await corner(#"[{"synced":true,"lines":[{"start_ms":0,"text":"Hello"}]}]"#) == none)
+    }
+
     @Test(arguments: Look.allCases, [DynamicTypeSize.large, .accessibility5])
     func lyricsSearch(look: Look, size: DynamicTypeSize) async throws {
         func entry(_ id: Int, _ title: String, _ album: String, _ seconds: Int, _ text: String) -> String {
