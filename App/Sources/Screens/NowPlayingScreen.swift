@@ -119,7 +119,7 @@ struct NowPlayingScreen: View {
             .disabled(song.albumId == nil)
             .accessibilityHint("Opens the album")
             Button { song.artistId.map { open(.artist(id: $0, albumID: song.albumId)) } } label: {
-                ScrollingText(song.artistName, role: .body).foregroundStyle(Palette.textOnTint)
+                ScrollingText(song.artistName, role: .body).foregroundStyle(Palette.textDimmed)
                     .frame(maxWidth: .infinity, minHeight: 34, alignment: .topLeading).contentShape(.rect)
             }
             .disabled(song.artistId == nil)

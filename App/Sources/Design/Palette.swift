@@ -23,6 +23,9 @@ enum Palette {
     static let textMuted = Color(rgb: 0x9E8EB3)
     /// On a background in the color of a cover, where `textSecondary` can be too faint.
     static let textOnTint = Color(rgb: 0xEDE6F5)
+    /// The artist below the title. The color of the cover shines through.
+    static let dimmed = 0.7
+    static let textDimmed = text.opacity(dimmed)
 
     static let pink = Color(rgb: 0xF472F4)
     static let pinkSurface = Color(rgb: 0xFF00FF, opacity: 0.12)
