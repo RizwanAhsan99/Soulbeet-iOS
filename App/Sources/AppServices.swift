@@ -44,7 +44,7 @@ final class AppServices {
     let picks: SourcePicks
     let direct: DirectSearch
     let remote: RemotePlayer
-    let route = AudioRoute()
+    let route: AudioRoute
     let cast: CastService
     private let arriving: ArrivingMusic
     private let keeper: QueueKeeper
@@ -60,12 +60,14 @@ final class AppServices {
         session: SessionService = SessionService(), settings: AppSettings = AppSettings(defaults: .standard),
         choices defaults: UserDefaults? = .standard, engine: any AudioEngine = QueueEngine(),
         finder: CastFinder = CastFinder(), speaker: @escaping (CastSpeaker) -> any CastChannel = { $0.open() },
+        route: AudioRoute = AudioRoute(),
         picked: PickedLyrics = PickedLyrics(file: CoreStore().lyrics),
         past: TransferMemory = TransferMemory(file: CoreStore().transfers), phone: any PhoneVolume = SystemVolume(),
         silence: any Silence = SystemSilence(), network: URLSessionConfiguration = .ephemeral,
         storage: DownloadStorage = CoreStore().storage
     ) {
         self.session = session
+        self.route = route
         let connection = Connection(settings: settings)
         self.connection = connection
         let sync = SyncService(session: session, connection: connection)

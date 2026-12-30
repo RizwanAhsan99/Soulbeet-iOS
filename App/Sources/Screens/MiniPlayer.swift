@@ -55,6 +55,8 @@ struct PlayerRow: View {
         if case .on(let speaker) = services.cast.state, services.mover.open == nil, services.remote.device == nil {
             return "On \(shortName(speaker.name))"
         }
+        // Over AirPlay or Bluetooth, the artist stays.
+        if services.mover.open == nil, services.remote.device == nil, services.cast.state == .none { return nil }
         guard let device = services.remote.device, services.mover.open == nil, !services.remote.isAway else { return services.place.alone }
         return "On \(shortName(device.name))"
     }

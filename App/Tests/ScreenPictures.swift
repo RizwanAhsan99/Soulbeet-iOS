@@ -1,3 +1,4 @@
+import AVFoundation
 import SoulbeetCore
 import SwiftUI
 import Testing
@@ -10,6 +11,7 @@ final class Stage {
     let core = FakeCore()
     let engine = FakeEngine()
     let speaker = FakeCastChannel()
+    let outputs = FakeOutputs()
     let phone = FakePhoneVolume()
     let silence = FakeSilence()
     let services: AppServices
@@ -37,7 +39,7 @@ final class Stage {
                 client: { _ in SignInClient(server: website.url, configuration: StubServer.configuration) },
                 stepLimit: .milliseconds(200)), settings: settings, choices: nil,
             engine: engine, finder: CastFinder(looks: false),
-            speaker: { [speaker] _ in speaker }, picked: PickedLyrics(), past: TransferMemory(), phone: phone, silence: silence,
+            speaker: { [speaker] _ in speaker }, route: AudioRoute(outputs: { [outputs] in outputs.now }, again: .zero), picked: PickedLyrics(), past: TransferMemory(), phone: phone, silence: silence,
             network: StubServer.configuration)
         core.answers.streams = website.url
         await services.session.start()
@@ -934,6 +936,27 @@ struct SheetPictures {
         let title = (line - (size == .large ? 60 : 80)) * off.width * 4
         #expect(on.bytes[title...] == off.bytes[title...], "Something moved.")
         #expect(on.bytes[..<title] != off.bytes[..<title])
+    }
+
+    /// The name stands at the top, on the button and in Devices, like that of a Cast speaker.
+    @Test(arguments: [(AVAudioSession.Port.airPlay, "Living Room HomePod"), (.bluetoothA2DP, "Alice’s AirPods Pro")])
+    func thePlayerNamesTheSpeaker(type: AVAudioSession.Port, name: String) async throws {
+        let stage = try await Stage()
+        let services = stage.services
+        stage.load(song: 1)
+        try await stage.show(NowPlayingScreen(tint: RGB(0x30B0C7)) { _ in }.padding(.top, 12), most: 10)
+        #expect(services.place.alone == nil && services.otherDeviceName == nil)
+        stage.outputs.now = [(type, name)]
+        NotificationCenter.default.post(name: AVAudioSession.routeChangeNotification, object: nil)
+        for _ in 0..<100 where services.route.speaker == nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(services.otherDeviceName == name && services.place.alone == "Paused on \(name)")
+        services.player.resume()
+        try await stage.settle(most: 6)
+        #expect(services.place.alone == "Playing on \(name)")
+        try stage.save("speaker-\(type == .airPlay ? "airplay" : "bluetooth")-player")
+        try await stage.show(DevicesScreen(), most: 10)
+        #expect(try stage.overflow().width <= 0.5)
+        try stage.save("speaker-\(type == .airPlay ? "airplay" : "bluetooth")-devices")
     }
 
     /// Two rows at the usual size. The words that do not fit are left out, without dots.
