@@ -1,4 +1,4 @@
-# Tests main and pull requests. A new version on main becomes a release.
+# Tests main and pull requests. A new version on main becomes a release. Betas: beta.yml.
 name: iOS
 
 on:
@@ -27,6 +27,7 @@ jobs:
       key: ${{ steps.core.outputs.cache-primary-key }}
       tag: ${{ steps.version.outputs.tag }}
       build: ${{ steps.version.outputs.build }}
+      is-beta: ${{ steps.version.outputs.is-beta }}
       is-new: ${{ steps.version.outputs.is-new }}
     steps:
       - uses: actions/checkout@v7
@@ -36,16 +37,8 @@ jobs:
 
       - name: Read the version
         id: version
-        run: |
-          version="$(sed -nE 's/^ *MARKETING_VERSION: ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' App/project.yml)"
-          build="$(sed -nE 's/^ *CURRENT_PROJECT_VERSION: ([0-9]+).*/\1/p' App/project.yml)"
-          [ -n "$version" ] && [ -n "$build" ]
-          released="$(git ls-remote --tags "https://github.com/$GITHUB_REPOSITORY" "refs/tags/v$version")"
-          {
-            echo "tag=v$version"
-            echo "build=$build"
-            echo "is-new=$([ -z "$released" ] && echo true || echo false)"
-          } | tee -a "$GITHUB_OUTPUT"
+        shell: bash # stops when the script fails, not only tee
+        run: scripts/read-version.sh | tee -a "$GITHUB_OUTPUT"
 
       # The script names Soulbeet's commit, so a new one gets a new core.
       - name: Look for the finished core
@@ -164,7 +157,7 @@ jobs:
   release:
     name: Publish release
     needs: [core, test, app]
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.core.outputs.is-new == 'true'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.core.outputs.is-new == 'true' && needs.core.outputs.is-beta == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -180,24 +173,8 @@ jobs:
           name: release
           path: release
 
-      # GitHub adds the source as zip and tar.gz.
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.core.outputs.tag }}
-        run: |
-          (cd release && sha256sum --check SHA256SUMS.txt)
-          scripts/release-notes.sh "$TAG" "$GITHUB_SHA" | tee notes.md
-          scripts/make-source.py "release/soulbeet-$TAG.ipa" "$TAG" notes.md > apps.json
-          gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --notes-file notes.md release/*
-
-      # Signing apps read it from the branch "source", which holds nothing else. Some of them take an address
-      # of a GitHub release for a list of files and show every version as an app of its own.
-      - name: Update the source for signing apps
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.core.outputs.tag }}
-        run: |
-          file="repos/$GITHUB_REPOSITORY/contents/apps.json"
-          gh api -X PUT "$file" -f branch=source -f message="Add $TAG" -f content="$(base64 -w0 apps.json)" \
-            -f sha="$(gh api "$file?ref=source" --jq .sha)" --jq .commit.html_url
+        run: scripts/publish.sh "$TAG" "$GITHUB_SHA"
