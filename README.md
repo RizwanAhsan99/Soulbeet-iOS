@@ -35,7 +35,7 @@ You need
    ```
    This was tested on SideStore. Other apps that read AltStore sources should work too. You can also download the `.ipa` from the [latest release](https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/latest) and open it in SideStore.
 
-   **Want to try new features early?** Add the beta source instead. Betas can have bugs. A beta replaces the normal app and keeps your sign-in and downloads, and you get every finished version too.
+   **Want to try new features early?** Add the beta source instead. Betas can have bugs. A beta replaces the normal app and keeps your sign-in and downloads. Finished versions come only from the source above.
    ```text
    https://raw.githubusercontent.com/RizwanAhsan99/Soulbeet-iOS/source/beta.json
    ```

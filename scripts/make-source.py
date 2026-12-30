@@ -2,8 +2,7 @@
 """Writes the source that SideStore, LiveContainer and other signing apps read: every release with its app file.
 
 usage: scripts/make-source.py <app file> <tag> <notes file> [--beta] > apps.json
-Betas are only in the source made with --beta. It starts with the first beta and has the finished versions since then,
-so testers get those as well.
+Betas are only in the source made with --beta, and finished versions only in the other one.
 Run it before publishing <tag>, with the whole history and GitHub's gh. The releases before come from GitHub.
 """
 import datetime
@@ -57,11 +56,8 @@ def earlier(tag, betas):
     """The published releases other than this one, the newest first."""
     lines = output("gh", "api", "--paginate", f"repos/{REPO}/releases?per_page=100", "--jq", ".[]").splitlines()
     releases = [release for release in map(json.loads, lines) if not release["draft"]
-                and release["tag_name"] != tag and (betas or not is_beta(release["tag_name"]))]
+                and release["tag_name"] != tag and is_beta(release["tag_name"]) == betas]
     releases.sort(key=lambda release: release["published_at"], reverse=True)
-    if betas:
-        while releases and not is_beta(releases[-1]["tag_name"]):
-            releases.pop()
     for release in releases:
         for asset in release["assets"]:
             if asset["name"].endswith(".ipa"):
@@ -73,8 +69,8 @@ def earlier(tag, betas):
 
 
 def main(ipa, tag, notes, betas):
-    if is_beta(tag) and not betas:
-        sys.exit(f"{tag} is a beta. Add --beta.")
+    if is_beta(tag) != betas:
+        sys.exit(f"{tag} belongs in the other source: --beta is for betas only.")
     with zipfile.ZipFile(ipa) as file:
         [plist] = [name for name in file.namelist() if re.fullmatch(r"Payload/[^/]+\.app/Info\.plist", name)]
         info = plistlib.loads(file.read(plist))
