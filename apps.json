@@ -17,9 +17,19 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "0.6.12",
+          "buildVersion": "24",
+          "date": "2026-12-30T04:36:05Z",
+          "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.12/soulbeet-v0.6.12.ipa",
+          "size": 14392742,
+          "sha256": "626b1158a13936f2ad28f68fdb9d69cd181d487890c41abf7c9f274b9a30edbd",
+          "minOSVersion": "18.0",
+          "localizedDescription": "• fix(activity): keep finished transfers after a restart\n• feat(playlists): make a playlist public after it is made\n• feat(activity): start, retry and remove imports\n• ci: release betas from the beta branch with their own source\n• docs(readme): add the source for betas\n• fix(ci): start the beta source at the first beta\n• fix(design): keep a scrolled menu inside its card\n• fix(activity): count running transfers beside those that need attention\n• refactor(settings): remove the note about the classic look\n• perf(playlists): know early which playlists are public and save without a sync\n• fix(player): play a faint sound so that the wave can move for other devices\n• feat(library): sort albums, add sort options for songs and show the direction\n• fix(activity): keep the number in progress on one line\n• fix(design): shrink a closing dropdown into its arrow, not over its words\n• feat(activity): start imports from a button at the top\n• fix(design): let a closing dropdown fade in place\n• revert(player): play complete silence again for other devices\n• fix(design): open and close dropdowns with the animation of iOS\n• fix(library): keep the page in place while a list loads\n• feat(library): add a Discovery section with the songs to review\n• fix(discovery): show a thumbs down for Drop instead of a bin\n• fix(sign-in): check the server before leaving the address page\n• feat(settings): add a Pure Black theme next to Midnight\n• fix(design): keep the player and the tabs black in Pure Black\n• fix(playlists): show Remove from Playlist in red\n• feat(queue): swipe right to add a song and play added songs next\n• fix(player): keep queue messages out of the player\n• fix(player): remove redundant entries from the player's menu\n• feat(design): make the bottom bar of Classic lower\n• feat(player): show the current lyrics line below the cover\n• fix(player): keep the title and buttons in place when lyrics are on\n• feat(player): scroll smoothly to the next lyrics line\n• feat(player): scroll long titles and artists to the end and back\n• feat(player): make the artist dimmer than the title\n• fix(devices): show the name of AirPlay and Bluetooth speakers\n• fix(imports): reduce the space between the import modes\n• feat(lyrics): replace lyrics that are not synced\n• ci: keep finished versions out of the beta source"
+        },
+        {
           "version": "0.6.11",
           "buildVersion": "19",
-          "date": "2026-12-26T22:15:33Z",
+          "date": "2026-12-26T22:16:34Z",
           "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.11/soulbeet-v0.6.11.ipa",
           "size": 14008848,
           "sha256": "4b6a9cebc3291dc320cb46ed584d5bc99bbfa841572c5092783b686a10bcf03c",
@@ -103,11 +113,11 @@
           "NSLocalNetworkUsageDescription": "Soulbeet connects to your music server at home and finds speakers on your Wi-Fi."
         }
       },
-      "version": "0.6.11",
-      "versionDate": "2026-12-26T22:15:33Z",
-      "versionDescription": "• fix(player): play after next and previous while paused\n• feat(player): add similar songs when the queue runs low\n• feat(queue): show and control endless\n• feat(player): start a radio from a song or artist\n• feat(library): open song details from every song\n• feat(library): delete songs and albums from the server\n• feat(discover): play a mood\n• fix(library): say what happens to shared songs before deleting an album\n• feat(settings): choose the discovery mixes\n• fix(settings): keep changes to a mix made on another device\n• feat(player): balance the volume of songs\n• fix(queue): say that nothing was found only when no song is left\n• style(settings): shorten the note under playback\n• fix(design): use the app's font for chosen values in liquid glass",
-      "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.11/soulbeet-v0.6.11.ipa",
-      "size": 14008848
+      "version": "0.6.12",
+      "versionDate": "2026-12-30T04:36:05Z",
+      "versionDescription": "• fix(activity): keep finished transfers after a restart\n• feat(playlists): make a playlist public after it is made\n• feat(activity): start, retry and remove imports\n• ci: release betas from the beta branch with their own source\n• docs(readme): add the source for betas\n• fix(ci): start the beta source at the first beta\n• fix(design): keep a scrolled menu inside its card\n• fix(activity): count running transfers beside those that need attention\n• refactor(settings): remove the note about the classic look\n• perf(playlists): know early which playlists are public and save without a sync\n• fix(player): play a faint sound so that the wave can move for other devices\n• feat(library): sort albums, add sort options for songs and show the direction\n• fix(activity): keep the number in progress on one line\n• fix(design): shrink a closing dropdown into its arrow, not over its words\n• feat(activity): start imports from a button at the top\n• fix(design): let a closing dropdown fade in place\n• revert(player): play complete silence again for other devices\n• fix(design): open and close dropdowns with the animation of iOS\n• fix(library): keep the page in place while a list loads\n• feat(library): add a Discovery section with the songs to review\n• fix(discovery): show a thumbs down for Drop instead of a bin\n• fix(sign-in): check the server before leaving the address page\n• feat(settings): add a Pure Black theme next to Midnight\n• fix(design): keep the player and the tabs black in Pure Black\n• fix(playlists): show Remove from Playlist in red\n• feat(queue): swipe right to add a song and play added songs next\n• fix(player): keep queue messages out of the player\n• fix(player): remove redundant entries from the player's menu\n• feat(design): make the bottom bar of Classic lower\n• feat(player): show the current lyrics line below the cover\n• fix(player): keep the title and buttons in place when lyrics are on\n• feat(player): scroll smoothly to the next lyrics line\n• feat(player): scroll long titles and artists to the end and back\n• feat(player): make the artist dimmer than the title\n• fix(devices): show the name of AirPlay and Bluetooth speakers\n• fix(imports): reduce the space between the import modes\n• feat(lyrics): replace lyrics that are not synced\n• ci: keep finished versions out of the beta source",
+      "downloadURL": "https://github.com/RizwanAhsan99/Soulbeet-iOS/releases/download/v0.6.12/soulbeet-v0.6.12.ipa",
+      "size": 14392742
     }
   ],
   "news": []
