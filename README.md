@@ -1,5 +1,10 @@
 # Soulbeet for iPhone
 
+> [!IMPORTANT]
+> **This app is now part of [Soulbeet](https://github.com/terry90/soulbeet).** All future updates to the iPhone app will be made there, in the [`ios`](https://github.com/terry90/soulbeet/tree/master/ios) folder. Please report problems and suggest features [there](https://github.com/terry90/soulbeet/issues) too.
+>
+> Version 0.6.12 is the last one released here. You can still [install](#install) it.
+
 **Your own music server, at home on your iPhone.**
 
 A native iPhone app for [Soulbeet](https://github.com/terry90/soulbeet), the self-hosted music player powered by Navidrome and beets. Play your library, keep songs for when you are offline, find new music and send it to your speakers.
@@ -137,6 +142,6 @@ Run the tests with `scripts/test.sh`. They need a simulator named iPhone 17.
 
 ## Credits and license
 
-Built on [Soulbeet](https://github.com/terry90/soulbeet) by Terry Raimondo. The core, the logo, the colors and the sample covers in the screenshots come from there. This is a separate project, so please report problems with the iPhone app [here](https://github.com/RizwanAhsan99/Soulbeet-iOS/issues).
+Built on [Soulbeet](https://github.com/terry90/soulbeet) by Terry Raimondo. The core, the logo, the colors and the sample covers in the screenshots come from there. The iPhone app is now developed there too, so please report problems [in Soulbeet's repo](https://github.com/terry90/soulbeet/issues).
 
 [MIT License](LICENSE). See [NOTICE](NOTICE) for Soulbeet, the icons and the fonts.
